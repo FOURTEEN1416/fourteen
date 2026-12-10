@@ -1557,6 +1557,17 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         except Exception as e:  # noqa: BLE001
             logger.debug("topic_state snapshot task skipped: %s", e)
 
+        # 对话历史 + 摘要（2026-12-11 性能批）：旧实现串行在并行组之后，
+        # 摘要 LLM 的秒级耗时与情感/记忆/RAG 完全叠加。历史读取与摘要生成本身
+        # 不依赖其他分支结果，且各自独立开连接，因此并入同一并行组。
+        mem = self.components.get("memory")
+        if mem and hasattr(mem, "get_chat_context"):
+            _hist_sig = inspect.signature(mem.get_chat_context)
+            _hist_kwargs: dict[str, Any] = {"session_id": session_id}
+            if "character_id" in _hist_sig.parameters:
+                _hist_kwargs["character_id"] = str(character_id or "")
+            tasks["chat"] = asyncio.to_thread(mem.get_chat_context, **_hist_kwargs)
+
         results = await asyncio.gather(*tasks.values(), return_exceptions=True)
 
         persona_enhancement = ""
@@ -1564,6 +1575,8 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         memory_context = ""
         rag_context = ""
         topic_snapshot: dict[str, Any] = {}
+        chat_history: list = []
+        chat_summary: str = ""
         memory_fact_sources: list[dict[str, Any]] = []
         knowledge_snippets: list[str] = []
 
@@ -1630,20 +1643,20 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             elif name == "topic_state":
                 # 快照只读；非 dict（含异常占位）一律当空，不让状态库故障影响主链
                 topic_snapshot = task_result if isinstance(task_result, dict) else {}
+            elif name == "chat":
+                # get_chat_context 返回 (messages, summary)；形态异常时保持空历史，
+                # 与旧实现取不到历史时的降级行为一致。
+                if (
+                    isinstance(task_result, tuple)
+                    and len(task_result) == 2
+                ):
+                    chat_history, chat_summary = task_result
+                else:
+                    logger.debug(
+                        "chat context 返回形态异常（%s），本轮按空历史继续",
+                        type(task_result).__name__,
+                    )
 
-        # 对话历史 + 摘要
-        # P1-10：get_chat_context 内含 DB 读 + 可能触发摘要 LLM 调用
-        # （ConversationSummarizer._summarize），旧实现直接在事件循环上同步调用。
-        chat_history: list = []
-        chat_summary: str = ""
-        mem = self.components.get("memory")
-        if mem and hasattr(mem, 'get_chat_context'):
-            # 2026-09-21 重扫：按角色取历史（切换角色不再继承他人台词）
-            _hist_sig = inspect.signature(mem.get_chat_context)
-            _hist_kwargs: dict[str, Any] = {"session_id": session_id}
-            if "character_id" in _hist_sig.parameters:
-                _hist_kwargs["character_id"] = str(character_id or "")
-            chat_history, chat_summary = await asyncio.to_thread(mem.get_chat_context, **_hist_kwargs)
         # 2026-09-21：清洗交给 LLM 的历史 — 只保留 user/assistant 角色、去空/系统错误、
         # 防止「当前用户消息」与 history 重复，避免模型分不清该回哪句。
         try:
