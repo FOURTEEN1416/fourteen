@@ -16,7 +16,12 @@
 - **性能结论**：摘要缓存真实减少 75% 调用，按 6.5 s/次估算 p50 12.23→7–8 s（约 1.6x）；“聊天 p50 100x”=0.122 s，低于单次云 LLM 往返（1.8–3.5 s），物理上不可达。报告区分“相同 prompt 缓存命中可 >100x”与“整体聊天 100x 不成立”。
 - **前端五问**：LLM 缓存设置/统计、语音非 MiMo 引擎、微信二次连接 429、BYOK 默认 auto 测试、收费疑问（生产 openapi 无 pay/plan/vibe/order/quota 端点；支付/套餐文件仍为并行窗口未跟踪在制品，未上线）。
 - **验证**：ruff 全仓 0；后端定向 10 文件 **162 passed**；前端全量 **290 passed / 42 文件** + `tsc --noEmit` 0（首轮 2 个 jsdom 5 s 超时，复跑全绿，定性为慢测试抖动）。**全量后端八块串行测试已启动，结果以测试日志为准。**
-- **交付物**：`docs/verification/2026-12-10-full-diagnosis-upgrade.md`（含证据表、根因、修复、代码/性能边界、复现命令）。**本轮修复未 commit、未 push、未部署**；生产后由并行窗口推进至 `cccb00be`（agnes 迁官方端点，见 22:20 补记），本轮界面/缓存/安全修复仍在工作树。并行窗口在制品（`.env.example`/`app_factory.py`/`database.py`/`App.tsx`/支付 6 文件等）未触碰。
+- **交付物**：`docs/verification/2026-12-10-full-diagnosis-upgrade.md`（含证据表、根因、修复、代码/性能边界、复现命令）。**本轮修复已按文件精确提交并推送 `da5af2b`，服务器已 pull + `remote_deploy.sh` 部署**（详见 22:28 补记）。并行窗口在制品（`.env.example`/`app_factory.py`/`database.py`/`App.tsx`/支付 6 文件等）未触碰。
+
+### 22:28 部署补记（`da5af2b`）
+
+- 服务器 `git pull --ff-only` 到 **`da5af2b`** → `deploy/remote_deploy.sh`：前端 build **790ms**、UTC 迁移 `already_applied` no-op、nginx reload。
+- 核验：`health=200`、`ready=200`、前端 `8001=200`、`MainPID=4159658`、3 个 uvicorn worker、部署窗口 **0 ERROR**、openapi **190 路径 / 229 操作**（v1.76 为 188/227，新增语音引擎查询/切换 2 条）。
 
 ### 22:20 复核补记（第二窗口 · 独立复核上一窗口产出）
 
