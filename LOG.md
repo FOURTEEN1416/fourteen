@@ -7,6 +7,21 @@
 
 ---
 
+## 2026-12-11 — 生产诊断 + 全仓普查 + 摘要缓存跨 worker 改造（已三端部署 @ a6650db5）
+
+- **触发**：用户四项任务——拉生产日志/聊天记录做全面诊断、全仓代码普查“去掉一半不改功能”、性能“提升一百倍”、授予全权限改造。
+- **诊断取证**：生产 `data/app.log` 51,752 行（11-21 06:40 → 12-11 00:05）、`chat_history` 5,332 行、`agent_plane.event_ledger`、供应商耗时日志、ASE 状态文件。结论：agnes 域名迁 `api.agnes-ai.cn` 后单轮 p50 从 12-09 30.92s / 12-10 全天 18.49s 降到 22:00 后 8.98s；agnes 20 天 1,226 调用 / 727 成功（59.3%），zhipu 99.7%；402 共 109 次全在 `api.mosi.cn`（nex 欠费），429 共 97 次（93 次旧 agnes 域名）；`quality_degraded` 132 次。
+- **摘要每轮重算根因**：历史窗口固定 90 条，每轮新增 2 条、最老 2 条滑出；旧缓存指纹“窗口起点→last_key”随窗口滑动整段变化，缓存必然失效；22:00 后 7/7 轮都生成摘要（70 条 → 171 字），与 `refresh_every` 无关。
+- **主动线断崖**：`channel=proactive` 最后一条 11-22 09:15:55，之后 19 天 0 条、`proactive_skip` 1,208 次。按活跃会话拆 11-23 后 65 次：quiet_hours 18 / token_window_dead 14 / unanswered_limit 13 / cooldown_after_reply 10 / dying 7 / LLM should=False 仅 2。`ase_states/afc52b3a…json` 已 `unanswered_streak=0`，但 scheduler worker 内存仍旧 4；12-10 重启后 `unanswered_limit` 消失，证明是 **4 worker 下 `on_chat` 与 scheduler 各持一份状态** 的隔离缺陷，叠加夜间无效 tick 与真实 24h 死窗。
+- **RAG 误报更正**：`indexed=False` 只看进程内 `_retrievers`（懒加载），磁盘 `data/knowledge` 实有 60 文件 / 7.1MB；12-10 报告“RAG 未索引”不成立。
+- **代码普查**：tracked 生产 Python 357 文件 / 105,091 物理行（代码 83,785，空行+注释 20.3%）；tests 339 文件 / 100,992 行；零入边 48 个 / 8,077 行（7.7%），多为入口/脚本。砍半需删 52,545 行 = 零入边总量的 6.5 倍；删光空行+注释仍差 31,239 代码行。真死代码估计 <1,000 行；给出 10–15% 三步减量路线，不虚报 50%。
+- **性能边界**：单次云 LLM 往返 1.8–3.5s，8.98s→89.8ms 物理不成立；“100 倍”只可能出现在相同 prompt 缓存命中路径（<100ms）。可达目标 p50 5–6s、摘要每 4 轮 1 次。
+- **落地改造**：`conversation_summarizer.py` 新增 SQLite 共享缓存 `conversation_summary_cache`（session+character 分区、30 天 TTL、0.5s 锁超时降级内存）；指纹改整段哈希 + 尾部 20 条兜底；`memory_pipeline.py` 仅在 `db_path` 为 str 时注入。新增 7 例。模拟 4 worker / 20 轮：摘要调用 20→5（-75%），耗时 5.02s→1.38s（-72.5%）；按生产 3.9s/次折算省约 2.9s/轮。
+- **门禁**：ruff 全仓 0；后端四分块 **1247 + 1614 + 1324 + 1216 = 5401 passed + 2 skipped / 收集 5403 / 0 失败**（337 文件，分块并集与 collect-only 精确吻合）；前端 vitest **291 passed / 42 文件**；`tsc --noEmit` 0。工作树含并行窗口支付在制品，未提交、未混入本批。
+- **部署**：代码 `a6650db5` 已 push；生产 `git pull --ff-only`（6dc9028c→a6650db5）+ `remote_deploy.sh` 完成；`/api/health` 200、`/api/ready` 200、服务 active、重启后 0 ERROR、生产 venv 复跑本批 7 例全绿。`conversation_summary_cache` 表在首轮聊天构造摘要器时创建，部署后尚无聊天流量，待首条消息后核验。
+- **交付物**：`docs/reports/2026-12-11-production-diagnosis.md`（诊断 + 三阶段路线）、`2026-12-11-code-census.md`（普查 + 减量数学）、`2026-12-11-performance-upgrade.md`（改造 + 基准 + 回滚）。
+- **遗留（需用户拍板）**：nex 是否移出链；Redis 是否部署/显式禁用；搜索 API 选型；主动线 scheduler 每轮刷新共享 ASE 状态 + 夜间 tick 收敛到 09:00–22:00 是否本批续做；`proactive_decision` 账本是否补。临时取证目录与服务器 `/tmp` 脚本已清理。
+
 ## 2026-12-10 — 生产诊断 + 五问修复 + 代码/性能普查批
 
 - **触发**：用户五项任务（生产日志/聊天记录诊断、全仓砍半代码、性能百倍、全权改造、QQ 截图前端问题）。生产只读取证：`app.log` 50,467 行（ERROR 216）、`chat_history` 5,316 行、四库结构；生产 `9719cc25`、health/ready 200。
