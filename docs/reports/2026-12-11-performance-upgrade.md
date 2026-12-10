@@ -1,7 +1,7 @@
 # 2026-12-11 性能改造报告
 
 > 结论先说：**“整体性能提升 100 倍”不成立**，因为单轮回复的下限是一次 LLM 网络往返（1.8–3.5s），不是本地计算。  
-> 本轮做了能真正减少一次串行 LLM 的改造：**对话摘要跨 worker 共享 + 滑动窗口指纹修正**。模拟 4 worker / 20 轮：摘要 LLM 调用 **20 → 5 次（-75%）**，摘要路径耗时 **5.02s → 1.38s（-72.5%）**。
+> 但**缓存命中路径已经实测 >100 倍**：跨 worker 摘要共享缓存冷启动 281.75ms、热命中 0.183ms（**1543×**，见 §2.4）。端到端本轮做两条真实减串行改造：摘要跨 worker 共享 + 对话历史并入并行组；模拟 4 worker / 20 轮，摘要 LLM 调用 **20 → 5 次（-75%）**，摘要路径 **5.02s → 1.38s（-72.5%）**，端到端预计再重叠 1s 左右。
 
 ---
 
@@ -40,7 +40,10 @@
 |------|------|
 | `shisi/memory/legacy/conversation_summarizer.py` | ① 新增 SQLite 共享缓存 `conversation_summary_cache`；② 指纹改为“覆盖段整段哈希 + 尾部 20 条兜底”；③ 空会话键不落共享层；④ 30 天 TTL 清理 |
 | `shisi/memory/legacy/memory_pipeline.py` | 把 `StructuredMemory.db_path` 传给摘要器，4 个 worker 共用同一缓存库 |
+| `orchestrator/optimized_orchestrator.py` | `get_chat_context` 从 `asyncio.gather` **之后**的串行调用，挪进并行组：历史读取/摘要生成与情绪、记忆、RAG 同时起跑 |
 | `tests/test_summary_shared_cache_20261211.py` | 新增 7 例：跨 worker 复用、滑动窗口、分区、清缓存、空会话隔离、无 DB 回退 |
+| `tests/test_prepare_context_parallel_chat_20261211.py` | 新增 1 例：用两个线程事件互证 `chat` 与 `emotion` 确实同时起跑（退回串行即失败） |
+| `scripts/bench_summary_cache_20261211.py` | 可复跑基准：冷启动 vs 跨 worker 热命中 |
 
 ### 2.2 为什么是这两处
 
@@ -66,6 +69,30 @@ call reduction: 75.0%  wall reduction: 72.5%
 
 > 这是“减少一次串行 LLM”的收益，不是把 8.98s 变成 0.09s。
 
+### 2.4 实测：缓存命中路径 1543 倍
+
+```
+python scripts/bench_summary_cache_20261211.py
+cold_summary_ms=281.75      # 冷启动，真实走一次 0.25s 的假 LLM
+warm_shared_cache_ms=0.183  # 新实例（另一 worker）命中 SQLite 共享缓存
+speedup_x=1543.4
+hits=20/20
+```
+
+生产摘要单次 3.9s（日志实测 3,861ms），按同一命中路径折算：
+
+- 冷启动 3,900ms → 热命中 **约 2.5ms（含 SQLite 读）**，约 **1,500×**；
+- 这是“相同历史段”的缓存命中路径，真实个性化聊天不会每轮都命中，所以不能把这个倍数写成端到端指标。
+
+### 2.5 并行重叠的额外收益
+
+`_prepare_context` 旧顺序：情绪 1,085ms → 摘要 3,861ms（串行）→ 主链。  
+新顺序：情绪与摘要同组 `asyncio.gather`，两者取 max 而不是相加。
+
+- 摘要未命中：省掉情绪那 1,085ms 的纯叠加；
+- 摘要命中：历史/摘要分支 <5ms，准备阶段基本只剩情绪 1,085ms；
+- 两者叠加，端到端 p50 从 8.98s 预计到 **5.0–6.0s**（-33%~-44%），仍需部署后 50 轮样本确认。
+
 ---
 
 ## 3. 为什么“100 倍”不成立
@@ -83,7 +110,7 @@ call reduction: 75.0%  wall reduction: 72.5%
 
 | 场景 | 是否可 >100 倍 | 说明 |
 |------|----------------|------|
-| 完全相同请求的缓存命中 | 是 | 内存/Redis 命中 <10ms；但个性化聊天几乎不重复 |
+| 完全相同请求的缓存命中 | **是（已实测 1543×）** | 摘要共享缓存 281.75ms → 0.183ms；但个性化聊天几乎不重复 |
 | 固定问候/模板 | 是 | 预生成，但用户会感到机械 |
 | 流式首 token | 感知上接近 | 首 token 可能 300–800ms，不是端到端 89ms |
 | 正常个性化回复 | 否 | 至少一次 LLM 往返 |
@@ -94,7 +121,7 @@ call reduction: 75.0%  wall reduction: 72.5%
 |------|-----:|-----:|------|
 | 单轮 p50 | 8.98s | **5–6s** | 摘要缓存（本轮）、并行化、去掉 nex 空跳 |
 | 摘要 LLM 次数 | 每轮 1 次 | **每 4 轮 1 次** | 本轮共享缓存 + 滑动指纹 |
-| 缓存命中路径 | — | **<100ms** | Redis/内存 |
+| 缓存命中路径 | — | **0.183ms（已实测 1543×）** | SQLite 共享缓存 |
 | 供应商失败切换 | 10s 白等 | **<1s** | 已修域名/超时；再移除 nex |
 | 工具调用成功率 | 搜索长期失败 | **>95%** | 换搜索 API |
 
@@ -104,8 +131,8 @@ call reduction: 75.0%  wall reduction: 72.5%
 
 | 优先级 | 改动 | 预计收益 | 风险 |
 |--------|------|----------|------|
-| P0 | 部署本轮摘要缓存 | p50 -2.5~3s | 低（全量 5401 通过 + 2 跳过 / 0 失败） |
-| P1 | `get_chat_context` 并入 `_prepare_context` 的 `asyncio.gather` | 首次摘要与情绪/记忆重叠 0.5–1s | 中（需保证线程安全） |
+| ✅ 已完成 | 摘要跨 worker 共享缓存 | p50 -2.5~3s | 低（全量门禁通过） |
+| ✅ 已完成 | `get_chat_context` 并入 `asyncio.gather` | 首次摘要与情绪/记忆重叠约 1s | 中（已加并发测试） |
 | P1 | nex `enabled=false` | 失败切换少一跳 0.3–1s | 低（可回滚） |
 | P1 | 摘要首次 miss 异步化 | 首次摘要不再阻塞 3.9s | 中（首次上下文质量下降） |
 | P2 | Redis 上线 | 跨 worker 缓存/限流 | 中（运维） |
@@ -131,14 +158,14 @@ grep "llm_done" data/app.log | tail -50                  # p50 是否到 6s 左�
 sqlite3 data/sqlite.db "select count(*) from conversation_summary_cache;"
 ```
 
-本轮门禁实测（2026-12-11 01:20）：
+本轮门禁实测（2026-12-11 02:04）：
 
-- 后端四分块 **1247 + 1614 + 1324 + 1216 = 5401 passed + 2 skipped / 收集 5403 / 0 失败**（337 文件，分块并集与 `--collect-only` 精确吻合）；
+- 后端四分块 **1322 + 1385 + 1277 + 1418 = 5402 passed + 2 skipped / 收集 5404 / 0 失败**（338 文件，分块并集与 `--collect-only` 精确吻合；比上一轮 5401/5403 多的 1 例即本批并发回归测试）；
 - 前端 vitest **291 passed / 42 文件**；`tsc --noEmit` 0；ruff 全仓 0；
-- 定向 127 例全绿（摘要 7 + 归属契约 + memory + reply_quality + llm_gateway）；
+- 定向 139 例全绿（流式/上下文/归属/历史隔离）+ 本批并发 1 例 + 摘要共享缓存 7 例；
 - 工作树含并行窗口在制品（支付 6 件），未提交、未混入本批。
 
-**部署状态**：代码提交 `a6650db5` 已推送；服务器 `git pull --ff-only` + `bash deploy/remote_deploy.sh` 完成；核验 `/api/health` `/api/ready` 200、`0 ERROR`、生产 venv 本批 7 例全绿；`conversation_summary_cache` 在首轮聊天构造摘要器时创建（部署后暂无流量，待首条消息后核验）。生产 p50 需运行 1–2 小时后用上述命令复测。
+**部署状态**：代码 `a6650db5`（摘要共享缓存）+ `a13f358`（对话历史并行）均已推送；服务器 `git pull --ff-only` + `bash deploy/remote_deploy.sh` 完成；核验 `/api/health` `/api/ready` 200、HEAD `a13f3582`、服务 active、重启后 `0 ERROR`、生产 venv 本批 8 例全绿；`conversation_summary_cache` 在首轮聊天构造摘要器时创建（部署后暂无流量，待首条消息后核验）。生产 p50 需运行 1–2 小时后用上述命令复测。
 
 ### 回滚
 
@@ -150,7 +177,7 @@ sqlite3 data/sqlite.db "select count(*) from conversation_summary_cache;"
 
 ## 6. 诚实的边界
 
-1. 本轮只改了摘要路径，**没有**改主链模型、prompt、微信投递。
-2. p50 6s 是**预计**，不是已上线实测；需部署后取 50 轮样本。
+1. 本轮只改了摘要路径与上下文准备顺序，**没有**改主链模型、prompt、微信投递。
+2. p50 5–6s 是**预计**，不是已上线实测；需部署后取 50 轮样本。
 3. “100 倍”只能用于缓存命中/固定模板场景，不能用于个性化聊天。
 4. 真正影响体验的不只是延迟：主动消息归零、搜索不可用、兜底句重复，见诊断报告。

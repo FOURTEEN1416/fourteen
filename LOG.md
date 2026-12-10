@@ -22,6 +22,14 @@
 - **交付物**：`docs/reports/2026-12-11-production-diagnosis.md`（诊断 + 三阶段路线）、`2026-12-11-code-census.md`（普查 + 减量数学）、`2026-12-11-performance-upgrade.md`（改造 + 基准 + 回滚）。
 - **遗留（需用户拍板）**：nex 是否移出链；Redis 是否部署/显式禁用；搜索 API 选型；主动线 scheduler 每轮刷新共享 ASE 状态 + 夜间 tick 收敛到 09:00–22:00 是否本批续做；`proactive_decision` 账本是否补。临时取证目录与服务器 `/tmp` 脚本已清理。
 
+### 02:10 补记 — 对话历史并入并行组 + 缓存命中基准（已三端部署 @ a13f358）
+
+- **追加改造**：`orchestrator/optimized_orchestrator.py` 把 `get_chat_context` 从 `asyncio.gather` **之后**的串行调用挪进并行组，与情绪/记忆/RAG 同时起跑；返回形态异常时保持空历史（与旧降级一致）。
+- **新增证据**：`tests/test_prepare_context_parallel_chat_20261211.py` 用两个线程事件互证 chat 与 emotion 同时起跑（退回串行即失败）；`scripts/bench_summary_cache_20261211.py` 可复跑：冷 281.75ms / 跨 worker 热 0.183ms / **1543.4×**，20/20 命中。
+- **门禁**：后端四分块 **1322 + 1385 + 1277 + 1418 = 5402 passed + 2 skipped / 收集 5404 / 0 失败**（338 文件，并集与 collect-only 吻合）；前端 291/42；tsc 0；ruff 0。
+- **部署**：`a13f358` push → 生产 `git pull --ff-only` + `remote_deploy.sh`（vite build 692ms、UTC 迁移 already_applied、nginx reload）；核验 HEAD `a13f3582`、health/ready 200、active、重启后 0 ERROR、生产 venv 复跑本批 8 例全绿。`conversation_summary_cache` 仍待首条聊天流量后建表。
+- **口径**：端到端 100 倍不成立；**缓存命中路径 1543× 已实测**，端到端预计 p50 8.98→5.0–6.0s（部署后 50 轮样本复测）。报告已同步 §2.4/§2.5。
+
 ## 2026-12-10 — 生产诊断 + 五问修复 + 代码/性能普查批
 
 - **触发**：用户五项任务（生产日志/聊天记录诊断、全仓砍半代码、性能百倍、全权改造、QQ 截图前端问题）。生产只读取证：`app.log` 50,467 行（ERROR 216）、`chat_history` 5,316 行、四库结构；生产 `9719cc25`、health/ready 200。

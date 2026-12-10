@@ -91,7 +91,7 @@ HTTP 状态：402 = 109（全部 `api.mosi.cn`）、429 = 97（`apihub.agnes-ai.
 22:24:32 llm_done elapsed=8.98s llm_time=8.746
 ```
 
-`_prepare_context` 的 persona/emotion/memory/rag/topic_state 已用 `asyncio.gather` 并行，但 `get_chat_context` 在 gather **之后**串行执行，且内部同步调摘要 LLM。摘要是 8.98s 中最大的一块（约 3.9s），且 7/7 轮都发生。
+`_prepare_context` 的 persona/emotion/memory/rag/topic_state 已用 `asyncio.gather` 并行，但 `get_chat_context` 原先在 gather **之后**串行执行，且内部同步调摘要 LLM。摘要是 8.98s 中最大的一块（约 3.9s），且 7/7 轮都发生。**本批已改**：`get_chat_context` 并入同一并行组，并用 `test_prepare_context_parallel_chat_20261211.py` 钉住“两条分支必须同时起跑”。
 
 ---
 
@@ -177,7 +177,7 @@ Top 会话：
 | 优先级 | 问题 | 证据 | 根因 | 建议动作 | 状态 |
 |--------|------|------|------|----------|------|
 | P0 | 主动消息 19 天零发送 | 活跃会话 65 次跳过：quiet 18 / token_dead 14 / **unanswered 13（陈旧内存）** / cooldown 10 / dying 7 / LLM 仅 2 | 4 worker 各自持 `_unanswered_streak`，聊天 worker 清零、调度 worker 不刷新；夜间 tick 浪费；真实死窗 | scheduler 决策前刷新共享状态；夜间 tick 移至日间；补 decision 账本 | 待修 |
-| P0 | 摘要每轮同步重算 | 22:00 后 7/7 轮，70 messages，3.9s/次 | 固定窗口滑动 + 整段前缀指纹；4 worker 内存缓存不共享 | 已改：共享 SQLite + 分段指纹（见性能报告） | 代码完成，待门禁/部署 |
+| P0 | 摘要每轮同步重算 | 22:00 后 7/7 轮，70 messages，3.9s/次 | 固定窗口滑动 + 整段前缀指纹；4 worker 内存缓存不共享；`get_chat_context` 串行在并行组之后 | 已改：共享 SQLite + 分段指纹 + 并入 `asyncio.gather`（见性能报告） | 代码完成，待门禁/部署 |
 | P1 | nex 402 欠费仍在链中 | 118 调用 13 成功；402 109 次 | 未从 fallback_chain 移除 | 生产 `enabled=false` 或链中移除；保留一行回滚 | 待裁决 |
 | P1 | 搜索工具不可用 | DuckDuckGo/Bing 返回 None；20 天仅 9 次 | 免费搜索源失效/被限 | 换 Bing API / SerpAPI / 自建 SearXNG；加降级与告警 | 待修 |
 | P1 | 重复兜底/安全模板 | `你好呀` 14、热线模板 5、`问几遍了` 6 | 兜底句未去重；安全模板关键词触发 | 兜底句按会话冷却 + 多样化；安全模板改意图分类 | 待修 |
@@ -196,7 +196,7 @@ Top 会话：
 
 1. **主动线状态跨 worker 刷新**：scheduler 每次决策前从共享状态文件重读 `unanswered_streak` / `replied_since_proactive`，修“聊天 worker 清零、调度 worker 仍按 4 拦截”；同时把 23:04 的夜间 tick 移到 09:00–22:00。
 2. **主动线可观测**：新增 `proactive_decision` 事件（`should`、`reason`、`window_state`、`engine_key`、`owner`），不改发送行为；跑 24h 后确认是否还有第二层拦截。
-3. **摘要共享缓存上线**：本次已实现，门禁通过后按 A 档部署；观察 `Conversation summary generated` 次数应从“每轮”降到“每 4 轮 1 次”。
+3. **摘要共享缓存 + 并行化上线**：本次已实现，门禁通过后按 A 档部署；观察 `Conversation summary generated` 次数应从“每轮”降到“每 4 轮 1 次”，端到端 p50 预计 5–6s。
 4. **nex 移出链**：生产配置 `enabled=false`（或从 `fallback_chain` 删除），保留 `NEX_*` 环境变量以便回滚。
 
 ### 第二阶段（两周，P1）
@@ -210,7 +210,7 @@ Top 会话：
 
 8. **Redis 上线**：多 worker 共享缓存、限流、会话锁；没有 Redis 就明确 `CACHE_BACKEND=memory`，不再每轮 ERROR。
 9. **代码减量**：按“死代码 → 重复 owner → 测试冗余”三步走，目标 10–15%（见代码普查报告），不追求 50%。
-10. **性能目标**：单轮 p50 从 8.98s 降到 5–6s（摘要缓存 + 并行化）；缓存命中路径做到 <100ms；不承诺“100 倍”。
+10. **性能目标**：单轮 p50 从 8.98s 降到 5–6s（摘要缓存 + 并行化）；缓存命中路径已实测 **0.183ms / 1543×**（见性能报告），不承诺端到端“100 倍”。
 
 ---
 

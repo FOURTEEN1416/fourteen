@@ -151,3 +151,19 @@
 - 未提交/部署（工作树含并行窗口在制品，提交需路径限定）。
 
 下一步若确认执行“第一步”，建议单独开一个批：先出 48 个零入边模块的逐文件判死表，再由你逐条勾选删除。
+
+---
+
+## 7. 复扫更正：零入边清单里没有“半个仓库”
+
+2026-12-11 复核发现，本文 §2 的“48 个零入边”是**静态 import 图的低估**，不能直接当删除清单。抽查三组全部被证伪：
+
+| 表面零入边 | 实际消费者 | 结论 |
+|------------|------------|------|
+| `persona_extractor.liwc_analyzer` / `mental_health` / `cognitive_distortions` / `dark_triad` / `hexaco` | `persona_extractor/fusion.py` 的包内相对导入（`from .liwc_analyzer import ...`） | 活代码，且是人格画像主链 |
+| `shisi.api.memory_routes` / `character_routes` / `affinity_routes` / `sticker_routes` / `persona_routes` / `emotion_stage_routes` / `vital_signs_routes` / `stats_routes` | `shisi/api/registry.py` 统一 `from . import ...` 后由 `api/app_factory.py::setup_shisi` 挂载 | 活路由，删了直接掉端点 |
+| `clone_training.data_extractor` / `data_cleaner` | `clone_training/__init__.py` 门面导出 + 风格提取状态端点 | 活模块（离线工具 + 状态判据） |
+
+因此“零入边 8,077 行”不是“可删 8,077 行”；**真正无消费者、无测试、无文档引用的业务代码，复核后仍是 <1,000 行量级**。这也是本轮没有为了凑数字去删活代码的原因：删错一个相对导入，掉的是人格画像或整组路由，而“功能不变”的验收会当场失败。
+
+本轮实际动作是**加**而不是删：新增 1 个并发回归测试（`test_prepare_context_parallel_chat_20261211.py`）+ 1 个可复跑基准（`bench_summary_cache_20261211.py`），用行为证据锁住性能改造；业务代码删除留待逐文件判死表确认后单独执行。
