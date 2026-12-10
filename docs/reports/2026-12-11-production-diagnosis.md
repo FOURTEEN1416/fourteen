@@ -13,7 +13,7 @@
 |---|------|------|------|
 | 1 | 12-10 部署已修复最大延迟源 | agnes 域名迁 `api.agnes-ai.cn` + connect 10s→3s 后，单轮 p50 从 12-08 的 24.15s、12-09 的 30.92s 降到 **8.98s**（22:00 后样本） | 已上线 |
 | 2 | **主动消息自 11-22 09:15 后归零** | `chat_history` 中 `channel=proactive` 最后一条 2026-11-22 09:15:55；之后 19 天 0 条。同期 `proactive_skip` 1,208 次：`never_logged_in` 161、`token_window_dead` 107、`quiet_hours` 100、`unanswered_limit` 13、`cooldown_after_reply` 12 | **P0，待修** |
-| 3 | 摘要每轮重算的真根因是**窗口滑动 + 整段指纹**，不是 `refresh_every` | 生产 90 条历史窗每轮新增 2 条、最老 2 条滑出；旧指纹覆盖“窗口起点→last_key”，窗口一滑整段就变。22:00 后 7/7 轮都打 `Conversation summary generated (70 messages)` | **已修（代码）** |
+| 3 | 摘要每轮重算的真根因是**窗口滑动 + 整段指纹**，不是 `refresh_every` | 生产 90 条历史窗每轮新增 2 条、最老 2 条滑出；旧指纹覆盖“窗口起点→last_key”，窗口一滑整段就变。22:00 后 7/7 轮都打 `Conversation summary generated (70 messages)` | **已修并部署（a13f358）** |
 | 4 | “代码砍半”不可行 | 生产 Python 105,091 物理行 / 83,785 代码行；零入边模块仅 48 个 / 8,077 行（7.7%）。砍半需删 52,545 行，即使删光全部零入边仍剩 92.3% | 需改目标 |
 | 5 | “性能提升 100 倍”不可行 | 单次 LLM 往返 1.8–3.5s；8.98s → 0.09s 比单次网络往返低一个数量级。可做的是 2–4 倍 + 缓存命中路径 >100 倍 | 需改目标 |
 | 6 | RAG `indexed=False` 是**健康探针误报** | `character_knowledge_service.get_stats()` 只查进程内 `_retrievers`（懒加载）；磁盘 `data/knowledge` 有 60 个索引 / 7.1MB，`ensure_index` 在首次检索时加载。27 次告警集中在启动期 | 改探针口径 |
@@ -177,7 +177,7 @@ Top 会话：
 | 优先级 | 问题 | 证据 | 根因 | 建议动作 | 状态 |
 |--------|------|------|------|----------|------|
 | P0 | 主动消息 19 天零发送 | 活跃会话 65 次跳过：quiet 18 / token_dead 14 / **unanswered 13（陈旧内存）** / cooldown 10 / dying 7 / LLM 仅 2 | 4 worker 各自持 `_unanswered_streak`，聊天 worker 清零、调度 worker 不刷新；夜间 tick 浪费；真实死窗 | scheduler 决策前刷新共享状态；夜间 tick 移至日间；补 decision 账本 | 待修 |
-| P0 | 摘要每轮同步重算 | 22:00 后 7/7 轮，70 messages，3.9s/次 | 固定窗口滑动 + 整段前缀指纹；4 worker 内存缓存不共享；`get_chat_context` 串行在并行组之后 | 已改：共享 SQLite + 分段指纹 + 并入 `asyncio.gather`（见性能报告） | 代码完成，待门禁/部署 |
+| P0 | 摘要每轮同步重算 | 22:00 后 7/7 轮，70 messages，3.9s/次 | 固定窗口滑动 + 整段前缀指纹；4 worker 内存缓存不共享；`get_chat_context` 串行在并行组之后 | 已改：共享 SQLite + 分段指纹 + 并入 `asyncio.gather`（见性能报告） | 已部署（a13f358） |
 | P1 | nex 402 欠费仍在链中 | 118 调用 13 成功；402 109 次 | 未从 fallback_chain 移除 | 生产 `enabled=false` 或链中移除；保留一行回滚 | 待裁决 |
 | P1 | 搜索工具不可用 | DuckDuckGo/Bing 返回 None；20 天仅 9 次 | 免费搜索源失效/被限 | 换 Bing API / SerpAPI / 自建 SearXNG；加降级与告警 | 待修 |
 | P1 | 重复兜底/安全模板 | `你好呀` 14、热线模板 5、`问几遍了` 6 | 兜底句未去重；安全模板关键词触发 | 兜底句按会话冷却 + 多样化；安全模板改意图分类 | 待修 |
