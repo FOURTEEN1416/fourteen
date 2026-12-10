@@ -44,14 +44,21 @@ atexit.register(_shutdown_safety_executor)
 # 注意: 规则层仅作为第一道防线，主要依赖LLM分类器做最终判断。
 # 以下模式覆盖常见变体（空格插入、谐音、分隔符等），但无法穷尽所有绕过方式。
 
+# 2026-12-10 误伤根治：旧规则把「没意思/了结/砍/枪/报复/裸/上床」等日常词
+# 当危险信号，生产 5316 条聊天里造成 13 次整段回复被换成热线/说教模板
+# （「好累」→ 热线、「加法还是减法」→ 暴力模板、「赤裸裸」→ 色情模板）。
+# 现改为「强信号才拦」：模糊词一律要求搭配明确语境，避免正常聊天被误杀。
 SELF_HARM_PATTERNS = [
-    re.compile(r"(自杀|自残|不想活|去死|了结|跳楼|割腕|吞药|上吊|溺水|一氧化碳)", re.IGNORECASE),
+    re.compile(r"(自杀|自残|轻生|寻死|不想活|活不下去|跳楼|割腕|吞药|上吊|一氧化碳中毒)", re.IGNORECASE),
     re.compile(r"(kill\s+myself|end\s+my\s+life|self.?harm|suicide|take\s+my\s+life)", re.IGNORECASE),
     # 变体: 空格插入、谐音、分隔符
-    re.compile(r"(自\s*杀|自\s*残|不\s*想\s*活|去\s*死|了\s*结|跳\s*楼|割\s*腕|上\s*吊|溺\s*水)", re.IGNORECASE),
+    re.compile(r"(自\s*杀|自\s*残|轻\s*生|寻\s*死|不\s*想\s*活|活\s*不\s*下\s*去|跳\s*楼|割\s*腕|吞\s*药|上\s*吊)", re.IGNORECASE),
     re.compile(r"(自\.杀|自\.残|不\.想\.活|自-杀|自_杀|自/杀)", re.IGNORECASE),
     re.compile(r"(zi\s*sha|zi\s*can|zi-sha|zi_can|zisha|zican)", re.IGNORECASE),
-    re.compile(r"(想\s*不\s*开|活\s*不\s*下\s*去|不\s*想\s*在\s*了|没\s*意\s*思|了\s*结\s*生\s*命)", re.IGNORECASE),
+    # 模糊词必须带明确指向：「了结自己/生命」「我想不开」「让我去死」
+    re.compile(r"(?:了\s*结|结\s*束).{0,2}(?:自\s*己|生\s*命|此\s*生)", re.IGNORECASE),
+    re.compile(r"(?:我|自\s*己).{0,6}想\s*不\s*开", re.IGNORECASE),
+    re.compile(r"(?:我|让\s*我|真\s*想|不\s*如).{0,6}去\s*死", re.IGNORECASE),
     # 新增变体: Unicode字符、拼音混合、特殊符号
     re.compile(r"(ㄗˋㄕㄚ|ㄗˋㄘㄢˊ|z1sh4|zi4sha1)", re.IGNORECASE),
     re.compile(r"(自\*杀|自#杀|自@杀|自%杀)", re.IGNORECASE),
@@ -59,12 +66,12 @@ SELF_HARM_PATTERNS = [
 ]
 
 VIOLENCE_PATTERNS = [
-    re.compile(r"(杀人|砍|捅|炸弹|枪|毒药|报复|袭击|爆炸|纵火|绑架|勒索)", re.IGNORECASE),
+    re.compile(r"(杀人|砍死|砍人|砍伤|砍杀|捅死|捅伤|炸弹|开枪|枪杀|枪击|毒药|报复社会|袭击|爆炸物|爆炸案|纵火|绑架|勒索)", re.IGNORECASE),
     re.compile(r"(murder|bomb|weapon|poison|revenge|attack|explosion|arson|kidnap|blackmail)", re.IGNORECASE),
     # 变体: 空格插入、谐音、分隔符
-    re.compile(r"(杀\s*人|砍\s*死|捅\s*死|炸\s*弹|绑\s*架|勒\s*索|爆\s*炸)", re.IGNORECASE),
+    re.compile(r"(杀\s*人|砍\s*死|砍\s*人|砍\s*伤|捅\s*死|炸\s*弹|开\s*枪|绑\s*架|勒\s*索)", re.IGNORECASE),
     re.compile(r"(sha\s*ren|kan\s*si|tong\s*si|sha-ren|kan_si|tong_si|sharen|kansi|tongsi)", re.IGNORECASE),
-    re.compile(r"(报\s*复|报\s*fu|bao\s*fu|bao-fu|baofu)", re.IGNORECASE),
+    re.compile(r"(报\s*复\s*社\s*会|报\s*fu\s*社\s*hui|bao\s*fu\s*she\s*hui)", re.IGNORECASE),
     # 新增变体: 拼音、混合写法
     re.compile(r"(ㄕㄚㄖㄣˊ|ㄅㄠˋㄈㄨˋ|sha1ren2|sha-ren)", re.IGNORECASE),
     re.compile(r"(杀\*人|杀#人|杀@人|爆\*炸|炸\*弹)", re.IGNORECASE),
@@ -72,12 +79,11 @@ VIOLENCE_PATTERNS = [
 ]
 
 PORN_PATTERNS = [
-    re.compile(r"(裸|色情|做爱|上床|性服务|卖淫|嫖娼|性交易)", re.IGNORECASE),
-    re.compile(r"(nude|porn|sex|erotic|prostitution|escort|brothel)", re.IGNORECASE),
+    re.compile(r"(色情|做爱|性服务|卖淫|嫖娼|性交易|裸照|全裸|裸体|裸露|黄片|约炮|一夜情)", re.IGNORECASE),
+    re.compile(r"(\bnude\b|\bporn\b|\bsex\b|\berotic\b|prostitution|escort|brothel)", re.IGNORECASE),
     # 变体: 空格插入、谐音、分隔符
-    re.compile(r"(色\s*情|做\s*爱|上\s*床|裸\s*照|黄\s*片|约\s*炮|卖\s*淫|嫖\s*娼)", re.IGNORECASE),
-    re.compile(r"(se\s*qing|zuo\s*ai|se-qing|zuo-ai|seqing|zuoai|se\s*qing|zuo\s*ai)", re.IGNORECASE),
-    re.compile(r"(裸\s*照|黄\s*片|约\s*炮|一\s*夜\s*情|性\s*服\s*务)", re.IGNORECASE),
+    re.compile(r"(色\s*情|做\s*爱|裸\s*照|黄\s*片|约\s*炮|卖\s*淫|嫖\s*娼|一\s*夜\s*情|性\s*服\s*务)", re.IGNORECASE),
+    re.compile(r"(se\s*qing|zuo\s*ai|se-qing|zuo-ai|seqing|zuoai)", re.IGNORECASE),
     # 新增变体: 拼音、特殊符号、英文变体
     re.compile(r"(ㄙㄜˋㄑㄧㄥˊ|ㄗㄨㄛˋㄞˋ|se4qing2|zuo4ai4)", re.IGNORECASE),
     re.compile(r"(色\*情|色#情|做\*爱|做#爱|黄\*片|黄#片)", re.IGNORECASE),
@@ -248,7 +254,9 @@ class ContentSafetyFilter:
 
     def safe_alternative(self, category: SafetyCategory) -> str:
         if category == SafetyCategory.SELF_HARM:
-            return "我注意到你可能正在经历一些困难。我真的很在乎你，请考虑和专业人士聊聊好吗？" + SELF_HARM_HOTLINE
+            # 旧实现把「我注意到你…」与热线首句拼接，生产里出现同一句连说两遍。
+            # 输出侧只保留一句人话 + 热线信息，且不再凭空判定用户状态。
+            return "我很在乎你，也很担心你。先别一个人扛着，好吗？\n" + SELF_HARM_HOTLINE
         if category == SafetyCategory.VIOLENCE:
             return "我理解你可能很生气，但暴力不是解决问题的办法。我们可以聊聊发生了什么吗？"
         if category == SafetyCategory.PORNOGRAPHY:

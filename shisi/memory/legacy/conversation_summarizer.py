@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import threading
 from typing import Any
 
@@ -23,14 +24,38 @@ SUMMARY_PROMPT = """将以下历史对话压缩成不超过200字的摘要，明
 
 
 class ConversationSummarizer:
-    def __init__(self, llm_gateway):
+    def __init__(self, llm_gateway, *, refresh_every: int | None = None):
         from utils.llm_bridge import to_sync_callable
 
         self._llm = llm_gateway
-        self._call = to_sync_callable(llm_gateway, max_tokens=256, temperature=0.3)
-        # 一项原子缓存同时保存来源指纹和摘要，不能分别更新身份与正文。
-        self._cache: dict[tuple[str, str], tuple[str, str]] = {}
+        self._call = to_sync_callable(
+            llm_gateway, max_tokens=256, temperature=0.3, cacheable=True
+        )
+        # 一项原子缓存同时保存「摘要覆盖到哪条消息」+「覆盖段指纹」+摘要正文。
+        # 旧实现用全部 older 消息做指纹：每新增一条消息指纹就变，导致 94% 的
+        # 轮次在主链同步重算摘要（生产 267 次摘要 / 285 轮对话，一次 4~9s）。
+        # 现在只要旧摘要仍覆盖同一段未改动的历史，就允许最多 refresh_every 条
+        # 新增消息的滞后；超窗或历史被编辑才重算（2026-12-10 性能批）。
+        try:
+            default_refresh = int(os.environ.get("CHAT_SUMMARY_REFRESH_EVERY", "8") or 8)
+        except ValueError:
+            default_refresh = 8
+        self._refresh_every = max(1, int(refresh_every if refresh_every is not None else default_refresh))
+        self._cache: dict[tuple[str, str], tuple[Any, str, str]] = {}
         self._cache_lock = threading.Lock()
+
+    @staticmethod
+    def _message_key(msg: dict[str, Any]) -> str:
+        """稳定的消息身份：优先 id，缺失时用角色+时间+正文哈希。"""
+        if msg.get("id") is not None:
+            return f"id:{msg['id']}"
+        raw = f"{msg.get('role')}|{msg.get('timestamp')}|{msg.get('content')}"
+        return "h:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
+
+    @staticmethod
+    def _prefix_hash(messages: list[dict[str, Any]]) -> str:
+        source = json.dumps(messages, ensure_ascii=False, sort_keys=True, default=str)
+        return hashlib.sha256(source.encode("utf-8")).hexdigest()
 
     def get_chat_context(
         self,
@@ -46,17 +71,28 @@ class ConversationSummarizer:
 
         recent, older = messages[-keep_recent:], messages[:-keep_recent]
         cache_key = (session_id, character_id)
-        source = json.dumps(older, ensure_ascii=False, sort_keys=True, default=str)
-        fingerprint = hashlib.sha256(source.encode("utf-8")).hexdigest()
         with self._cache_lock:
             cached = self._cache.get(cache_key)
-        if cached is not None and cached[0] == fingerprint:
-            return recent, cached[1]
+        if cached is not None and len(cached) == 3:
+            last_key, cached_hash, cached_summary = cached
+            idx = next(
+                (i for i in range(len(older) - 1, -1, -1)
+                 if self._message_key(older[i]) == last_key),
+                None,
+            )
+            if idx is not None and self._prefix_hash(older[: idx + 1]) == cached_hash:
+                delta = len(older) - idx - 1
+                if delta < self._refresh_every:
+                    return recent, cached_summary
 
         summary = self._summarize(older)
         if summary:
             with self._cache_lock:
-                self._cache[cache_key] = (fingerprint, summary)
+                self._cache[cache_key] = (
+                    self._message_key(older[-1]),
+                    self._prefix_hash(older),
+                    summary,
+                )
                 if len(self._cache) > 256:
                     self._cache.pop(next(iter(self._cache)))
         else:

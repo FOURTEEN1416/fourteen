@@ -7,7 +7,28 @@
 
 ---
 
-## 2026-11-22/23 — 淘汰清理批 + 前端体验修复批（v1.76）
+## 2026-12-10 — 生产诊断 + 五问修复 + 代码/性能普查批
+
+- **触发**：用户五项任务（生产日志/聊天记录诊断、全仓砍半代码、性能百倍、全权改造、QQ 截图前端问题）。生产只读取证：`app.log` 50,467 行（ERROR 216）、`chat_history` 5,316 行、四库结构；生产 `9719cc25`、health/ready 200。
+- **诊断主结论**：微信终态连接器占槽位导致二次扫码 429（owner=30，12-07 `needs_reauth`）；供应商链 agnes 497 失败（41%）/nex 402 欠费 103 失败（89%）→ 大量降级到 glm-4-flash；`ConversationSummarizer` 旧指纹每新增一条消息即失效，285 轮触发 267 次摘要 LLM（93.7%，单次 4–9 s），聊天 p50 12.23 s；安全正则裸词误伤 13 次、工具协议标签泄漏 4 条、兜底句跨角色重复。
+- **落地修复（8 组）**：① 内容安全强语境化（`security/content_safety.py`，+5 回归，11 passed）；② 工具协议标签剥除（`utils/prompt_sanitize.py`，+4，33 passed）；③ 摘要三元组缓存 + `cacheable=True`（`conversation_summarizer.py`，41 passed；模拟 285 轮摘要调用 96.5%→24.2%）；④ 微信终态回收 + 前端 429 自动 reconnect（`connector_registry.py`/`WeChatPage.tsx`，3+16 passed）；⑤ LLM 缓存真正接线（内存 LRU 回落、`/api/cache/stats` integrated、设置页统计/清空，5+10+13 passed）；⑥ 语音多引擎（新增 `voice/openai_tts_provider.py`、`/api/mimo/engines`、`/switch-engine`、设置页引擎切换，5+37+15 passed）；⑦ BYOK `auto` 改平台链实测（15 passed）；⑧ 供应商欠费 1 h 长熔断（2 passed）。
+- **代码普查（未物理砍半）**：生产 Python 95,722 行（324 模块）+ 前端 24,993 行；空行 13,039/整行注释 6,469；ruff 0；import 图 37 个零入边模块仅 2,337 行（2.4%），全仓零引用顶层函数仅 9 个 72 行。砍半需 60,357 行，是零入边总量的 25.8 倍——与“不改变功能”不可同时成立；报告给出 A/B/C/D 分阶段减量路线，不用虚报数字。
+- **性能结论**：摘要缓存真实减少 75% 调用，按 6.5 s/次估算 p50 12.23→7–8 s（约 1.6x）；“聊天 p50 100x”=0.122 s，低于单次云 LLM 往返（1.8–3.5 s），物理上不可达。报告区分“相同 prompt 缓存命中可 >100x”与“整体聊天 100x 不成立”。
+- **前端五问**：LLM 缓存设置/统计、语音非 MiMo 引擎、微信二次连接 429、BYOK 默认 auto 测试、收费疑问（生产 openapi 无 pay/plan/vibe/order/quota 端点；支付/套餐文件仍为并行窗口未跟踪在制品，未上线）。
+- **验证**：ruff 全仓 0；后端定向 10 文件 **162 passed**；前端全量 **290 passed / 42 文件** + `tsc --noEmit` 0（首轮 2 个 jsdom 5 s 超时，复跑全绿，定性为慢测试抖动）。**全量后端八块串行测试已启动，结果以测试日志为准。**
+- **交付物**：`docs/verification/2026-12-10-full-diagnosis-upgrade.md`（含证据表、根因、修复、代码/性能边界、复现命令）。**本轮修复未 commit、未 push、未部署**；生产后由并行窗口推进至 `cccb00be`（agnes 迁官方端点，见 22:20 补记），本轮界面/缓存/安全修复仍在工作树。并行窗口在制品（`.env.example`/`app_factory.py`/`database.py`/`App.tsx`/支付 6 文件等）未触碰。
+
+### 22:20 复核补记（第二窗口 · 独立复核上一窗口产出）
+
+- **生产已前进**：HEAD `9719cc25` → **`cccb00be`**（`c316e29` agnes 迁 `api.agnes-ai.cn`、`9d57a80` 报告、`cccb00b` 清付费档）；health/ready **200**、服务 active、重启后 **0 ERROR / 0 WARNING**；21:52 实测 `POST https://api.agnes-ai.cn/v1/chat/completions 200`、`provider_call ok=True elapsed_ms=3555`。**§1.3 的 agnes 故障取证自此只作历史，不代表现状。**
+- **独立复核实跑**：后端定向 10 文件 **162 passed**（`PYTHONPATH=` 清 shim，否则 pytest 清理阶段被 safe-delete 护栏 SystemExit）；前端全量 **291 passed / 42 文件**（含新增用例）+ `tsc --noEmit` **0**；摘要基准 `summary_bench.py` **96.5% → 24.2%** 复现（285 轮，275→69 次）。
+- **复核新抓真 bug（已修）**：429 自动 reconnect 分支只 `await wechatReconnect()` 就 return，而 `startFlow` 固定 1.5 s 后取码；后端 `/reconnect` 要让位最长 `_PRESENCE_HANDOFF_TIMEOUT=40s`，15 s 看门狗必先判「二维码获取失败」——自动重连形同白做。修法：`triggerConnection` 改三态返回（`ok/reconnected/failed`），`startFlow` 先等结果再决定取码时机；reconnect 期间文案「正在释放旧通道并重新连接…」；补时序回归用例（`WeChatPage.test.tsx` 16→**17**）。
+- **复核更正两处报告事实**：① 截图 3 是「用户 30 通道已满（一人最多 1 条）」弹窗（= 429 槽位），不是「未知错误」；② 截图 4 供应商列表就是本仓（Agnes/Nex/智谱/讯飞/百度）+「未接线（not_integrated）…不会节省 token」，不是外部参照界面。两处已在 `docs/reports/2026-12-10-生产诊断与改造方案.md` §2.4/§2.5 加 ⚠️ 更正块（保留原文）。
+- **生产体检补记**：磁盘 68%（14G 余量）、内存 3.6G/已用 2.0G（swap 1.2G，偏紧）、4 worker 各 ~190MB、`NRestarts=0`；另见游离容器进程 `backend.main:app`（cwd `/app`，PID 199972，12-08 起，未占 8000 端口，112MB）——非本服务，登记为清理候选，未动。
+- **仍未做**：commit/push/部署；全量后端八块复核（上一窗口首轮 5,375+2/6 失败已定向闭环，本轮未重跑八块）。
+
+---
+
 
 - **背景**：11-21 一致性审计（dwfrun-8ff3816a，后端 250 操作/208 路径 vs 前端 175 调用点，仅前端断裂 0/行为不一致 0）产出淘汰 20 + 存疑 5 + 体验 28；用户授权「需要裁决的直接提出，完成研讨之后直接执行」→ 未答选择，按决策人话条款推荐方案执行（存疑 3删2留 / 淘汰全清 / UX 四组全修）。
 - **淘汰清理（20 端点全删 + 前端死封装连带；内省实测 250→**227** 操作、208→**188** 唯一路径）**：users_routes 整文件 7 端点（装配连带）、GET /api/sessions、GET /api/meta（e2e 契约钉同步改指 X-Error-Code 链）、GET /api/logs/stream、wechat connections 块 4 端点（含存储函数与孤儿导入）、GET /api/wechat/channel/list、DELETE favorites/{memory_id}、stickers GET+recommend（服务层经 sticker_adapter 在役保留）、shisi memory 占位、training clean+test（连带孤儿 _style_preview_sync）、storyline progress+reset；前端 wechat.ts 与 StorylineIndicator.tsx 整文件、characters/client/training/system/useQueries/types 六文件死封装收口。删除前全文读 + 两轮 grep 复验（审计独立复核 + 执行前终验）零消费；DELETION_LOG 全清单留痕。

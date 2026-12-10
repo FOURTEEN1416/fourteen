@@ -244,3 +244,32 @@ def test_gap_note_prefix_matches_truth_source():
     annotated = rows[1]["content"]
     assert HISTORY_GAP_NOTE_PREFIX in annotated  # 真源确实追加了该前缀
     assert _strip_system_markers(annotated) == "在吗"  # 剥除可吃掉真源产出
+
+
+# ── 6. 工具协议标签泄漏（2026-12-10 生产 chat_history 4510/4520/4536/4540）──
+
+
+def test_strip_tool_wait_leak_production_case():
+    """生产原文整条就是 `<tool_wait response><tool>`，必须剥成空串。"""
+    assert _strip_system_markers("<tool_wait response><tool>") == ""
+    assert terminal_reply_guard("<tool_wait response><tool>", user_msg="") == ""
+
+
+def test_strip_tool_wait_mid_text_keeps_body():
+    raw = "那个不是手滑，<tool_wait> 大概意思是工具等待。\n平时聊天里不会显示这些。"
+    out = _strip_system_markers(raw)
+    assert "<tool_wait>" not in out
+    assert "大概意思是工具等待" in out
+
+
+def test_strip_paired_tool_block():
+    raw = "前文\n<tool_call><tool>memory</tool></tool_call>\n后文"
+    out = _strip_system_markers(raw)
+    assert "<tool" not in out
+    assert "前文" in out and "后文" in out
+
+
+def test_keep_normal_angle_bracket_text():
+    """普通尖括号/HTML 片段不得被误剥。"""
+    raw = "比如 <div> 和 <span> 这两个标签，前端天天用"
+    assert _strip_system_markers(raw) == raw

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Toggle } from '../components/shared'
-import { config as fetchConfig, saveConfig, userLlmConfig, saveUserLlmConfig, testUserLlmConfig } from '../api/system'
+import { config as fetchConfig, saveConfig, userLlmConfig, saveUserLlmConfig, testUserLlmConfig, getCacheStats, invalidateCache } from '../api/system'
 import { listProviders, type ProviderOption } from '../api/llmProviders'
 import ProviderGuideModal from '../components/llm/ProviderGuideModal'
 import { useAuthStore } from '../store/authStore'
@@ -72,6 +72,24 @@ function SettingsLLM() {
   // 缓存
   const [llmCache, setLlmCache] = useState(true)
   const [cacheDuration, setCacheDuration] = useState(30)
+  const [cacheStatus, setCacheStatus] = useState<{
+    integrated?: boolean
+    available?: boolean
+    status?: string
+    backend?: string
+    stats?: { hits?: number; misses?: number; hit_rate?: number; cached_keys?: number; saved_tokens?: number }
+  } | null>(null)
+  const [cacheBusy, setCacheBusy] = useState(false)
+
+  const refreshCacheStats = () => {
+    getCacheStats()
+      .then(res => setCacheStatus((res.data ?? null) as typeof cacheStatus))
+      .catch(() => setCacheStatus(null))
+  }
+
+  useEffect(() => {
+    refreshCacheStats()
+  }, [])
 
   // ── 拉取供应商清单（不依赖 isAdmin，公开接口） ──
   /* eslint-disable react-hooks/set-state-in-effect -- data fetching on mount, cancelled flag 防竞态 */
@@ -126,7 +144,7 @@ function SettingsLLM() {
         setMaxTokens(llm.max_tokens ?? 2048)
         const cache = llm.cache ?? {}
         setLlmCache(cache.enabled !== false)
-        setCacheDuration(Math.max(1, Math.round((cache.ttl ?? 1800) / 60)))
+        setCacheDuration(Math.max(1, Math.round((cache.ttl ?? 604800) / 60)))
       })
       .catch((err: unknown) => {
         if (cancelled) return
@@ -176,6 +194,7 @@ function SettingsLLM() {
       const receipt = (res?.data as { save_receipt?: SaveReceipt } | undefined)?.save_receipt
       setSaveNotice(describeReceipt(receipt))
       setSuccess(true)
+      refreshCacheStats()
       setTimeout(() => setSuccess(false), 3000)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : '保存配置失败')
@@ -468,18 +487,37 @@ function SettingsLLM() {
       <section>
         <h3 className="text-sm font-semibold text-gray-700 mb-3">LLM 缓存</h3>
         <div className="glass-card rounded-xl p-4 space-y-4">
-          {/* W10 诚实化 + NEW-13⑥：缓存未接线——横幅诚实 + 控件置灰（旧实现
-              横幅说「不生效」但下方控件仍可交互保存，自相矛盾） */}
-          <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2">
-            <p className="text-xs text-amber-700" data-testid="cache-not-integrated">
-              未接线（not_integrated）：LLM 缓存尚未接入对话链路，此配置当前不生效，也不会节省 token。
-            </p>
-          </div>
-          <fieldset disabled className="space-y-4 opacity-50" aria-disabled="true" data-testid="cache-controls-disabled">
+          {cacheStatus?.integrated ? (
+            <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 space-y-1" data-testid="cache-integrated">
+              <p className="text-xs text-emerald-700">
+                已接线：摘要 / 事实抽取 / 反思等低温度辅助调用会命中缓存，角色主回复不缓存（避免复读）。
+              </p>
+              <p className="text-xs text-emerald-600" data-testid="cache-stats-line">
+                后端 {cacheStatus.backend === 'redis' ? 'Redis' : '进程内 LRU'} · 命中 {cacheStatus.stats?.hits ?? 0} 次 /
+                未命中 {cacheStatus.stats?.misses ?? 0} 次 · 命中率{' '}
+                {Math.round((cacheStatus.stats?.hit_rate ?? 0) * 100)}% · 当前键 {cacheStatus.stats?.cached_keys ?? 0} 个
+                {cacheStatus.status === 'disabled' ? ' · 缓存当前已关闭' : ''}
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2">
+              <p className="text-xs text-amber-700" data-testid="cache-not-integrated">
+                正在读取缓存状态；若持续显示此提示，说明后端未返回 integrated=true。
+              </p>
+            </div>
+          )}
+          <fieldset
+            disabled={!isAdmin || cacheBusy}
+            className={!isAdmin ? 'space-y-4 opacity-60' : 'space-y-4'}
+            aria-disabled={!isAdmin || cacheBusy}
+            data-testid="cache-controls"
+          >
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-700">启用缓存</p>
-                <p className="text-xs text-gray-400">缓存 LLM 响应以减少重复请求（当前未接线，不生效）</p>
+                <p className="text-xs text-gray-400">
+                  {isAdmin ? '缓存低温度辅助调用，减少重复请求与 token 消耗' : '缓存为全局设置，仅管理员可修改'}
+                </p>
               </div>
               <Toggle
                 checked={llmCache}
@@ -501,6 +539,29 @@ function SettingsLLM() {
               />
             </div>
           </fieldset>
+          {isAdmin && cacheStatus?.integrated && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={cacheBusy}
+                data-testid="cache-invalidate"
+                onClick={async () => {
+                  setCacheBusy(true)
+                  try {
+                    await invalidateCache('*')
+                    refreshCacheStats()
+                  } catch {
+                    setError('清空缓存失败')
+                  } finally {
+                    setCacheBusy(false)
+                  }
+                }}
+                className="px-3 py-1.5 text-xs rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+              >
+                {cacheBusy ? '处理中…' : '清空缓存'}
+              </button>
+            </div>
+          )}
         </div>
       </section>
       </div>

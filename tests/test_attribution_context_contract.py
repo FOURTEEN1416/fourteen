@@ -79,15 +79,37 @@ def test_pipeline_and_final_budget_cover_entire_loaded_window():
     assert covered == {m["content"] for m in source}
 
 
-def test_summary_reuses_only_identical_source_not_equal_size_sliding_window():
+def test_summary_reuses_until_refresh_window_then_rebuilds():
+    """性能批（2026-12-10）：摘要允许 refresh_every 条以内的滞后。
+
+    旧断言要求「源一变就同步重算」，生产实测这会让 94% 的轮次在主链多打一次
+    LLM。新语义：覆盖段未变且新增 < refresh_every 时复用；超窗后重算。
+    """
+    summarizer = ConversationSummarizer(None, refresh_every=3)
+    calls = []
+    summarizer._summarize = lambda rows: calls.append(rows[-1]["id"]) or str(rows[-1]["id"])
+    first = summarizer.get_chat_context(_rows(), session_id="s", keep_recent=20)[1]
+    assert first == "70"
+    assert summarizer.get_chat_context(_rows(), session_id="s", keep_recent=20)[1] == first
+    # 追加 1 条 < 3：复用旧摘要（不再每轮同步重算）
+    assert summarizer.get_chat_context(_rows(count=91), session_id="s", keep_recent=20)[1] == first
+    assert calls == [70]
+    # 追加 3 条达到阈值：重算（older 末条 = 93 - 20）
+    second = summarizer.get_chat_context(_rows(count=93), session_id="s", keep_recent=20)[1]
+    assert second == "73"
+    assert calls == [70, 73]
+
+
+def test_summary_rebuilds_when_window_slides_out_of_range():
+    """同长度但完全不同窗口（旧断言保留）：覆盖标记已不在窗口内 → 必须重算。"""
     summarizer = ConversationSummarizer(None)
     calls = []
-    summarizer._summarize = lambda rows: calls.append(rows[0]["id"]) or str(rows[0]["id"])
+    summarizer._summarize = lambda rows: calls.append(rows[-1]["id"]) or str(rows[-1]["id"])
     first = summarizer.get_chat_context(_rows(), session_id="s", keep_recent=20)[1]
-    assert summarizer.get_chat_context(_rows(), session_id="s", keep_recent=20)[1] == first
     second = summarizer.get_chat_context(_rows(91), session_id="s", keep_recent=20)[1]
-    assert second != first
-    assert calls == [1, 91]
+    assert first == "70"
+    assert second == "160"
+    assert calls == [70, 160]
 
 
 def test_summary_separates_characters_and_detects_edited_source():

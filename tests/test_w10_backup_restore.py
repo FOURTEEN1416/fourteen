@@ -493,6 +493,18 @@ class TestBackupShellWrapper:
         assert "backup_manager.py" in src, "backup.sh 必须委托 backup_manager.py（唯一样板）"
 
     def test_shell_scripts_syntax_ok(self) -> None:
+        # Windows 自带 bash.exe 只是 WSL 启动器；机器没装发行版时它返回 1 且 stderr
+        # 为空，会把「环境不可用」误判成脚本语法错误。优先 Git Bash，找不到就跳过。
+        bash = "bash"
+        if os.name == "nt":
+            candidates = [
+                Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Git" / "bin" / "bash.exe",
+                Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Git" / "usr" / "bin" / "bash.exe",
+            ]
+            found = next((p for p in candidates if p.exists()), None)
+            if found is None:
+                pytest.skip("Windows 无可用 bash（WSL 未安装发行版且未找到 Git Bash）")
+            bash = str(found)
         for name in ("backup.sh", "restore.sh", "setup.sh", "start.sh", "deploy.sh"):
             path = _PROJECT_ROOT / "deploy" / name
             if not path.exists():
@@ -501,7 +513,7 @@ class TestBackupShellWrapper:
             # \bash.exe）下会被吞反斜杠（D:\... → D:Desktop...）报 127；相对路径对
             # Git Bash / WSL / Linux CI 通吃。
             proc = subprocess.run(
-                ["bash", "-n", f"deploy/{name}"],
+                [bash, "-n", f"deploy/{name}"],
                 capture_output=True, text=True, timeout=30, cwd=str(_PROJECT_ROOT),
             )
             assert proc.returncode == 0, f"{name} 语法错误: {proc.stderr}"

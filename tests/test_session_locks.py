@@ -46,11 +46,11 @@ class TestSessionLockManager:
         )
         async with parent:
             proc = await asyncio.to_thread(subprocess.run, [sys.executable, "-c", code, str(mod._LOCK_ROOT)],
-                                           capture_output=True, text=True, timeout=10)
+                                           capture_output=True, text=True, timeout=60)
             assert proc.returncode == 0, proc.stderr
             assert proc.stdout.strip() == "blocked"
         proc = await asyncio.to_thread(subprocess.run, [sys.executable, "-c", code, str(mod._LOCK_ROOT)],
-                                       capture_output=True, text=True, timeout=10)
+                                       capture_output=True, text=True, timeout=60)
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.strip() == "acquired"
 

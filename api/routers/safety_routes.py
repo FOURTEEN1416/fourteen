@@ -365,12 +365,26 @@ async def serve_file(
 # Cache Statistics API
 # ═══════════════════════════════════════════════════════
 
-# W10（2026-09-27）：LLMCache 目前**未接入对话链路**——全仓生产代码没有任何
-# cache.get / cache.set 调用方（唯一引用就是本文件的两个端点）。旧实现每个
-# 请求 new 一个 LLMCache，统计恒为零，面板却显得"缓存开着、正在省 token"。
-# 若未来真正把 LLMCache 接入 llm_provider 网关，必须同步把此常量改为 True
-# 并补 hits/misses 与真实调用数对齐的契约测试。
-CACHE_INTEGRATED = False
+# 2026-12-10 接线批：LLMCache 已接入 MultiProviderGateway（显式 cacheable 的
+# 低温度辅助调用：摘要/事实抽取/反思）。网关与以下端点共用 get_llm_cache()
+# 单例，统计为真实命中/未命中，不再是每次 new 一个空缓存。
+CACHE_INTEGRATED = True
+
+
+def _apply_cache_config_from_deps() -> None:
+    """把当前 system.yaml 的 llm.cache 应用到运行中的缓存单例。"""
+    try:
+        cfg = getattr(deps, "config", None)
+        llm_cfg = getattr(getattr(cfg, "config", None), "llm", None)
+        cache_cfg = getattr(llm_cfg, "cache", None) or {}
+        from cache.llm_cache import refresh_llm_cache
+
+        refresh_llm_cache(
+            enabled=(cache_cfg.get("enabled", True) is not False),
+            ttl=int(cache_cfg.get("ttl", 604800) or 604800),
+        )
+    except Exception:  # noqa: BLE001 - 配置读取失败不阻断统计端点
+        logger.debug("apply llm.cache config failed", exc_info=True)
 
 
 @router.get("/api/cache/stats")
@@ -383,11 +397,15 @@ async def cache_stats(_auth: bool = Security(verify_api_key_dep)):
             "detail": "LLM 缓存未接入对话链路：llm.cache 配置与以下统计当前不生效，不代表真实省 token",
         }
     try:
-        from cache.llm_cache import LLMCache
-        cache = LLMCache()
+        from cache.llm_cache import get_llm_cache
+
+        _apply_cache_config_from_deps()
+        cache = get_llm_cache()
         return {
             "available": cache.enabled,
             "integrated": True,
+            "status": "active" if cache.enabled else "disabled",
+            "backend": cache.backend,
             "stats": cache.get_stats(),
             "health": cache.health_check(),
         }
@@ -405,12 +423,14 @@ async def cache_invalidate(
     if not CACHE_INTEGRATED:
         raise HTTPException(503, "Cache not_integrated: LLM 缓存未接入对话链路，无键可失效")
     try:
-        from cache.llm_cache import LLMCache
-        cache = LLMCache()
+        from cache.llm_cache import get_llm_cache
+
+        _apply_cache_config_from_deps()
+        cache = get_llm_cache()
         if not cache.enabled:
             raise HTTPException(503, "Cache not enabled")
         deleted = cache.invalidate(pattern)
-        return {"status": "ok", "deleted_keys": deleted}
+        return {"status": "ok", "deleted_keys": deleted, "backend": cache.backend}
     except HTTPException:
         raise
     except Exception:

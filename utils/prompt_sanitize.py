@@ -835,6 +835,31 @@ def _recalibrate_time_words(text: str) -> str:
     return s
 
 
+# ── 工具协议标签剥除（2026-12-10 生产泄漏驱动）──────────────────
+# 生产 chat_history [4510/4520/4536/4540]：模型把内部工具等待标记
+# `<tool_wait response><tool>` 当成正文直接发给用户（4 条）。这类标签不是
+# 角色台词，属出站必须剥除的协议残留；只剥已知工具协议标签，避免误伤用户
+# 正常使用的 HTML/尖括号文本。
+_TOOL_PROTOCOL_BLOCK_RE = re.compile(
+    r"<(tool_wait|tool_result|tool_call|tool_use|function_call|function)\b[^>]*>.*?</\1\s*>",
+    re.IGNORECASE | re.DOTALL,
+)
+_TOOL_PROTOCOL_TAG_RE = re.compile(
+    r"</?(?:tool_wait|tool_result|tool_call|tool_use|tool|function_call|function|response)\b[^>]*>",
+    re.IGNORECASE,
+)
+
+
+def _strip_tool_protocol_tags(text: str) -> str:
+    """剥掉模型回显的工具协议标签（含成对块与孤立标签）。"""
+    s = str(text or "")
+    if "<" not in s:
+        return s
+    s = _TOOL_PROTOCOL_BLOCK_RE.sub("", s)
+    s = _TOOL_PROTOCOL_TAG_RE.sub("", s)
+    return s
+
+
 def _strip_system_markers(text: str) -> str:
     """剥掉注入侧元数据：**行首**标记与**行尾**间隔注记。
 
@@ -843,8 +868,11 @@ def _strip_system_markers(text: str) -> str:
     注记）。循环剥到无可剥为止；剥空（只剩元数据）返回空串，由调用方走 empty_reply
     兜底。仅在行首/行尾剥：正文中部的同样字样（「他说[主动]找我了」）与普通方括号
     表情（``[666]``/``[微笑]``，不属以上形态）原样保留。
+
+    另剥工具协议标签（``<tool_wait response><tool>`` 等），见
+    :func:`_strip_tool_protocol_tags`。
     """
-    s = str(text or "")
+    s = _strip_tool_protocol_tags(str(text or ""))
     lead = _system_markers_re()
     tail = _history_gap_note_re()
     while True:

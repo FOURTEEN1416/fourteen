@@ -95,6 +95,7 @@ def to_sync_callable(
     *,
     max_tokens: int = 512,
     temperature: float = 0.3,
+    cacheable: bool = False,
 ) -> Callable[[str], str] | None:
     """把网关适配成 ``prompt -> str`` 的同步函数；无法适配时返回 None。
 
@@ -112,11 +113,26 @@ def to_sync_callable(
         return None
 
     if hasattr(llm, "chat_sync"):
+        # 旧网关/第三方替身可能没有 cacheable 形参；按签名透传，避免 TypeError 把
+        # 整次调用降级成空串（2026-12-10 全量测试实证）。
+        try:
+            _params = signature(llm.chat_sync).parameters
+            _accepts_cacheable = "cacheable" in _params or any(
+                p.kind == p.VAR_KEYWORD for p in _params.values()
+            )
+        except (TypeError, ValueError):
+            _accepts_cacheable = False
+
         def _call_via_gateway(prompt: str) -> str:
             try:
-                result = current_llm(llm).chat_sync(
-                    query=prompt, max_tokens=max_tokens, temperature=temperature,
-                )
+                kwargs: dict[str, Any] = {
+                    "query": prompt,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature,
+                }
+                if _accepts_cacheable:
+                    kwargs["cacheable"] = cacheable
+                result = current_llm(llm).chat_sync(**kwargs)
                 return str(result or "")
             except Exception as e:  # noqa: BLE001
                 logger.warning("LLM 同步调用失败（按空结果处理）: %s", e)

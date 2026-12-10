@@ -158,6 +158,12 @@ export function wechatDisconnect() { return client.post('/wechat/channel/disconn
 export function wechatConnectionStatus() { return client.get('/wechat/channel') }
 export function wechatQrCode() { return client.get('/wechat/channel/qrcode') }
 
+// ── LLM Cache ──
+export function getCacheStats() { return client.get('/cache/stats') }
+export function invalidateCache(pattern = '*') {
+  return client.post('/cache/invalidate', null, { params: { pattern } })
+}
+
 // ── Psychology Profile ──
 // 画像按 scope 存（生成侧键 = `{character_id}:{session_id}`），控制面必须带
 // character_id 读/清，否则会读到与页面标题「角色 X 对你的理解」不同源的旧数据。

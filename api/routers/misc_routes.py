@@ -467,6 +467,17 @@ async def save_config(
         if "llm" in req.config and hasattr(updated, "llm"):
             await reconfigure_llm(updated.llm)
             receipt["applied_live"].append("llm")
+            # 2026-12-10：缓存开关/时长保存后立即应用到运行中的单例，无需重启。
+            try:
+                from cache.llm_cache import refresh_llm_cache
+
+                cache_cfg = getattr(updated.llm, "cache", None) or {}
+                refresh_llm_cache(
+                    enabled=(cache_cfg.get("enabled", True) is not False),
+                    ttl=int(cache_cfg.get("ttl", 604800) or 604800),
+                )
+            except Exception:  # noqa: BLE001
+                logger.warning("apply llm.cache live config failed", exc_info=True)
         resp = _sanitize_config(cfg.get_config_dict())
         resp["save_receipt"] = {
             key: receipt[key]
@@ -625,12 +636,59 @@ async def test_user_llm_config(
     if not str(llm_cfg.get("api_key") or "").strip() and existing.get("api_key"):
         llm_cfg = {**llm_cfg, "api_key": existing["api_key"]}
 
-    provider = str(llm_cfg.get("provider") or "").strip()
-    if not provider or provider == "auto":
-        return {
-            "ok": False,
-            "error": "测试连接需要明确指定供应商；「自动回退」链请改用逐供应商配置后分别测试",
-        }
+    provider = str(llm_cfg.get("provider") or "").strip() or "auto"
+    if provider == "auto":
+        # “自动回退”不是错误：它代表使用平台供应商链。直接对平台链发一次
+        # 最小 ping，返回真实可用性与实际命中的供应商，避免旧实现让用户
+        # 在默认选项上只看到一句“需要明确指定供应商”（截图里的 1 个错误）。
+        from llm_provider.multi_provider_gateway import (
+            MultiProviderGateway,
+            _is_error_reply,
+        )
+
+        started = time.perf_counter()
+        try:
+            backend = MultiProviderGateway(inherit_platform=True)
+            if not backend.provider_keys:
+                return {
+                    "ok": False,
+                    "latency_ms": 0,
+                    "provider": "auto",
+                    "error": "平台自动回退链没有可用供应商（未配置 API Key）",
+                }
+            reply = await asyncio.wait_for(
+                backend.chat(
+                    "ping",
+                    system_prompt="连接测试，请直接回复 pong",
+                    max_tokens=16,
+                    temperature=0.0,
+                    timeout=15.0,
+                ),
+                timeout=25.0,
+            )
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            text = str(reply or "").strip()
+            if _is_error_reply(text):
+                return {
+                    "ok": False,
+                    "latency_ms": latency_ms,
+                    "provider": backend.current_provider_key or "auto",
+                    "error": text[:300] or "平台链未返回有效内容",
+                }
+            return {
+                "ok": bool(text),
+                "latency_ms": latency_ms,
+                "provider": backend.current_provider_key,
+                "preview": text[:60] or "（空响应）",
+            }
+        except Exception as exc:  # noqa: BLE001 — 平台链失败就地回显
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            return {
+                "ok": False,
+                "latency_ms": latency_ms,
+                "provider": "auto",
+                "error": f"平台自动回退链不可用：{exc}"[:300],
+            }
 
     from llm_provider import _build_backend
 

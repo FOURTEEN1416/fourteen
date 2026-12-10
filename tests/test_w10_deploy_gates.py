@@ -17,12 +17,31 @@ shell 胶水层用静态契约（语法 + 结构序）钉住；可行为化的�
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 _PROJECT_ROOT = Path(__file__).parent.parent
 DEPLOY = _PROJECT_ROOT / "deploy"
+
+
+def _bash_executable() -> str:
+    """Windows 自带 bash.exe 只是 WSL 启动器，未装发行版时返回 1 且无 stderr。
+
+    优先 Git Bash；找不到就跳过语法用例，避免把环境缺失误判成脚本语法错误。
+    """
+    if os.name != "nt":
+        return "bash"
+    candidates = [
+        Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Git" / "bin" / "bash.exe",
+        Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Git" / "usr" / "bin" / "bash.exe",
+    ]
+    found = next((p for p in candidates if p.exists()), None)
+    if found is None:
+        import pytest
+        pytest.skip("Windows 无可用 bash（WSL 未安装发行版且未找到 Git Bash）")
+    return str(found)
 
 
 def _read(name: str) -> str:
@@ -100,7 +119,7 @@ class TestStartScript:
         # \bash.exe）下会被吞反斜杠（D:\... → D:Desktop...）报 127；相对路径对
         # Git Bash / WSL / Linux CI 通吃。
         proc = subprocess.run(
-            ["bash", "-n", "deploy/start.sh"],
+            [_bash_executable(), "-n", "deploy/start.sh"],
             capture_output=True, text=True, cwd=str(_PROJECT_ROOT),
         )
         assert proc.returncode == 0, proc.stderr
@@ -134,7 +153,7 @@ class TestDeployScript:
     def test_syntax_ok(self):
         # 同上：相对路径 + cwd 锚定，规避 WSL bash 启动器吞反斜杠的环境脆弱性。
         proc = subprocess.run(
-            ["bash", "-n", "deploy/deploy.sh"],
+            [_bash_executable(), "-n", "deploy/deploy.sh"],
             capture_output=True, text=True, cwd=str(_PROJECT_ROOT),
         )
         assert proc.returncode == 0, proc.stderr

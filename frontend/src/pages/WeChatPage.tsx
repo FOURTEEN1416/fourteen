@@ -4,7 +4,7 @@ import { AnimatedPage } from '../components/shared'
 import { useQueryClient } from '@tanstack/react-query'
 import { useWechatStatus, useUnifiedCharacters, queryKeys } from '../hooks/useQueries'
 import { RefreshCw, X, QrCode, Clock, MessageSquare, AlertTriangle, CheckCircle2, Smartphone, UserRound } from 'lucide-react'
-import { wechatQrCode, wechatConnectionStatus, wechatConnect, wechatDisconnect } from '../api/system'
+import { wechatQrCode, wechatConnectionStatus, wechatConnect, wechatDisconnect, wechatReconnect } from '../api/system'
 import ConfirmDialog from '../components/shared/ConfirmDialog'
 import { useErrorStore } from '../store/errorStore'
 import { sanitizeCharacterName } from '../utils/character'
@@ -237,6 +237,8 @@ function QrCodeConnectionModal({ onClose, onConnected }: { onClose: () => void; 
   const [status, setStatus] = useState<QrStatus>('loading')
   const [qrImage, setQrImage] = useState<string>('')
   const [errorMsg, setErrorMsg] = useState<string>('')
+  // 2026-12-10：429 自动 reconnect 期间的真实进度（后端让位最长 40s，不能一直显示“获取二维码中”）
+  const [reconnecting, setReconnecting] = useState(false)
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const startupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pollingStartRef = useRef<number>(0)
@@ -265,11 +267,13 @@ function QrCodeConnectionModal({ onClose, onConnected }: { onClose: () => void; 
     setErrorMsg(what === 'qr' ? '二维码获取失败，请检查网络后重试' : '连接状态查询失败，请检查网络后重试')
   }, [])
 
-  const triggerConnection = useCallback(async () => {
-    if (connectInFlightRef.current) return
+  const triggerConnection = useCallback(async (): Promise<'ok' | 'reconnected' | 'failed'> => {
+    // 已有请求在飞：视为「正在连接」，调用方仍按正常流程取码（避免弹窗卡在 loading）
+    if (connectInFlightRef.current) return 'ok'
     connectInFlightRef.current = true
     try {
       await wechatConnect()
+      return 'ok'
     } catch (e) {
       // M9（2026-11-22）：连接触发失败必须显式提示——旧实现静默吞掉一切异常，
       // 后端 429（通道槽位被上次扫码超时的残留对象占用）时用户只见弹窗无限
@@ -277,6 +281,25 @@ function QrCodeConnectionModal({ onClose, onConnected }: { onClose: () => void; 
       const ax = e as { response?: { status?: number; data?: { detail?: string } } }
       const status = ax?.response?.status
       const detail = ax?.response?.data?.detail
+      // 2026-12-10：槽位被终态旧对象占用时自动走 reconnect（后端会先 disconnect
+      // 释放 presence，再重建通道）。旧实现只 toast，用户永远卡在 429。
+      const slotFull = status === 429 && /通道已满|一人最多|槽位|slot/i.test(detail || '')
+      if (slotFull) {
+        // 后端 /reconnect 要等旧宿主让位（_PRESENCE_HANDOFF_TIMEOUT=40s），
+        // 期间必须显示「正在重置」而不是 15s 就判二维码获取失败。
+        setReconnecting(true)
+        if (startupTimerRef.current) clearTimeout(startupTimerRef.current)
+        if (pollingRef.current) clearInterval(pollingRef.current)
+        pollingRef.current = null
+        try {
+          await wechatReconnect()
+          return 'reconnected'
+        } catch {
+          // reconnect 也失败 → 落到下面的统一错误提示
+        } finally {
+          setReconnecting(false)
+        }
+      }
       const message =
         detail ||
         (status === 429
@@ -290,6 +313,7 @@ function QrCodeConnectionModal({ onClose, onConnected }: { onClose: () => void; 
       pollingRef.current = null
       setStatus('error')
       setErrorMsg(message)
+      return 'failed'
     } finally {
       connectInFlightRef.current = false
     }
@@ -363,8 +387,19 @@ function QrCodeConnectionModal({ onClose, onConnected }: { onClose: () => void; 
     if (startupTimerRef.current) clearTimeout(startupTimerRef.current)
     if (pollingRef.current) clearInterval(pollingRef.current)
 
-    triggerConnection()
-    startupTimerRef.current = setTimeout(() => startQrPolling(), 1500)
+    // 先等连接结果再决定何时取码：旧实现固定 1.5s 后开轮询，429 自动 reconnect
+    // 需要等旧宿主让位（最长 40s），15s 看门狗必然误判「二维码获取失败」。
+    void (async () => {
+      const result = await triggerConnection()
+      if (result === 'reconnected') {
+        // /reconnect 内部已重新拉起登录会话，直接取码；看门狗从此刻重新计时。
+        startQrPolling()
+        return
+      }
+      if (result === 'ok') {
+        startupTimerRef.current = setTimeout(() => startQrPolling(), 1500)
+      }
+    })()
   }, [triggerConnection, startQrPolling])
 
   useEffect(() => {
@@ -406,7 +441,7 @@ function QrCodeConnectionModal({ onClose, onConnected }: { onClose: () => void; 
             <div className="h-48 w-48 rounded-xl bg-gray-100 animate-pulse flex items-center justify-center">
               <Smartphone className="h-8 w-8 text-gray-400" />
             </div>
-            <p className="text-sm text-gray-400">获取二维码中...</p>
+            <p className="text-sm text-gray-400">{reconnecting ? '正在释放旧通道并重新连接…' : '获取二维码中...'}</p>
           </div>
         )}
 

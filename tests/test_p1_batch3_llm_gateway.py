@@ -282,8 +282,18 @@ def test_summarizer_reuses_identical_sources_and_updates_changed_sources():
     assert cs.get_chat_context(_msgs(55), session_id="s1", keep_recent=20)[1] == "摘要35"
     assert cs.get_chat_context(_msgs(55), session_id="s1", keep_recent=20)[1] == "摘要35"
     assert calls == [35]
-    assert cs.get_chat_context(_msgs(56), session_id="s1", keep_recent=20)[1] == "摘要36"
-    assert calls == [35, 36]
+    # refresh_every=8（默认）：1~7 条新增消息仍由 recent 窗口覆盖，摘要允许滞后复用。
+    assert cs.get_chat_context(_msgs(56), session_id="s1", keep_recent=20)[1] == "摘要35"
+    assert cs.get_chat_context(_msgs(62), session_id="s1", keep_recent=20)[1] == "摘要35"
+    assert calls == [35]
+    # 第 8 条新增消息越过刷新阈值，覆盖段扩到 43 条，必须重算。
+    assert cs.get_chat_context(_msgs(63), session_id="s1", keep_recent=20)[1] == "摘要43"
+    assert calls == [35, 43]
+    # 历史被编辑（即使只多 1 条）时指纹不匹配，必须重算而不是复用旧摘要。
+    changed = _msgs(57)
+    changed[0]["content"] = "m0-edited"
+    assert cs.get_chat_context(changed, session_id="s1", keep_recent=20)[1] == "摘要37"
+    assert calls == [35, 43, 37]
     assert len(cs._cache) == 1
 
 

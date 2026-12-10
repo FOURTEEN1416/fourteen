@@ -90,9 +90,23 @@ export function mimoSwitchVoice(voiceId: string) {
   })
 }
 
-/** GET /api/mimo/status — MiMo 引擎状态 */
+/** GET /api/mimo/status — 语音引擎状态 */
 export function mimoStatus() {
   return client.get('/mimo/status')
+}
+
+/** GET /api/mimo/engines — 可用 TTS 引擎列表（2026-12-10 多引擎批） */
+export function voiceEngines() {
+  return client.get('/mimo/engines')
+}
+
+/** POST /api/mimo/switch-engine — 运行时切换主引擎（admin） */
+export function voiceSwitchEngine(engine: string) {
+  const fd = new FormData()
+  fd.append('engine', engine)
+  return client.post('/mimo/switch-engine', fd, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
 }
 
 /**

@@ -4,10 +4,11 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import SettingsLLM from '../../pages/SettingsLLM'
 
 // ── hoisted mock fns ──
-const { mockFetchConfig, mockSaveConfig, mockTestLlmConfig } = vi.hoisted(() => ({
+const { mockFetchConfig, mockSaveConfig, mockTestLlmConfig, mockGetCacheStats } = vi.hoisted(() => ({
   mockFetchConfig: vi.fn(),
   mockSaveConfig: vi.fn(),
   mockTestLlmConfig: vi.fn(),
+  mockGetCacheStats: vi.fn(),
 }))
 
 const { mockListProviders } = vi.hoisted(() => ({
@@ -28,6 +29,7 @@ vi.mock('../../api/system', async (importOriginal) => {
     userLlmConfig: vi.fn(() => Promise.resolve({ data: { llm: {} } })),
     saveUserLlmConfig: vi.fn(() => Promise.resolve({ data: { llm: {} } })),
     testUserLlmConfig: (...args: unknown[]) => mockTestLlmConfig(...args),
+    getCacheStats: (...args: unknown[]) => mockGetCacheStats(...args),
   }
 })
 
@@ -104,6 +106,14 @@ describe('SettingsLLM', () => {
       selector({ user: { role: 'admin' } }),
     )
     mockListProviders.mockResolvedValue(PROVIDERS_FIXTURE)
+    mockGetCacheStats.mockResolvedValue({
+      data: {
+        integrated: true,
+        status: 'active',
+        backend: 'memory',
+        stats: { hits: 3, misses: 2, hit_rate: 0.6, cached_keys: 1 },
+      },
+    })
   })
 
   it('shows loading state initially', () => {
@@ -233,7 +243,7 @@ describe('SettingsLLM', () => {
     })
   })
 
-  it('cache panel shows not_integrated notice (W10)', async () => {
+  it('cache panel shows integrated stats (2026-12-10 接线批)', async () => {
     mockFetchConfig.mockResolvedValue(DEFAULT_CONFIG)
     render(
       <MemoryRouter>
@@ -241,11 +251,28 @@ describe('SettingsLLM', () => {
       </MemoryRouter>,
     )
 
-    // 缓存未接入对话链路：面板必须明示 not_integrated，不宣称省 token
+    // 缓存已接网关：面板必须显示真实命中统计，不再写「未接线」
     await waitFor(() => {
-      expect(screen.getByTestId('cache-not-integrated')).toBeDefined()
+      expect(screen.getByTestId('cache-integrated')).toBeDefined()
     })
-    expect(screen.getByTestId('cache-not-integrated').textContent).toContain('not_integrated')
+    const line = screen.getByTestId('cache-stats-line').textContent ?? ''
+    expect(line).toContain('命中 3 次')
+    expect(line).toContain('未命中 2 次')
+    expect(line).toContain('60%')
+    expect(screen.queryByTestId('cache-not-integrated')).toBeNull()
+  })
+
+  it('admin 的缓存控件可交互（不再整块置灰）', async () => {
+    mockFetchConfig.mockResolvedValue(DEFAULT_CONFIG)
+    render(
+      <MemoryRouter>
+        <SettingsLLM />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(screen.getByText('保存设置')).toBeDefined())
+    const controls = screen.getByTestId('cache-controls') as HTMLFieldSetElement
+    expect(controls.disabled).toBe(false)
+    expect(screen.getByTestId('cache-invalidate')).toBeDefined()
   })
 
   it('cache toggle works (llm_cache.enabled)', async () => {
@@ -313,6 +340,14 @@ describe('SettingsLLM NEW-13 反馈环', () => {
     mockListProviders.mockResolvedValue(PROVIDERS_FIXTURE)
     mockUseAuthStore.mockImplementation((selector: (s: { user: { role: string } | null }) => unknown) =>
       selector({ user: { role: 'admin' } }))
+    mockGetCacheStats.mockResolvedValue({
+      data: {
+        integrated: true,
+        status: 'active',
+        backend: 'memory',
+        stats: { hits: 3, misses: 2, hit_rate: 0.6, cached_keys: 1 },
+      },
+    })
   })
 
   it('测试连接成功：渲染延迟与回包预览', async () => {

@@ -347,7 +347,7 @@ class MemoryPipeline:
         # 规则产出（生产实证的碎片「叫我」「上班」）。统一由 utils.llm_bridge 适配。
         from utils.llm_bridge import to_sync_callable
 
-        llm_callable = to_sync_callable(self._llm)
+        llm_callable = to_sync_callable(self._llm, cacheable=True)
         self.fe = fact_extractor or FactExtractor(llm_func=llm_callable)
         self.ds = diary_summarizer or DiarySummarizer(
             llm_func=llm_callable,

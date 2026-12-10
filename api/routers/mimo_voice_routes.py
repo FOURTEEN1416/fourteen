@@ -366,17 +366,76 @@ async def mimo_status(
             "enabled": False,
             "message": "TTS管理器未初始化",
         }
-    provider = tts_manager.get_engine("mimo-tts")
-    if not isinstance(provider, MiMoTTSProvider):
+    if not tts_manager.enabled:
         return {
             "enabled": False,
-            "message": "MiMo TTS未配置",
+            "message": "TTS未启用或无可用引擎",
+            "current_engine": tts_manager.current_engine,
+            "available_engines": tts_manager.available_engines,
         }
 
-    health = provider.health_check()
+    # 2026-12-10 多引擎批：状态不再只认 MiMo。当前引擎可能是 openai-tts，
+    # 若仍按 MiMo 类型判断会把「已启用」误报成「未配置」。
+    provider = tts_manager.get_engine(tts_manager.current_engine or "")
+    if provider is None:
+        available = tts_manager.available_engines
+        provider = tts_manager.get_engine(available[0]) if available else None
+    if provider is None:
+        return {
+            "enabled": False,
+            "message": "TTS无可用引擎",
+            "available_engines": tts_manager.available_engines,
+        }
+
     return {
         "enabled": True,
-        "health": health,
+        "health": provider.health_check(),
+        "current_engine": tts_manager.current_engine,
+        "available_engines": tts_manager.available_engines,
+    }
+
+
+@router.get("/engines")
+async def list_voice_engines(
+    tts_manager: TTSManager | None = Depends(get_tts_manager),  # noqa: B008
+    _auth: bool = Depends(verify_api_key_dep),  # noqa: B008
+) -> dict[str, Any]:
+    """列出实际可用的 TTS 引擎及健康状态（2026-12-10 多引擎批）。"""
+    if tts_manager is None:
+        return {"enabled": False, "current_engine": None, "engines": []}
+    engines = []
+    for name in tts_manager.available_engines:
+        provider = tts_manager.get_engine(name)
+        engines.append(
+            {
+                "name": name,
+                "health": provider.health_check() if provider is not None else {},
+            }
+        )
+    return {
+        "enabled": tts_manager.enabled,
+        "current_engine": tts_manager.current_engine,
+        "engines": engines,
+    }
+
+
+@router.post("/switch-engine")
+async def switch_voice_engine(
+    engine: str = Form(..., description="引擎名：mimo-tts / openai-tts"),
+    tts_manager: TTSManager | None = Depends(get_tts_manager),  # noqa: B008
+    _auth: bool = Depends(verify_api_key_dep),  # noqa: B008
+    _admin: tuple[int, User] = Depends(require_role("admin")),  # noqa: B008
+) -> dict[str, Any]:
+    """运行时切换 TTS 主引擎（改全局单例，仅 admin）。"""
+    if tts_manager is None:
+        raise HTTPException(status_code=400, detail="TTS管理器未初始化")
+    if not await tts_manager.switch_engine(engine):
+        raise HTTPException(
+            status_code=400,
+            detail=f"不可用的语音引擎: {engine}，当前可用: {tts_manager.available_engines}",
+        )
+    return {
+        "status": "ok",
         "current_engine": tts_manager.current_engine,
         "available_engines": tts_manager.available_engines,
     }

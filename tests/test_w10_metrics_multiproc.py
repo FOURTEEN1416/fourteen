@@ -206,16 +206,34 @@ class TestCacheNotIntegrated:
         a.dependency_overrides[require_role("admin")] = lambda: (1, type("U", (), {"id": 1, "role": "admin"})())
         return TestClient(a)
 
-    def test_cache_stats_reports_not_integrated(self, client):
-        """/api/cache/stats 每请求 new LLMCache、统计恒零却像在省 token —— 必须明示未接线。"""
+    def test_cache_stats_reports_integrated(self, client, monkeypatch):
+        """2026-12-10 接线批：缓存已接网关，统计必须是真实单例（不再恒零）。"""
+        from cache.llm_cache import LLMCache
+
+        cache = LLMCache(enabled=True)
+        monkeypatch.setattr(
+            "api.routers.safety_routes._apply_cache_config_from_deps", lambda: None
+        )
+        monkeypatch.setattr("cache.llm_cache.get_llm_cache", lambda: cache)
+
         r = client.get("/api/cache/stats")
         assert r.status_code == 200
         body = r.json()
-        assert body.get("integrated") is False
-        assert body.get("status") == "not_integrated"
-        assert body.get("available") is False
+        assert body.get("integrated") is True
+        assert body.get("status") in {"active", "disabled"}
+        assert body.get("backend") in {"memory", "redis"}
+        assert "hits" in (body.get("stats") or {})
 
-    def test_cache_invalidate_reports_not_integrated(self, client):
+    def test_cache_invalidate_clears_keys(self, client, monkeypatch):
+        from cache.llm_cache import LLMCache
+
+        cache = LLMCache(enabled=True)
+        cache.set([{"role": "user", "content": "x"}], {"content": "y"}, "m", 0.1, 8)
+        monkeypatch.setattr(
+            "api.routers.safety_routes._apply_cache_config_from_deps", lambda: None
+        )
+        monkeypatch.setattr("cache.llm_cache.get_llm_cache", lambda: cache)
+
         r = client.post("/api/cache/invalidate", params={"pattern": "*"})
-        assert r.status_code == 503
-        assert "not_integrated" in r.text
+        assert r.status_code == 200
+        assert r.json().get("deleted_keys") >= 1

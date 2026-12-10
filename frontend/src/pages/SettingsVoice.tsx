@@ -9,6 +9,8 @@ import {
   mimoSetEngine,
   mimoSwitchVoice,
   mimoStatus,
+  voiceEngines,
+  voiceSwitchEngine,
   playAudioBlob,
 } from '../api/mimo'
 import { getSpeakers } from '../api/system'
@@ -16,11 +18,12 @@ import { useAuthStore } from '../store/authStore'
 
 // ── Constants ──
 
-// W7：engine（mimo-tts）与 model（MiMo 模型名）类型分明——
-// 引擎卡片仅展示（MiMo-only，无可切换项），克隆/设计前按需切换模型。
-const ENGINE_OPTIONS = [
-  { value: 'mimo-tts', label: 'MiMo Cloud' },
-]
+// W7：engine（mimo-tts / openai-tts）与 model（MiMo 模型名）类型分明——
+// 引擎卡片由后端 /mimo/engines 实测可用性驱动，2026-12-10 起不再写死 MiMo。
+const ENGINE_LABELS: Record<string, string> = {
+  'mimo-tts': 'MiMo Cloud',
+  'openai-tts': 'OpenAI 兼容',
+}
 
 const MODEL_VOICECLONE = 'mimo-v2.5-tts-voiceclone'
 const MODEL_VOICEDESIGN = 'mimo-v2.5-tts-voicedesign'
@@ -42,31 +45,55 @@ const STYLE_OPTIONS = [
 
 function EngineSwitcher({
   engine,
+  engines,
   isAdmin,
+  busy,
+  onSwitch,
 }: {
   engine: string
+  engines: { name: string; health?: Record<string, unknown> }[]
   isAdmin: boolean
+  busy: boolean
+  onSwitch: (name: string) => void
 }) {
+  const options = engines.length
+    ? engines
+    : [{ name: 'mimo-tts', health: {} }]
   return (
     <section>
       <h3 className="mb-3 text-sm font-semibold text-gray-700">语音引擎</h3>
       <div className="grid grid-cols-1 gap-2">
-        {ENGINE_OPTIONS.map((opt) => (
-          <div
-            key={opt.value}
-            className={`text-left p-3 rounded-xl transition-all ${
-              engine === opt.value
-                ? 'glass-yellow ring-1 ring-primary-400/30'
-                : 'glass-card border border-gray-200'
-            }`}
-          >
-            <p className={`text-sm font-medium ${engine === opt.value ? 'text-primary-700' : 'text-gray-700'}`}>{opt.label}</p>
-            {/* P0 收尾：模型切换已是 admin 门能力，普通用户侧措辞如实 */}
-            <p className="text-[10px] text-gray-400 mt-0.5">
-              {isAdmin ? '克隆/设计音色时将自动切换对应 MiMo 模型' : '克隆/设计依赖对应 MiMo 模型，由管理员切换'}
-            </p>
-          </div>
-        ))}
+        {options.map((opt) => {
+          const active = engine === opt.name
+          return (
+            <button
+              key={opt.name}
+              type="button"
+              disabled={!isAdmin || busy || active}
+              onClick={() => onSwitch(opt.name)}
+              className={`text-left p-3 rounded-xl transition-all ${
+                active
+                  ? 'glass-yellow ring-1 ring-primary-400/30'
+                  : 'glass-card border border-gray-200 hover:border-primary-300'
+              } disabled:cursor-default`}
+            >
+              <p className={`text-sm font-medium ${active ? 'text-primary-700' : 'text-gray-700'}`}>
+                {ENGINE_LABELS[opt.name] || opt.name}
+                {active && <span className="ml-2 text-[10px] text-primary-500">当前主引擎</span>}
+              </p>
+              <p className="text-[10px] text-gray-400 mt-0.5">
+                {opt.name === 'mimo-tts'
+                  ? '角色克隆 / 音色设计 / 预置音色'
+                  : '通用 /audio/speech 云出口，音色由配置决定'}
+                {!isAdmin && '；切换需管理员'}
+              </p>
+            </button>
+          )
+        })}
+        {busy && <p className="text-xs text-gray-400">正在切换引擎…</p>}
+        {isAdmin && options.length > 1 && (
+          <p className="text-[10px] text-gray-400">切换立即生效；主引擎失败时自动降级到另一引擎。</p>
+        )}
       </div>
     </section>
   )
@@ -507,7 +534,10 @@ export default function SettingsVoice() {
   // 角色真源 = authStore.user.role（与 SettingsLLM 同源读取；useAuth 只是该 store 的薄封装）。
   const user = useAuthStore((s) => s.user)
   const isAdmin = user?.role === 'admin'
-  const [engine] = useState('mimo-tts')
+  const [engine, setEngine] = useState('mimo-tts')
+  const [engines, setEngines] = useState<{ name: string; health?: Record<string, unknown> }[]>([])
+  const [engineBusy, setEngineBusy] = useState(false)
+  const [engineError, setEngineError] = useState('')
   const [activeVoice, setActiveVoice] = useState('')
   const [voices, setVoices] = useState<MiMoVoice[]>([])
   const [voicesLoading, setVoicesLoading] = useState(true)
@@ -517,11 +547,23 @@ export default function SettingsVoice() {
   const doFetchVoices = useCallback(async () => {
     setVoicesLoading(true)
     try {
-      const [speakersRes, statusRes] = await Promise.allSettled([
+      const [speakersRes, statusRes, enginesRes] = await Promise.allSettled([
         getSpeakers(engine),
         mimoStatus(),
+        voiceEngines(),
       ])
       const list: MiMoVoice[] = []
+
+      // 2026-12-10 多引擎批：引擎清单来自后端实际构造结果，不在前端写死。
+      if (enginesRes.status === 'fulfilled') {
+        const data = enginesRes.value.data ?? {}
+        const raw = (data.engines ?? []) as { name?: string; health?: Record<string, unknown> }[]
+        const parsed = raw
+          .filter((e): e is { name: string; health?: Record<string, unknown> } => !!e?.name)
+        if (parsed.length) setEngines(parsed)
+        const current = (data.current_engine as string) || ''
+        if (current) setEngine(current)
+      }
 
       // /voice/speakers：预设 + catalog 自定义音色（W7 起合并返回）
       if (speakersRes.status === 'fulfilled') {
@@ -611,6 +653,24 @@ export default function SettingsVoice() {
     }
   }, [pendingGlobalVoice])
 
+  const handleSwitchEngine = useCallback(async (name: string) => {
+    if (!isAdmin || name === engine) return
+    setEngineBusy(true)
+    setEngineError('')
+    try {
+      await voiceSwitchEngine(name)
+      setEngine(name)
+      setActiveVoice('')
+      setReloadTick((t) => t + 1)
+    } catch (err: unknown) {
+      setEngineError(err instanceof Error ? err.message : '切换语音引擎失败')
+    } finally {
+      setEngineBusy(false)
+    }
+  }, [engine, isAdmin])
+
+  const mimoEngineActive = engine === 'mimo-tts'
+
   return (
     <div className="space-y-6">
       <div>
@@ -620,22 +680,38 @@ export default function SettingsVoice() {
         </p>
       </div>
 
-      <EngineSwitcher engine={engine} isAdmin={isAdmin} />
-      <VoiceList
-        voices={voices}
-        activeVoice={activeVoice}
-        onActivate={handleActivate}
-        loading={voicesLoading}
+      <EngineSwitcher
+        engine={engine}
+        engines={engines}
+        isAdmin={isAdmin}
+        busy={engineBusy}
+        onSwitch={handleSwitchEngine}
       />
-      {/* P0 收尾：switch-voice 为 admin 门端点，普通用户侧如实告知边界与替代路径 */}
-      {!isAdmin && (
-        <p className="text-xs text-gray-400">
-          音色全局切换为管理员能力，普通用户可在角色设置中绑定个人音色；此处选择仅用于试听。
-        </p>
+      {engineError && <p className="text-xs text-red-500">{engineError}</p>}
+      {mimoEngineActive ? (
+        <>
+          <VoiceList
+            voices={voices}
+            activeVoice={activeVoice}
+            onActivate={handleActivate}
+            loading={voicesLoading}
+          />
+          {/* P0 收尾：switch-voice 为 admin 门端点，普通用户侧如实告知边界与替代路径 */}
+          {!isAdmin && (
+            <p className="text-xs text-gray-400">
+              音色全局切换为管理员能力，普通用户可在角色设置中绑定个人音色；此处选择仅用于试听。
+            </p>
+          )}
+          <VoiceCloneSection onCreated={handleVoiceCreated} />
+          <VoiceDesignSection onCreated={handleVoiceCreated} />
+          <SynthesizeTest voiceId={activeVoice} />
+        </>
+      ) : (
+        <div className="rounded-xl border border-gray-200 bg-white/60 p-4 text-xs text-gray-500" data-testid="non-mimo-engine-note">
+          当前主引擎为 {ENGINE_LABELS[engine] || engine}：音色由服务端配置（model / voice）决定。
+          角色克隆与音色设计依赖 MiMo，切回 MiMo Cloud 后可用。
+        </div>
       )}
-      <VoiceCloneSection onCreated={handleVoiceCreated} />
-      <VoiceDesignSection onCreated={handleVoiceCreated} />
-      <SynthesizeTest voiceId={activeVoice} />
 
       <ConfirmDialog
         open={!!pendingGlobalVoice}

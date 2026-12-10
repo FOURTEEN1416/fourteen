@@ -299,14 +299,24 @@ def test_6_3_commit_persists_before_response():
 # ─────────────────────────────────────────────────────
 
 
-def test_llm_test_auto_provider_rejected_with_guidance():
-    """auto 链不支持一键测试 → ok=false + 指引文案（不抛 500）。"""
+def test_llm_test_auto_provider_tests_platform_chain():
+    """auto = 平台供应商链：不再直接拒绝，而是实测平台链可用性。"""
+    from unittest.mock import AsyncMock, patch
+
+    from llm_provider.multi_provider_gateway import MultiProviderGateway
+
     client, _state = _build_app({1: FakeUser(1)})
-    resp = client.post("/api/user/llm-config/test", json={"config": {"llm": {"provider": "auto"}}})
+    with patch.object(MultiProviderGateway, "chat", new=AsyncMock(return_value="pong")):
+        resp = client.post(
+            "/api/user/llm-config/test", json={"config": {"llm": {"provider": "auto"}}}
+        )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["ok"] is False
-    assert "明确指定供应商" in body["error"]
+    # 旧实现直接返回「请明确指定供应商」，默认选项一测就报 1 个错误。
+    # 新语义：auto 走平台链实测，链可用即 ok=true。
+    assert body["ok"] is True
+    assert body["preview"] == "pong"
+    assert "明确指定供应商" not in str(body)
 
 
 def test_llm_test_missing_llm_block_is_400():

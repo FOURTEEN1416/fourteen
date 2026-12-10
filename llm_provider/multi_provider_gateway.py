@@ -189,6 +189,26 @@ def _is_error_reply(text: str) -> bool:
         return False
     return any(sentinel in stripped for sentinel in _ERROR_SENTINELS)
 
+
+_BILLING_ERROR_MARKERS = (
+    "insufficient_credits",
+    "insufficient credit",
+    "insufficient_quota",
+    "exceeded your current quota",
+    "http 402",
+    "status 402",
+    "402 payment required",
+    "余额不足",
+    "欠费",
+    "额度不足",
+)
+
+
+def _is_billing_error(error: object) -> bool:
+    """额度/欠费类失败：重试无意义，应立即长熔断而不是每轮白打。"""
+    text = str(error or "").lower()
+    return any(marker.lower() in text for marker in _BILLING_ERROR_MARKERS)
+
 # ── 默认提供商配置 ──
 DEFAULT_PROVIDER_CONFIG: dict[str, dict[str, Any]] = {
     "zhipu": {
@@ -354,6 +374,10 @@ class MultiProviderGateway:
     # 恢复更快（agnes 实测延迟 3.8~21s 波动，非持续故障）。
     _BREAKER_THRESHOLD = 2      # 连续失败次数达到即开闸
     _BREAKER_COOLDOWN = 120.0   # 开闸后跳过该 provider 的秒数（到期半开重探）
+    # 2026-12-10 欠费/额度类错误：生产 nex 连续 103 次失败（HTTP 402
+    # insufficient_credits），每轮仍先打一发必失败请求再降级。这类错误不是
+    # 抖动，重试只会白烧时延，开闸 1 小时等待人工充值/换 key。
+    _BILLING_COOLDOWN = 3600.0
     # 2026-11-21 429 尊重 Retry-After 批：
     _RETRY_AFTER_BUFFER = 5.0    # Retry-After 提示之上的附加缓冲（秒）
     _BREAKER_JITTER_MAX = 30.0   # 熔断时长随机抖动上限（秒）：错开多 worker 同步重试
@@ -458,6 +482,16 @@ class MultiProviderGateway:
             list(self._providers.keys()),
             len(self._providers),
         )
+        # 2026-12-10 LLM 缓存接线：显式 cacheable=True 的低温度辅助调用才会命中
+        # （摘要/事实抽取/反思等），角色主回复不缓存，避免复读。
+        self._response_cache: Any | None = None
+
+    def _get_response_cache(self):
+        if self._response_cache is None:
+            from cache.llm_cache import get_llm_cache
+
+            self._response_cache = get_llm_cache()
+        return self._response_cache
 
     @property
     def current_provider_key(self) -> str:
@@ -541,6 +575,17 @@ class MultiProviderGateway:
                 key, n, cooldown,
             )
 
+    def _mark_billing_suspended(self, key: str, error: object) -> None:
+        """欠费/额度错误：直接长熔断（重试不会恢复）。"""
+        self._breaker_failures[key] = max(
+            self._breaker_failures.get(key, 0), self._BREAKER_THRESHOLD
+        )
+        self._breaker_open_until[key] = time.time() + self._BILLING_COOLDOWN
+        logger.error(
+            "[MultiGateway] provider %s 欠费/额度不足，暂停 %ss：%s",
+            key, int(self._BILLING_COOLDOWN), str(error)[:200],
+        )
+
     def _chain_keys(self, start_key: str = "") -> list[str]:
         """本轮可选 provider 顺序：start_key 优先，过滤开闸项。
 
@@ -582,6 +627,7 @@ class MultiProviderGateway:
         attachments: list | None = None,
         allow_fallback: bool = True,
         timeout: float | None = None,
+        cacheable: bool = False,
     ) -> str:
         """按 fallback 链尝试各个 provider
 
@@ -593,6 +639,9 @@ class MultiProviderGateway:
 
         timeout（同批 D）：按调用覆盖读超时（主动决策线放宽到 25s 让强模型
         写完）；仅 truthy 时透传（None 在 httpx per-request 语义=禁用超时）。
+
+        cacheable（2026-12-10）：仅低温度辅助调用显式开启（摘要/事实抽取/
+        反思）。角色主回复不缓存；否则同一句话会被反复发给用户。
         """
         last_error = ""
 
@@ -600,6 +649,35 @@ class MultiProviderGateway:
         messages, query = _merge_attachments(
             query, system_prompt, history, messages, attachments
         )
+
+        cache = self._get_response_cache() if cacheable else None
+        cache_messages: list[dict] | None = None
+        if cache is not None and cache.enabled and not tools and not attachments:
+            if messages is not None:
+                cache_messages = list(messages)
+            else:
+                cache_messages = []
+                if system_prompt:
+                    cache_messages.append({"role": "system", "content": system_prompt})
+                if history:
+                    cache_messages.extend(history)
+            if query:
+                cache_messages.append({"role": "user", "content": query})
+            if not cache_messages:
+                cache_messages = None
+        if cache_messages is not None:
+            hit = cache.get(
+                cache_messages, model or "auto", temperature, max_tokens
+            )
+            cached_payload = (hit or {}).get("response") if isinstance(hit, dict) else None
+            cached_reply = (
+                cached_payload.get("content")
+                if isinstance(cached_payload, dict)
+                else cached_payload
+            )
+            if isinstance(cached_reply, str) and cached_reply and not _is_error_reply(cached_reply):
+                logger.debug("[MultiGateway] llm cache hit")
+                return cached_reply
 
         # 并发修复（2026-09-17）：旧实现在循环里写 self._current_index，
         # 而 chat_stream/chat_with_tools 通过 current_provider 读它。
@@ -629,6 +707,14 @@ class MultiProviderGateway:
                     _record_fallback(key, "success")
                     self._mark_provider_result(key, True)
                     self._publish_current(key)
+                    if cache_messages is not None:
+                        cache.set(
+                            cache_messages,
+                            {"content": result},
+                            model or "auto",
+                            temperature,
+                            max_tokens,
+                        )
                     if key != keys[0]:
                         # 2026-10-20 质量悬崖批：降级**必须可见**。
                         # 生产实证 10-20：agnes 一次抖动就熔断 300s，报障对话
@@ -643,12 +729,18 @@ class MultiProviderGateway:
                     return result
                 last_error = result
                 _record_fallback(key, "fallback")
-                self._mark_provider_result(key, False, immediate=not allow_fallback)
+                if _is_billing_error(result):
+                    self._mark_billing_suspended(key, result)
+                else:
+                    self._mark_provider_result(key, False, immediate=not allow_fallback)
                 logger.warning("[MultiGateway] %s returned: %s", key, result)
             except Exception as e:  # noqa: BLE001
                 last_error = str(e)
                 _record_fallback(key, "error")
-                self._mark_provider_result(key, False, immediate=not allow_fallback)
+                if _is_billing_error(e):
+                    self._mark_billing_suspended(key, e)
+                else:
+                    self._mark_provider_result(key, False, immediate=not allow_fallback)
                 logger.warning("[MultiGateway] %s failed: %s", key, e)
 
         if not allow_fallback:
@@ -680,6 +772,7 @@ class MultiProviderGateway:
         model: str | None = None,
         allow_fallback: bool = True,
         timeout: float | None = None,
+        cacheable: bool = False,
     ) -> str:
         """同步入口 — 供 APScheduler 线程/脚本侧调用方使用。
 
@@ -699,6 +792,7 @@ class MultiProviderGateway:
                     messages=messages, temperature=temperature,
                     max_tokens=max_tokens, tools=tools, model=model,
                     allow_fallback=allow_fallback, timeout=timeout,
+                    cacheable=cacheable,
                 ),
                 _get_sync_loop(),
             ).result()

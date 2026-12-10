@@ -140,7 +140,17 @@ voice:
     model: "FunAudioLLM/SenseVoiceSmall"
     language: "zh"
     timeout: 30.0
-  engine: "mimo-tts"                   # 唯一引擎（2026-08-28 MiMo-only 收敛）
+  engine: "mimo-tts"                   # 主引擎：mimo-tts / openai-tts（失败自动降级到另一引擎）
+  # OpenAI 兼容 TTS（/audio/speech）——不想用小米 MiMo 时的通用云出口
+  # 兼容 OpenAI、SiliconFlow 及各类 OpenAI 兼容网关；默认关闭，填 key 即启用。
+  openai-tts:
+    enabled: false
+    api_key: "${OPENAI_TTS_API_KEY}"
+    base_url: "${OPENAI_TTS_BASE_URL:-https://api.openai.com/v1}"
+    model: "gpt-4o-mini-tts"
+    voice: "alloy"
+    response_format: "mp3"
+    timeout: 30.0
   # MiMo TTS配置（优先API，本地引擎作为降级）
   # 文档: https://platform.xiaomimimo.com/docs
   mimo-tts:

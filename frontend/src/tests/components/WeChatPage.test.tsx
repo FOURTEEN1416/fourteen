@@ -21,6 +21,8 @@ vi.mock('../../api/system', () => ({
   wechatQrCode: vi.fn(() => Promise.resolve({ data: {} })),
   wechatConnectionStatus: vi.fn(() => Promise.resolve({ data: {} })),
   wechatConnect: vi.fn(() => Promise.resolve()),
+  wechatReconnect: vi.fn(() => Promise.resolve()),
+  wechatDisconnect: vi.fn(() => Promise.resolve()),
 }))
 
 vi.mock('../../store/authStore', () => ({
@@ -138,7 +140,7 @@ describe('WeChatPage', () => {
 // ── NEW-4（2026-10-29）：扫码弹窗状态机——错误支路可达 + 成功接力提示 ──
 import { afterEach } from 'vitest'
 import { fireEvent, act } from '@testing-library/react'
-import { wechatQrCode, wechatConnectionStatus, wechatConnect } from '../../api/system'
+import { wechatQrCode, wechatConnectionStatus, wechatConnect, wechatReconnect } from '../../api/system'
 
 describe('WeChatPage 扫码弹窗状态机（NEW-4）', () => {
   beforeEach(() => {
@@ -281,10 +283,57 @@ describe('WeChatPage 连接触发失败显式提示（M9）', () => {
     useErrorStore.setState({ toasts: [] })
   })
 
-  it('429（通道槽位被上次超时残留占用）时 toast 展示后端 detail', async () => {
+  it('429（通道槽位被上次超时残留占用）时自动 reconnect，不再卡死', async () => {
     vi.mocked(wechatConnect).mockRejectedValueOnce({
-      response: { status: 429, data: { detail: '用户 3 通道已满（一人最多 1 条）' } },
+      response: { status: 429, data: { detail: '用户 30 通道已满（一人最多 1 条）' } },
     })
+
+    renderPage()
+    fireEvent.click(screen.getByText('立即扫码连接'))
+    await act(async () => { await Promise.resolve() })
+
+    expect(vi.mocked(wechatReconnect)).toHaveBeenCalledTimes(1)
+    const toasts = useErrorStore.getState().toasts
+    expect(toasts.some((t) => t.type === 'error')).toBe(false)
+  })
+
+  it('429 自动 reconnect 期间显示重置提示，完成后立即取码（不被 15s 看门狗误杀）', async () => {
+    vi.mocked(wechatConnect).mockRejectedValueOnce({
+      response: { status: 429, data: { detail: '用户 30 通道已满（一人最多 1 条）' } },
+    })
+    let release: () => void = () => {}
+    vi.mocked(wechatReconnect).mockImplementationOnce(
+      () => new Promise<void>((resolve) => { release = resolve }) as never,
+    )
+
+    renderPage()
+    fireEvent.click(screen.getByText('立即扫码连接'))
+    // 连接 429 → 进入 reconnect（微任务链需要多拍才落定）
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    // 让位最长 40s：期间必须显示真实进度，且 15s 看门狗不得判死
+    expect(screen.getByText('正在释放旧通道并重新连接…')).toBeDefined()
+    await act(async () => { vi.advanceTimersByTime(20000) })
+    expect(screen.queryByText('二维码获取失败，请检查网络后重试')).toBeNull()
+
+    await act(async () => {
+      release()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    await act(async () => { vi.advanceTimersByTime(2100) })
+    expect(vi.mocked(wechatQrCode)).toHaveBeenCalled()
+  })
+
+  it('429 且 reconnect 也失败时展示错误提示', async () => {
+    vi.mocked(wechatConnect).mockRejectedValueOnce({
+      response: { status: 429, data: { detail: '用户 30 通道已满（一人最多 1 条）' } },
+    })
+    vi.mocked(wechatReconnect).mockRejectedValueOnce(new Error('still busy'))
 
     renderPage()
     fireEvent.click(screen.getByText('立即扫码连接'))

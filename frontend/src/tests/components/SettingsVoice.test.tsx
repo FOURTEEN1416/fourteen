@@ -4,7 +4,7 @@ import SettingsVoice from '../../pages/SettingsVoice'
 import type { UserInfo } from '../../store/authStore'
 
 // ── hoisted mock fns ──
-const { mockMimoClone, mockMimoDesign, mockMimoSynthesize, mockMimoSetEngine, mockMimoSwitchVoice, mockMimoStatus, mockPlayAudioBlob } = vi.hoisted(
+const { mockMimoClone, mockMimoDesign, mockMimoSynthesize, mockMimoSetEngine, mockMimoSwitchVoice, mockMimoStatus, mockPlayAudioBlob, mockVoiceEngines, mockVoiceSwitchEngine } = vi.hoisted(
   () => ({
     mockMimoClone: vi.fn(),
     mockMimoDesign: vi.fn(),
@@ -13,6 +13,8 @@ const { mockMimoClone, mockMimoDesign, mockMimoSynthesize, mockMimoSetEngine, mo
     mockMimoSwitchVoice: vi.fn(),
     mockMimoStatus: vi.fn(),
     mockPlayAudioBlob: vi.fn(),
+    mockVoiceEngines: vi.fn(),
+    mockVoiceSwitchEngine: vi.fn(),
   }),
 )
 
@@ -27,6 +29,8 @@ vi.mock('../../api/mimo', () => ({
   mimoSetEngine: (...args: unknown[]) => mockMimoSetEngine(...args),
   mimoSwitchVoice: (...args: unknown[]) => mockMimoSwitchVoice(...args),
   mimoStatus: (...args: unknown[]) => mockMimoStatus(...args),
+  voiceEngines: (...args: unknown[]) => mockVoiceEngines(...args),
+  voiceSwitchEngine: (...args: unknown[]) => mockVoiceSwitchEngine(...args),
   playAudioBlob: (...args: unknown[]) => mockPlayAudioBlob(...args),
 }))
 
@@ -87,6 +91,13 @@ describe('SettingsVoice', () => {
     // Default: resolve voice calls so component can load
     mockGetSpeakers.mockResolvedValue(FAKE_VOICES)
     mockMimoStatus.mockResolvedValue({ data: { enabled: true } })
+    mockVoiceEngines.mockResolvedValue({
+      data: {
+        enabled: true,
+        current_engine: 'mimo-tts',
+        engines: [{ name: 'mimo-tts', health: { available: true } }],
+      },
+    })
     // W7：克隆/设计返回 voice_id 且登记 catalog
     mockMimoClone.mockResolvedValue({ data: { status: 'ok', voice_id: 'vc_cloned_1', catalog_saved: true } })
     mockMimoDesign.mockResolvedValue({ data: { status: 'ok', voice_id: 'vc_designed_1', catalog_saved: true } })
@@ -395,6 +406,29 @@ describe('SettingsVoice', () => {
     })
     await waitFor(() => {
       expect(mockMimoClone).toHaveBeenCalled()
+    })
+  })
+
+  it('多引擎：列出 OpenAI 兼容引擎，admin 点击切换到该引擎', async () => {
+    setAuthUser('admin')
+    mockVoiceEngines.mockResolvedValue({
+      data: {
+        enabled: true,
+        current_engine: 'mimo-tts',
+        engines: [
+          { name: 'mimo-tts', health: { available: true } },
+          { name: 'openai-tts', health: { available: true } },
+        ],
+      },
+    })
+    mockVoiceSwitchEngine.mockResolvedValue({ data: { status: 'ok' } })
+
+    render(<SettingsVoice />)
+    const openaiBtn = await screen.findByText('OpenAI 兼容')
+    fireEvent.click(openaiBtn)
+
+    await waitFor(() => {
+      expect(mockVoiceSwitchEngine).toHaveBeenCalledWith('openai-tts')
     })
   })
 })

@@ -57,9 +57,9 @@ class TTSManager:
         if not self._enabled:
             return True
 
-        # 唯一引擎: MiMo TTS（2026-08-28 用户裁决 A：全语音域 MiMo-only，
-        # 其余四引擎 Edge/SoVITS/CosyVoice/Bert-VITS2 已删除；
-        # 云 API 失败时由 provider 内部 fallback_local 本地降级兜底）
+        # 引擎矩阵（2026-12-10）：MiMo（角色克隆/设计 + 预置音色）与
+        # OpenAI 兼容 /audio/speech（通用云出口）可同时存在，按 ``engine``
+        # 选主引擎，失败自动降级到另一个；不再是 MiMo-only 单点。
         mimo_cfg = config.get("mimo-tts", {})
         if mimo_cfg and mimo_cfg.get("api_key"):
             from .mimo_tts_provider import MiMoTTSProvider
@@ -73,6 +73,29 @@ class TTSManager:
             )
             logger.info("MiMo TTS已配置: model=%s", mimo_cfg.get("model", "mimo-v2.5-tts"))
 
+        # 可选：OpenAI 兼容 TTS（2026-12-10 多引擎接线批）。用户可不再把语音
+        # 绑死在小米 MiMo 上：配置 ``voice.openai-tts`` 后即可作为主引擎或降级。
+        openai_cfg = config.get("openai-tts", {})
+        if isinstance(openai_cfg, dict) and openai_cfg.get("enabled", True):
+            openai_key = str(openai_cfg.get("api_key") or "").strip()
+            if openai_key:
+                from .openai_tts_provider import OpenAITTSProvider
+
+                self._providers["openai-tts"] = OpenAITTSProvider(
+                    api_key=openai_key,
+                    base_url=openai_cfg.get("base_url", ""),
+                    model=openai_cfg.get("model", OpenAITTSProvider.DEFAULT_MODEL),
+                    voice=openai_cfg.get("voice", OpenAITTSProvider.DEFAULT_VOICE),
+                    response_format=openai_cfg.get("response_format", "mp3"),
+                    timeout=openai_cfg.get("timeout", 30.0),
+                    extra_headers=openai_cfg.get("extra_headers"),
+                )
+                logger.info(
+                    "OpenAI 兼容 TTS 已配置: base=%s model=%s",
+                    openai_cfg.get("base_url") or OpenAITTSProvider.DEFAULT_BASE_URL,
+                    openai_cfg.get("model") or OpenAITTSProvider.DEFAULT_MODEL,
+                )
+
         # 设置当前引擎
         engine = config.get("engine", "mimo-tts")
         if engine in self._providers:
@@ -80,7 +103,7 @@ class TTSManager:
         elif self._providers:
             self._current_engine = list(self._providers.keys())[0]
         else:
-            logger.warning("TTS已启用但未配置 MiMo TTS（缺 api_key）")
+            logger.warning("TTS已启用但没有可用引擎（MiMo 缺 api_key / openai-tts 未配置）")
             self._enabled = False
             return False
 
@@ -104,7 +127,7 @@ class TTSManager:
         self, text: str, emotion: str = "", **kwargs,
     ) -> SynthesizedAudio | None:
         """
-        合成语音 - 使用当前引擎（MiMo-only；云 API 失败由 provider 内部 fallback_local 兜底）
+        合成语音 - 使用当前引擎，失败时按 provider 矩阵自动降级到另一引擎
 
         Args:
             text: 要合成的文本
@@ -124,7 +147,7 @@ class TTSManager:
         if emotion:
             call_kwargs.setdefault("emotion", emotion)
 
-        # 情感映射由 MiMoTTSProvider 内部处理（8 情感→speed/pitch）。
+        # 情感映射由各 provider 内部处理（MiMo→speed/pitch，OpenAI→speed）。
         # 注意: 无全局锁，支持并发合成；每次合成用调用方快照，不改引擎全局态
         if self._current_engine and self._current_engine in self._providers:
             provider = self._providers[self._current_engine]

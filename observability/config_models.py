@@ -117,6 +117,8 @@ class VoiceConfig(BaseModel):
     enabled: bool = False
     engine: str = "mimo-tts"
     mimo_tts: dict[str, Any] = Field(default_factory=dict, alias="mimo-tts")
+    # 2026-12-10 多引擎批：OpenAI 兼容 /audio/speech 出口（可替代或兜底 MiMo）
+    openai_tts: dict[str, Any] = Field(default_factory=dict, alias="openai-tts")
 
 
 class SystemConfig(BaseModel):

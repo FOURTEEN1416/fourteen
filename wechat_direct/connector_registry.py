@@ -299,9 +299,33 @@ class ConnectorRegistry:
         base["slot"] = int(slot)
         return base
 
+    def _retire_terminal_connectors(self, user_id: int) -> int:
+        """摘除该用户所有终态对象（needs_reauth / 已 stop）。
+
+        2026-12-10 二次连接 429 根治：``start_login`` 旧顺序是「先 ``_pick_slot``
+        再 retire 终态对象」。终态对象仍占着唯一槽位 → ``_pick_slot`` 直接抛
+        「通道已满（一人最多 1 条）」，用户点「重新扫码」永远进不去，只能先手动
+        断开。生产 owner=30 正是 needs_reauth 终态（12-07 日志）。现在分配槽位
+        之前先回收终态对象。
+        """
+        uid = int(user_id)
+        with self._lock:
+            terminal = [
+                (s, c)
+                for (u, s), c in self._connectors.items()
+                if u == uid
+                and (getattr(c, "_terminal_state", False) or getattr(c, "_stop", False))
+            ]
+        for s, c in terminal:
+            self.retire(uid, s, connector=c)
+        return len(terminal)
+
     def start_login(self, user_id: int, slot: int | None = None, user_manager=None) -> dict[str, Any]:
         """为指定用户启动扫码登录（异步线程），返回初始状态。"""
         uid = int(user_id)
+        # 2026-12-10：先回收终态对象，再分配槽位——否则 needs_reauth 的旧对象
+        # 占着唯一槽位，_pick_slot 必抛 429，二次连接永远连不上。
+        self._retire_terminal_connectors(uid)
         # slot 非 None 也必须过 _pick_slot：旧 int(slot) 直通同时绕开负向与上界
         # 两向校验（审计 medium，2026-10-05 收口）；slot=None 时行为不变（自动分配）。
         pick = self._pick_slot(uid, slot)
