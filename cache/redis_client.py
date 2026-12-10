@@ -61,7 +61,14 @@ class RedisClient:
             self._client.ping()
             logger.info("Redis连接成功: %s:%s/%s", host, port, db)
         except Exception as e:  # noqa: BLE001
-            logger.error("Redis连接失败: %s", e)
+            # 未显式配置 Redis 时（默认 localhost:6379 无人监听）属预期状态，
+            # 缓存会回落进程内 LRU —— 记 WARNING，不污染 ERROR 门禁。
+            if os.environ.get("REDIS_URL") or os.environ.get("REDIS_HOST"):
+                logger.error("Redis连接失败（已显式配置 REDIS_HOST/REDIS_URL）: %s", e)
+            else:
+                logger.warning(
+                    "Redis 未配置（默认 %s:%s 不可达），缓存回落进程内 LRU: %s", host, port, e
+                )
             self.enabled = False
 
     def _connect(self) -> None:

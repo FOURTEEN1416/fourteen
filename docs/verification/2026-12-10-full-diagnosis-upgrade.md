@@ -489,6 +489,32 @@ voice:
 - 已修改：`.env.example`、`api/app_factory.py`、`api/database.py`、`docs/DECISION_LEDGER.md`、`docs/VISION.md`、`frontend/src/App.tsx`
 - 未跟踪：`api/alipay_client.py`、`api/routers/payment_routes.py`、`docs/reports/2026-11-27-双端变现方案.md`、`frontend/src/api/payment.ts`、`frontend/src/pages/PlanPage.tsx`、`tests/test_payment_routes.py`
 
+### 7.4 部署后 97 分钟观察（22:28 → 00:05，实跑取证）
+
+生产 `da5af2b` 上线后按真实流量观测：
+
+| 指标 | 观测值 | 判定 |
+|---|---|---|
+| 日志行数 | 561 | 夜间低流量，样本小 |
+| `provider_call` | **agnes 4 / 4 成功**，p50 **1,720 ms**，max 1,801 ms | 链首命中，不再降级 |
+| `quality_degraded` | **0** | 降级链未触发 |
+| 摘要 LLM 调用 | **0**（同期无摘要日志行） | 缓存生效，主链不再被摘要拖住 |
+| ERROR | **1**（`cache.redis` Redis 连接失败） | 见下，已修 |
+| WARNING | 8（`{'indexed': False}` rag 索引未开） | 既有状态，非本批引入 |
+
+新增端点生产实测（带 `X-API-Key`）：
+
+```json
+GET /api/cache/stats → {"available":true,"integrated":true,"status":"active","backend":"memory",
+                        "ttl":604800,"health":{"redis":{"available":false,"reason":"disabled"}}}
+GET /api/mimo/engines → {"enabled":true,"current_engine":"mimo-tts","engines":[{"name":"mimo-tts", ...}]}
+```
+
+`openapi` **190 路径 / 229 操作**，与部署记录一致。
+
+**同批修掉一个日志红点**：`cache/redis_client.py` 在未配置 Redis 时把「默认 localhost:6379 连不上」记成 `ERROR`，会让每次部署的「0 ERROR」门禁变成假红。改为——未显式配置 `REDIS_HOST`/`REDIS_URL` 时记 `WARNING`（说明回落进程内 LRU），显式配置却连不上才记 `ERROR`。新增 2 例回归（`tests/test_cache.py`，21 passed + 1 skipped）。
+
+
 ---
 
 ## 8. 复现命令

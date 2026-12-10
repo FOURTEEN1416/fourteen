@@ -10,6 +10,7 @@ LLM缓存层测试
 """
 
 import json
+import logging
 import time
 from unittest.mock import Mock, patch
 
@@ -283,6 +284,35 @@ class TestRedisClient:
             assert client._port == 6380
             assert client._db == 1
             assert client.enabled is False
+
+    @patch("cache.redis_client.REDIS_AVAILABLE", True)
+    def test_unconfigured_redis_logs_warning_not_error(self, caplog, monkeypatch):
+        """默认 localhost 无 Redis 属预期态：只记 WARNING，不污染 ERROR 门禁"""
+        monkeypatch.delenv("REDIS_HOST", raising=False)
+        monkeypatch.delenv("REDIS_URL", raising=False)
+        with (
+            patch.object(RedisClient, "_connect", side_effect=RuntimeError("Error 111 refused")),
+            caplog.at_level(logging.WARNING, logger="cache.redis"),
+        ):
+            client = RedisClient(enabled=True)
+
+        assert client.enabled is False
+        records = [(r.levelname, r.getMessage()) for r in caplog.records]
+        assert any(lv == "WARNING" and "回落进程内 LRU" in msg for lv, msg in records), records
+        assert not any(lv == "ERROR" for lv, _ in records), records
+
+    @patch("cache.redis_client.REDIS_AVAILABLE", True)
+    def test_configured_redis_failure_logs_error(self, caplog, monkeypatch):
+        """显式配置了 REDIS_HOST 却连不上 → 必须 ERROR（真配置故障）"""
+        monkeypatch.setenv("REDIS_HOST", "redis.example.com")
+        with (
+            patch.object(RedisClient, "_connect", side_effect=RuntimeError("boom")),
+            caplog.at_level(logging.WARNING, logger="cache.redis"),
+        ):
+            client = RedisClient(enabled=True)
+
+        assert client.enabled is False
+        assert any(r.levelname == "ERROR" for r in caplog.records)
 
 
 @pytest.mark.skipif(not CACHE_AVAILABLE, reason="Cache module not available")

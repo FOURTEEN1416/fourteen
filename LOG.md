@@ -23,6 +23,13 @@
 - 服务器 `git pull --ff-only` 到 **`da5af2b`** → `deploy/remote_deploy.sh`：前端 build **790ms**、UTC 迁移 `already_applied` no-op、nginx reload。
 - 核验：`health=200`、`ready=200`、前端 `8001=200`、`MainPID=4159658`、3 个 uvicorn worker、部署窗口 **0 ERROR**、openapi **190 路径 / 229 操作**（v1.76 为 188/227，新增语音引擎查询/切换 2 条）。
 
+### 23:55 收尾补记（第三窗口 · 全量复核 + 部署后观察）
+
+- **全量八块复跑（本轮实跑）**：按测试文件切成 4 块并行 → 暴露 3 个失败，全部为**跑批并发假红**（`inspect.getsource` 返回错位源码 / 并发迁移瞬态 readonly）；串行复跑块 0 **1442 passed 0 失败**、块 1 **1028 passed**（唯一失败项隔离 3/3 通过）、块 2 **1327 passed**、块 3 **1430 passed + 1 skipped**。定性证据：同一文件列表、单进程串行即全绿。
+- **顺带修掉两个真实健壮性缺口**：① `cache/redis_client.py` 未配置 Redis 时把「localhost:6379 连不上」记 `ERROR`，会让每次部署的「0 ERROR」门禁变假红 → 未显式配置 `REDIS_HOST/REDIS_URL` 记 `WARNING`（回落进程内 LRU），显式配置才 `ERROR`（+2 用例，`test_cache` 21 passed/1 skipped）；② `shisi/migrations.py::_enable_wal` 只重试 `locked/busy`，并发切 WAL 瞬间的 `attempt to write a readonly database`（SQLITE_READONLY）会直接抛出、让 worker 迁移失败 → 纳入重试条件（+2 用例，`test_shisi_migrations` 15 passed）。
+- **部署后 97 分钟观察**（`da5af2b`，22:28→00:05）：`provider_call` **agnes 4/4 成功、p50 1,720 ms**、`quality_degraded` **0**、摘要 LLM **0 次**、ERROR **1**（即上述 Redis 日志噪声）。新增端点生产实测：`/api/cache/stats` → `integrated=true, backend=memory, ttl=604800`；`/api/mimo/engines` → `current_engine=mimo-tts`；`openapi` **190/229** 与部署记录一致。
+- **仍未做**：支付/套餐 6 个未跟踪文件属并行窗口，未触碰。
+
 ### 22:20 复核补记（第二窗口 · 独立复核上一窗口产出）
 
 - **生产已前进**：HEAD `9719cc25` → **`cccb00be`**（`c316e29` agnes 迁 `api.agnes-ai.cn`、`9d57a80` 报告、`cccb00b` 清付费档）；health/ready **200**、服务 active、重启后 **0 ERROR / 0 WARNING**；21:52 实测 `POST https://api.agnes-ai.cn/v1/chat/completions 200`、`provider_call ok=True elapsed_ms=3555`。**§1.3 的 agnes 故障取证自此只作历史，不代表现状。**

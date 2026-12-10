@@ -193,14 +193,20 @@ def get_table_names() -> list[str]:
 
 def _enable_wal(conn: sqlite3.Connection) -> None:
     """PRAGMA journal_mode=WAL 遇其他连接持锁会立即返回 busy（不走 busy
-    handler、且禁在事务内执行），并发首启时有限重试。"""
+    handler、且禁在事务内执行），并发首启时有限重试。
+
+    2026-12-10 补充：并发切换 WAL 的瞬间，后到连接可能拿到
+    `attempt to write a readonly database`（SQLITE_READONLY）——同样是
+    瞬态、同样靠重试收敛，一并纳入重试条件（全量跑批实测过一次）。
+    """
     last_error: Exception | None = None
     for _ in range(60):
         try:
             conn.execute("PRAGMA journal_mode=WAL")
             return
         except sqlite3.OperationalError as e:
-            if "locked" not in str(e) and "busy" not in str(e):
+            msg = str(e).lower()
+            if not any(k in msg for k in ("locked", "busy", "readonly", "read-only")):
                 raise
             last_error = e
             time.sleep(0.1)

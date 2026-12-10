@@ -238,3 +238,42 @@ class TestConcurrentRunMigrations:
         assert '"COMMIT"' in body and '"ROLLBACK"' in body, "提交/回滚必须成对"
         assert "isolation_level=None" in body, "手工事务须关闭隐式隔离"
         assert "timeout=" in body, "连接须带 busy 等待超时"
+
+
+def test_enable_wal_retries_transient_readonly(monkeypatch):
+    """并发切换 WAL 的瞬态 SQLITE_READONLY 必须重试而非直接抛出。
+
+    2026-12-10 全量跑批实测：4 路并发 run_migrations 第 2 轮偶发
+    `attempt to write a readonly database`，隔离复跑 3/3 通过。
+    """
+    import sqlite3
+
+    from shisi.migrations import _enable_wal
+
+    calls = {"n": 0}
+
+    class _FlakyConn:
+        def execute(self, sql: str):
+            assert "journal_mode=WAL" in sql
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                raise sqlite3.OperationalError("attempt to write a readonly database")
+
+    _enable_wal(_FlakyConn())  # type: ignore[arg-type]
+    assert calls["n"] == 3
+
+
+def test_enable_wal_does_not_retry_unrelated_errors():
+    """非瞬态错误（如语法/权限之外的硬错）仍应立即抛出，不得静默吞掉。"""
+    import sqlite3
+
+    import pytest
+
+    from shisi.migrations import _enable_wal
+
+    class _BrokenConn:
+        def execute(self, sql: str):
+            raise sqlite3.OperationalError("no such table: nope")
+
+    with pytest.raises(sqlite3.OperationalError, match="no such table"):
+        _enable_wal(_BrokenConn())  # type: ignore[arg-type]
