@@ -41,7 +41,7 @@ _TEST_CONFIG = {
         "agnes": {
             "name": "Agnes AI",
             "model": "agnes-3.0-flash",
-            "api_base": "https://apihub.agnes-ai.com/v1",
+            "api_base": "https://api.agnes-ai.cn/v1",
             "api_key": "sk-test-secret-key",
             "auth_mode": "bearer",
             "max_tokens": 8192,
@@ -51,7 +51,7 @@ _TEST_CONFIG = {
             "enabled": True,
             "sort_order": 1,
             "guide": {
-                "apply_url": "https://apihub.agnes-ai.com",
+                "apply_url": "https://platform.agnes-ai.cn/settings/apiKeys",
                 "free_quota": "100万 Token",
                 "steps": ["步骤1", "步骤2"],
                 "tips": ["提示1"],
@@ -240,7 +240,7 @@ async def test_list_providers_includes_guide(viewer_app):
     body = resp.json()
     agnes = next(p for p in body["providers"] if p["key"] == "agnes")
     assert "guide" in agnes
-    assert agnes["guide"]["apply_url"] == "https://apihub.agnes-ai.com"
+    assert agnes["guide"]["apply_url"] == "https://platform.agnes-ai.cn/settings/apiKeys"
     assert len(agnes["guide"]["steps"]) >= 2
 
 
