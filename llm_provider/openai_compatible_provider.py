@@ -17,6 +17,7 @@ import contextlib
 import json
 import logging
 import math
+import os
 import time
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
@@ -37,6 +38,17 @@ logger = logging.getLogger("llm_provider.openai_compatible")
 
 # OAuth 刷新失败/缺 secret 时的重试冷却（秒）——避免每请求白打 token 端点
 _OAUTH_RETRY_COOLDOWN = 300.0
+
+
+def _mask_proxy(proxy: str | None) -> str:
+    """日志用：隐去代理里的账号密码，只留 scheme + host:port。"""
+    if not proxy:
+        return "direct"
+    if "@" in proxy:
+        head, tail = proxy.rsplit("@", 1)
+        scheme = head.split("//", 1)[0] if "//" in head else ""
+        return f"{scheme}//***@{tail}"
+    return proxy
 
 # 429 Retry-After 提示的保鲜期（秒）。网关消费提示时，超过该时长的旧提示
 # 视为过期——防止很久以前的 429 反复抬高后续无关失败的熔断时长。
@@ -121,6 +133,8 @@ class OpenAICompatibleProvider:
         stream_enabled: bool = False,
         extra_payload: dict[str, Any] | None = None,
         request_timeout: float | None = None,
+        proxy: str | None = None,
+        connect_timeout: float | None = None,
         **kwargs: Any,
     ):
         self.provider_name = provider_name
@@ -186,13 +200,30 @@ class OpenAICompatibleProvider:
         # 可按供应商收紧（request_timeout）：实测 agnes-3.0-flash 健康时 3.8~19.8s、
         # 挂死时恒为 read 超时 25s，而链尾 zhipu 只要 ~1s；给 agnes 配 20s 后
         # 「挂死 → 降级 zhipu」最坏 21s 仍在 30s 预算内，不再吐出超时兜底句。
+        # 2026-12-10 出口代理批：agnes 域名在国内被 SNI 阻断（同 IP 换 SNI 立即 200，
+        # 用 apihub.agnes-ai.com 的 SNI 直接 RST），服务本身可用，只能经出口代理访问。
+        # 优先级：构造参数 proxy > 环境变量 <PROVIDER>_PROXY > 全局 LLM_PROXY。
+        # 只对显式配置的供应商生效，国内供应商不会被误绕。
+        env_proxy = os.environ.get(f"{provider_name.upper()}_PROXY", "") if provider_name else ""
+        self._proxy = str(proxy or env_proxy or os.environ.get("LLM_PROXY", "")).strip() or None
+        # connect 超时从写死的 10s 降到 3s（可配）：DNS 污染/阻断时 TCP 建连是
+        # 立即 RST 或黑洞，10s 只会让每个失败轮次白等；健康供应商建连 <300ms。
+        # 覆盖顺序：构造参数 > LLM_CONNECT_TIMEOUT 环境变量 > 3.0（钳在 0.5~30s）。
+        _ct_raw = connect_timeout if connect_timeout is not None else os.environ.get("LLM_CONNECT_TIMEOUT")
+        try:
+            _ct = float(_ct_raw) if _ct_raw not in (None, "") else 3.0
+        except (TypeError, ValueError):
+            _ct = 3.0
+        self._connect_timeout = max(0.5, min(_ct, 30.0))
         self._request_timeout = httpx.Timeout(
-            float(request_timeout) if request_timeout else 25.0, connect=10.0
+            float(request_timeout) if request_timeout else 25.0,
+            connect=self._connect_timeout,
         )
 
         logger.info(
-            "OpenAICompatibleProvider [%s]: api_base=%s, model=%s, auth=%s",
+            "OpenAICompatibleProvider [%s]: api_base=%s, model=%s, auth=%s, proxy=%s, connect=%ss",
             provider_name, self.api_base, self.model, auth_mode,
+            _mask_proxy(self._proxy), self._connect_timeout,
         )
 
     def _log_call_outcome(
@@ -252,6 +283,7 @@ class OpenAICompatibleProvider:
             timeout=self._request_timeout,
             limits=self._pool_limits,
             headers=self._headers,
+            proxy=self._proxy,
         )
         self._clients[loop_id] = (loop, client)
         return client
@@ -275,9 +307,10 @@ class OpenAICompatibleProvider:
     def _sync(self) -> httpx.Client:
         if self._sync_client is None:
             self._sync_client = httpx.Client(
-                timeout=httpx.Timeout(60.0),
+                timeout=httpx.Timeout(60.0, connect=self._connect_timeout),
                 limits=self._pool_limits,
                 headers=self._headers,
+                proxy=self._proxy,
             )
         return self._sync_client
 
