@@ -153,6 +153,14 @@ class TestDisplayedNamesMatchGateway:
         assert model in get_llm_names(provider), f"{provider} 展示档位不含实配 {model}"
 
 
+def test_agnes_display_list_excludes_paid_pro_tiers():
+    """agnes 展示清单不得包含付费 pro 档：账户额度 ￥0 时选了必 403。"""
+    names = get_llm_names("agnes")
+    assert names, "agnes 展示清单为空"
+    assert all("pro" not in n for n in names), f"agnes 展示档位含付费 pro（必 403）：{names}"
+    assert "agnes-3.0-flash" in names
+
+
 def test_intro_page_free_key_guide_matches_reality():
     """未登录引导页（免费 Key 获取引导）不得再宣称未实配的档位/链首。"""
     page = (ROOT / "frontend" / "src" / "pages" / "IntroPage.tsx").read_text(encoding="utf-8")

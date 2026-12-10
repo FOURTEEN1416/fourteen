@@ -352,7 +352,10 @@ def invalidate_user_llm(user_id: int) -> None:
 def get_llm_names(provider: str | None = None) -> list[str]:
     resolved = _resolve_provider(provider)
     if resolved == "agnes":
-        return ["agnes-3.0-flash", "agnes-2.5-flash", "agnes-2.5-pro"]
+        # 2026-12-10：只展示免费档。agnes-*-pro 在平台账户额度为 ￥0 时必返
+        # 403「用户额度不足」，留在展示清单里等于给用户一个点了就报错的选项。
+        # 充值后再按需加回（同时补一条额度探测，别只靠清单）。
+        return ["agnes-3.0-flash", "agnes-2.5-flash"]
     if resolved == "zhipu":
         return ["glm-4.5-flash", "glm-4-flash"]
     if resolved == "xunfei":
