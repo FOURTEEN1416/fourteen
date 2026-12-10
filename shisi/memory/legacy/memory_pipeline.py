@@ -376,7 +376,13 @@ class MemoryPipeline:
         )
 
         # 对话摘要器（方案二：摘要+滑动窗口）
-        self.summarizer = ConversationSummarizer(llm_gateway)
+        # 生产多 worker 各自持内存缓存，会话轮询到不同 worker 必然 miss；
+        # 把摘要落进同一个 SQLite 库，跨进程复用（2026-12-11 性能批）。
+        _summary_db = getattr(self.sm, "db_path", None)
+        self.summarizer = ConversationSummarizer(
+            llm_gateway,
+            cache_db_path=_summary_db if isinstance(_summary_db, str) else None,
+        )
 
         # 2026-09-21：启动时一次性把「剥 owner 的裸 peer」迁到完整会话键
         try:

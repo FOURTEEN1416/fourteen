@@ -4,7 +4,9 @@ import hashlib
 import json
 import logging
 import os
+import sqlite3
 import threading
+from contextlib import closing
 from typing import Any
 
 from shisi.core.conversation_turn import HISTORY_RECENT_LIMIT
@@ -24,7 +26,13 @@ SUMMARY_PROMPT = """将以下历史对话压缩成不超过200字的摘要，明
 
 
 class ConversationSummarizer:
-    def __init__(self, llm_gateway, *, refresh_every: int | None = None):
+    def __init__(
+        self,
+        llm_gateway,
+        *,
+        refresh_every: int | None = None,
+        cache_db_path: str | None = None,
+    ):
         from utils.llm_bridge import to_sync_callable
 
         self._llm = llm_gateway
@@ -41,8 +49,14 @@ class ConversationSummarizer:
         except ValueError:
             default_refresh = 8
         self._refresh_every = max(1, int(refresh_every if refresh_every is not None else default_refresh))
-        self._cache: dict[tuple[str, str], tuple[Any, str, str]] = {}
+        self._cache: dict[tuple[str, str], tuple[str, str, str, str, str]] = {}
         self._cache_lock = threading.Lock()
+        # 进程内缓存之外再落一层 SQLite 共享缓存：生产 4 个 worker 各自持有一份
+        # 内存缓存，同一会话被轮询到不同 worker 时必然 miss，实测重启后 7/7 轮
+        # 都在回复路径里重算摘要（每轮 4~9s）。共享层按会话+角色跨进程复用。
+        self._cache_db_path = str(cache_db_path) if cache_db_path else ""
+        if self._cache_db_path:
+            logger.info("摘要共享缓存已启用: %s", self._cache_db_path)
 
     @staticmethod
     def _message_key(msg: dict[str, Any]) -> str:
@@ -56,6 +70,117 @@ class ConversationSummarizer:
     def _prefix_hash(messages: list[dict[str, Any]]) -> str:
         source = json.dumps(messages, ensure_ascii=False, sort_keys=True, default=str)
         return hashlib.sha256(source.encode("utf-8")).hexdigest()
+
+    @classmethod
+    def _segment_hash(
+        cls, messages: list[dict[str, Any]], end_idx: int, tail: int = 20
+    ) -> str:
+        """取覆盖段尾部 20 条的指纹（窗口滑动时的兜底校验）。
+
+        生产历史窗口固定 90 条，每轮新增 2 条后最老的 2 条滑出窗口；
+        旧实现用「窗口起点到 last_key」整段做指纹，窗口一滑整段就变，
+        于是每轮都判定缓存失效（生产实测 7/7 轮同步重算摘要）。
+        主校验仍用整段哈希（能发现任何编辑）；只有覆盖段起点已经滑出
+        窗口时才退化为尾部校验，窗口滑动不再导致每轮重算。
+        """
+        start = max(0, end_idx - max(1, tail) + 1)
+        return cls._prefix_hash(messages[start: end_idx + 1])
+
+    def _reuse_summary(
+        self,
+        older: list[dict[str, Any]],
+        cached: tuple[str, str, str, str, str] | None,
+    ) -> str | None:
+        """若缓存仍覆盖同一段未改历史且滞后在窗口内，返回可复用摘要。"""
+        if not cached or len(cached) != 5:
+            return None
+        last_key, first_key, segment_hash, tail_hash, cached_summary = cached
+        if not cached_summary:
+            return None
+        idx = next(
+            (i for i in range(len(older) - 1, -1, -1)
+             if self._message_key(older[i]) == last_key),
+            None,
+        )
+        if idx is None or len(older) - idx - 1 >= self._refresh_every:
+            return None
+        first_idx = next(
+            (i for i in range(idx + 1) if self._message_key(older[i]) == first_key),
+            None,
+        )
+        if first_idx is not None:
+            # 覆盖段起点仍在窗口内：整段校验，任何编辑都能发现。
+            if self._prefix_hash(older[first_idx: idx + 1]) != segment_hash:
+                return None
+        else:
+            # 起点已滑出窗口：校验尾部，窗口滑动不再导致每轮重算。
+            if self._segment_hash(older, idx) != tail_hash:
+                return None
+        return cached_summary
+
+    def _persistent_get(
+        self, cache_key: tuple[str, str]
+    ) -> tuple[str, str, str, str, str] | None:
+        if not self._cache_db_path:
+            return None
+        try:
+            with closing(sqlite3.connect(self._cache_db_path, timeout=0.5)) as conn:
+                conn.row_factory = sqlite3.Row
+                row = conn.execute(
+                    "SELECT last_key, first_key, segment_hash, tail_hash, summary "
+                    "FROM conversation_summary_cache "
+                    "WHERE session_id=? AND character_id=?",
+                    cache_key,
+                ).fetchone()
+            if row and row["summary"]:
+                return (
+                    row["last_key"],
+                    row["first_key"],
+                    row["segment_hash"],
+                    row["tail_hash"],
+                    row["summary"],
+                )
+        except Exception as exc:  # 锁竞争/表缺失一律降级为进程内缓存
+            logger.debug("摘要共享缓存读取跳过: %s", exc)
+        return None
+
+    def _persistent_put(
+        self, cache_key: tuple[str, str], entry: tuple[str, str, str, str, str]
+    ) -> None:
+        if not self._cache_db_path:
+            return
+        try:
+            with closing(sqlite3.connect(self._cache_db_path, timeout=0.5)) as conn, conn:
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS conversation_summary_cache ("
+                    "session_id TEXT NOT NULL,"
+                    "character_id TEXT NOT NULL DEFAULT '',"
+                    "last_key TEXT NOT NULL,"
+                    "first_key TEXT NOT NULL,"
+                    "segment_hash TEXT NOT NULL,"
+                    "tail_hash TEXT NOT NULL,"
+                    "summary TEXT NOT NULL,"
+                    "updated_at TEXT NOT NULL DEFAULT (datetime('now')),"
+                    "PRIMARY KEY (session_id, character_id))"
+                )
+                conn.execute(
+                    "INSERT INTO conversation_summary_cache "
+                    "(session_id, character_id, last_key, first_key, segment_hash, tail_hash, "
+                    "summary, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now')) "
+                    "ON CONFLICT(session_id, character_id) DO UPDATE SET "
+                    "last_key=excluded.last_key, first_key=excluded.first_key, "
+                    "segment_hash=excluded.segment_hash, tail_hash=excluded.tail_hash, "
+                    "summary=excluded.summary, updated_at=excluded.updated_at",
+                    (cache_key[0], cache_key[1], *entry),
+                )
+                # 防无界增长：会话级摘要 30 天未更新即清（表很小，全扫可接受）。
+                conn.execute(
+                    "DELETE FROM conversation_summary_cache "
+                    "WHERE updated_at < datetime('now', '-30 days')"
+                )
+        except Exception as exc:  # 写失败不影响回复，下一轮回退进程内缓存
+            logger.debug("摘要共享缓存写入跳过: %s", exc)
 
     def get_chat_context(
         self,
@@ -71,30 +196,36 @@ class ConversationSummarizer:
 
         recent, older = messages[-keep_recent:], messages[:-keep_recent]
         cache_key = (session_id, character_id)
+        # 空会话键没有隔离边界，禁止落共享层，避免不同用户互相复用摘要。
+        use_persistent = bool(self._cache_db_path and session_id)
         with self._cache_lock:
             cached = self._cache.get(cache_key)
-        if cached is not None and len(cached) == 3:
-            last_key, cached_hash, cached_summary = cached
-            idx = next(
-                (i for i in range(len(older) - 1, -1, -1)
-                 if self._message_key(older[i]) == last_key),
-                None,
-            )
-            if idx is not None and self._prefix_hash(older[: idx + 1]) == cached_hash:
-                delta = len(older) - idx - 1
-                if delta < self._refresh_every:
-                    return recent, cached_summary
+        reusable = self._reuse_summary(older, cached)
+        if reusable is not None:
+            return recent, reusable
+
+        persisted = self._persistent_get(cache_key) if use_persistent else None
+        reusable = self._reuse_summary(older, persisted)
+        if reusable is not None and persisted is not None:
+            with self._cache_lock:
+                self._cache[cache_key] = persisted
+            return recent, reusable
 
         summary = self._summarize(older)
         if summary:
+            entry = (
+                self._message_key(older[-1]),
+                self._message_key(older[0]),
+                self._prefix_hash(older),
+                self._segment_hash(older, len(older) - 1),
+                summary,
+            )
             with self._cache_lock:
-                self._cache[cache_key] = (
-                    self._message_key(older[-1]),
-                    self._prefix_hash(older),
-                    summary,
-                )
+                self._cache[cache_key] = entry
                 if len(self._cache) > 256:
                     self._cache.pop(next(iter(self._cache)))
+            if use_persistent:
+                self._persistent_put(cache_key, entry)
         else:
             # 不冒充成功摘要，也不复用别的窗口；降级内容仍带明确说话人。
             summary = self._fallback_excerpt(older)
@@ -156,3 +287,16 @@ class ConversationSummarizer:
                         del self._cache[key]
             else:
                 self._cache.clear()
+        if not self._cache_db_path:
+            return
+        try:
+            with closing(sqlite3.connect(self._cache_db_path, timeout=0.5)) as conn, conn:
+                if session_id:
+                    conn.execute(
+                        "DELETE FROM conversation_summary_cache WHERE session_id=?",
+                        (session_id,),
+                    )
+                else:
+                    conn.execute("DELETE FROM conversation_summary_cache")
+        except Exception as exc:
+            logger.debug("摘要共享缓存清理跳过: %s", exc)
