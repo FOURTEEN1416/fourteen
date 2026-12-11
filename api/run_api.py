@@ -534,10 +534,13 @@ def _autostart_wechat_connector():
         # 一删就整段跳过，微信重启后不再自动恢复）。
         try:
             from scripts.migrate_legacy_wechat_channel import migrate_legacy_if_needed
-
-            migrate_legacy_if_needed()
-        except Exception as e:  # noqa: BLE001
-            logger.warning("遗留微信凭证迁移检查失败（忽略）: %s", e)
+        except ImportError:
+            logger.debug("遗留微信凭证迁移脚本已归档，跳过")
+        else:
+            try:
+                migrate_legacy_if_needed()
+            except Exception as e:  # noqa: BLE001
+                logger.warning("遗留微信凭证迁移检查失败（忽略）: %s", e)
 
         if channel_paths.count_sessions_with_credentials() == 0:
             logger.info("无用户微信通道凭证，跳过自动连接（需用户各自扫码）")
