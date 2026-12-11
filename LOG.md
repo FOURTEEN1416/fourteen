@@ -7,6 +7,20 @@
 
 ---
 
+## 2026-12-11 — 收编批：refactor 分支 merge --no-ff 进 main + 生产部署 + CI 转绿 + 开发环境清理
+
+- **为什么改**：上一批「真业务重构」（`wt/refactor-legacy-wechat`，`5536778`，459 行 / 12 文件）只提交在 worktree，主检出另有并行支付窗在制品，未收编未部署；同时 main 上 GitHub Actions 连续 8 个 run 全红，需要定位根因修到绿。
+- **合并方式（不在脏主检出硬 merge）**：新建干净集成 worktree `..\ai-girlfriend-integ`（分支 `integ/main-refactor-20261211`，从 `e128297` 切出）→ `git merge --no-ff wt/refactor-legacy-wechat` 得 `d2b2087`，冲突 0；随后先验「合并 diff 与主检出脏文件零交集」（38 个变更文件 vs 7 改 + 7 未跟踪，交集 0），再在主检出 `git merge --ff-only d2b2087`，**支付在制品全程零改动**（14 项原样，`git status` 逐条比对一致）。另存 `git stash create` 快照到分支 `wip/payment-snapshot-20261211`（`3ae84f0`，只写对象库不动工作树，纯保险）。
+- **门禁（新鲜实跑，集成 worktree）**：`ruff check .` All checks passed；`pytest tests -q` → **31 passed**（规则 12 + 19，零回归）；前端 `tsc --noEmit` 0 + `vitest` **291 passed / 42 文件**（`frontend/node_modules` 按 §8.4 用 Junction 共享，跑完即拆）。主检出侧再跑 `pytest tests/rules` 亦 31 passed（含在制品共存态）。
+- **生产部署（A 档三段闭环两轮）**：`push origin main`（`e128297..d2b2087`）→ 生产 `git fetch` + `merge --ff-only` → `deploy/remote_deploy.sh` exit 0。核验：HEAD `d2b20879`、`ai-girlfriend` active、`/api/health` 200 JSON、`/api/ready` 200、前端 `/` 200、Redis `PONG`、openapi **165 路径 / 200 操作**、日志 0 ERROR/Traceback。CI 修复落地后再滚一轮到 `58a3ab8f`（同套脚本，前端 `npm ci` 重装 317 包 + build），核验同上全绿。
+- **CI 红根因（`gh run view --log-failed` 实证，非猜测）**：唯一失败 job 是 `frontend`，卡在 `npm audit --audit-level=high` 门禁——锁文件 2 条 high（`react-router`/`react-router-dom` 7.18.4，GHSA-2rq8-3rm6-2w8f、GHSA-qhgm-jj2j-75wj）+ 1 条 critical（传递依赖 `cross-spawn` 7.0.6 命令注入），共 13 条。**`backend` job 一直绿**（归档 `tests/scripts` 后 workflow 引用的是仍在位的 `tests/rules` 与 `scripts/ci_gates.py`，无失效路径）；归档当下的 2 个 0s run 是 `needs` 悬空（已由 `4324c79` 修掉）。诊断报告存 `docs/refactor-2026-12/CI-DIAGNOSIS.md`。
+- **CI 第二层问题（门禁短路掩盖）**：audit 步一旦红，`tsc`/`build`/`vitest` 从未在 CI 跑过。本地实证：42 个 jsdom 组件测试全量串跑时单用例可超默认 5s，随机 4~11 例 `Test timed out in 5000ms`（同一用例孤立跑必过）——属套件规模的 jsdom 构造成本，非断言失败。
+- **修法（`58a3ab8`）**：`package.json` 仅动两处——`react-router-dom ^7.18.4 → ^7.18.7`，`overrides` 增 `cross-spawn ^7.1.2`（与既有 `form-data` override 同形态；未采纳 `bun update` 那种连带抬 `react 19.3`/`vite 8.4` 的大范围升级）；`package-lock.json`（npm）与 `bun.lock`（CI 用 bun 装）双锁同步再生成，保证审计口径与实际装到的版本一致；`vite.config.ts` 加 `testTimeout/hookTimeout: 30000`。验证：`npm audit --audit-level=high` 退出 0（余 10 条 moderate，均需 breaking 升级且不在门禁口径）；`tsc` 0；`vitest` 291/291 **连跑两次稳定**；`bun run build` 成功。
+- **CI 结果**：run `48755265435`（`58a3ab8`）**全绿**——`backend` / `frontend` / 6 个 fitness function / `adr-integrity` 全 success，`close-ci-failure-issue` 自动关闭了遗留的「🔴 主干 CI 失败」Issue（当前 open issue 0）。
+- **开发环境清理**：两棵树本就没有 venv 与 `__pycache__`；实删 8 项——`frontend/.pytest_cache`、`.ruff_cache`（主检出 / refactor / integ 三处）、根 `node_modules`（内容只有 `.vite`+`.vitest-cache`，7.93 MB）、`frontend/dist` 构建产物、`marketing/04-video/assets` 空目录、参赛材料 `recon/_quarantine` 与 `recon/_tmp` 空目录。**顺带清掉 148 条指向别的仓库的 worktree 垃圾登记**：ai-girlfriend 的 `.git/worktrees` 里有 150 条，其中 71 条目录已不存在（`git worktree prune` 收掉）、77 条指向 `D:\Desktop\软件工程\_work\t2-strike\worktrees\*`（这些目录的 `.git` 实际指向 `D:\Desktop\攻防` 仓库，属串仓误登记）——只删 ai-girlfriend 侧元数据、**未触碰 `软件工程` 目录里任何一个文件**（清理后仍 236 个目录原封不动）。`git worktree list` 现仅剩主检出 + `ai-girlfriend-refactor`。
+- **保留项（明确不动，附理由）**：`data/presets`、`data/stickers/default`、`data/cache/prom_multiproc` 与 `.browser_profile/*` 8 个空目录是运行时脚手架（删了可能引发预设列举/浏览器工具回归）；`backups/`、`cache/`、`.aoci`、`.zcode` 属运行/工具数据。支付窗在制品 14 项原样保留（详见 HANDOFF 口径）。
+- **遗留**：`wt/refactor-legacy-wechat` worktree 仍存在（已合入 main，可随时 `git worktree remove`）；归档前全量套件里 `test_llm_test_auto_provider_tests_platform_chain` 曾红过一次，归档后 CI 不再覆盖该链，未能判定真回归或 flaky，未处理。
+
 ## 2026-12-11 — 真业务重构批：legacy/wechat 双模块「先立契约再删」（459 行 / 12 文件 · 门禁 31 passed · 待部署）
 
 - **为什么改**：上一批瘦身只碰空行/注释/docstring，用户判为「没动业务代码」。用户裁决改法：不再全仓无差别扫描，只挑高行数模块（`shisi/memory/legacy` 5,257 行 + `wechat_direct` 3,253 行）逐个立行为契约再删，共享文件/测试/部署单写者串行。
