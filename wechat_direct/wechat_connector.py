@@ -778,45 +778,6 @@ def send_voice_clip_to(to, audio_bytes, fmt="mp3", *, context_token="",
         return bool(ok), ("" if ok else str(err or "send_rejected")[:120])
     except Exception as e:  # noqa: BLE001
         return False, f"{type(e).__name__}"
-def _send_image_message(to, image_data_b64, context_token,
-                        token="", base_url=DEFAULT_BASE_URL, image_type="png"):
-    item = {
-        "type": 3,
-        "image_item": {
-            "image_data": image_data_b64,
-            "image_format": image_type,
-        },
-    }
-    return _post_api("ilink/bot/sendmessage", {
-        "msg": {
-            "from_user_id": "",
-            "to_user_id": to,
-            "client_id": uuid.uuid4().hex[:16],
-            "message_type": 3,
-            "message_state": 2,
-            "item_list": [item],
-            "context_token": context_token,
-        }
-    }, token=token, base_url=base_url)
-def _send_emoji_message(to, emoji_md5, context_token,
-                        token="", base_url=DEFAULT_BASE_URL):
-    item = {
-        "type": 47,
-        "emoji_item": {
-            "md5": emoji_md5,
-        },
-    }
-    return _post_api("ilink/bot/sendmessage", {
-        "msg": {
-            "from_user_id": "",
-            "to_user_id": to,
-            "client_id": uuid.uuid4().hex[:16],
-            "message_type": 47,
-            "message_state": 2,
-            "item_list": [item],
-            "context_token": context_token,
-        }
-    }, token=token, base_url=base_url)
 def _run_async_coro(coro):
     return asyncio.run(coro)
 def _call_user_manager(
@@ -1225,61 +1186,6 @@ class WeChatConnector:
         return bool(self.send_voice(
             silk, to_user=to_user, duration_ms=duration_ms, fmt=fmt,
         ))
-    def send_image(self, image_bytes: bytes, to_user: str = "",
-                   image_type: str = "png") -> bool:
-        target = self._resolve_send_target(to_user, "图片")
-        if not target or not self.token or not image_bytes:
-            logger.warning("发送图片失败: 无目标用户或未登录或无图片数据")
-            return False
-        if self._auth_send_blocked("图片"):
-            return False
-        try:
-            image_b64 = base64.b64encode(image_bytes).decode("utf-8")
-            context_token = self._get_context_token(target)
-            resp = _send_image_message(
-                to=target, image_data_b64=image_b64,
-                context_token=context_token,
-                token=self.token, base_url=self.base_url,
-                image_type=image_type,
-            )
-            ok, errmsg = _api_ok(resp)
-            if not ok:
-                logger.warning(
-                    "图片发送失败: %s | target=%s context_token=%s",
-                    errmsg, target, "有" if context_token else "空",
-                )
-                return False
-            logger.info("图片发送成功: %d bytes", len(image_bytes))
-            return True
-        except Exception as e:  # noqa: BLE001
-            logger.warning("图片发送失败: %s", e)
-            return False
-    def send_emoji(self, emoji_md5: str, to_user: str = "") -> bool:
-        target = self._resolve_send_target(to_user, "表情")
-        if not target or not self.token or not emoji_md5:
-            logger.warning("发表情失败: 无目标用户或未登录或无表情数据")
-            return False
-        if self._auth_send_blocked("表情"):
-            return False
-        try:
-            context_token = self._get_context_token(target)
-            resp = _send_emoji_message(
-                to=target, emoji_md5=emoji_md5,
-                context_token=context_token,
-                token=self.token, base_url=self.base_url,
-            )
-            ok, errmsg = _api_ok(resp)
-            if not ok:
-                logger.warning(
-                    "表情发送失败: %s | target=%s context_token=%s",
-                    errmsg, target, "有" if context_token else "空",
-                )
-                return False
-            logger.info("表情发送成功: md5=%s", emoji_md5)
-            return True
-        except Exception as e:  # noqa: BLE001
-            logger.warning("表情发送失败: %s", e)
-            return False
     def login(self, interactive: bool = True):
         try:
             _pre = _load_credentials(self._credentials_path)

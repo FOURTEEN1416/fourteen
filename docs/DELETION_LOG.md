@@ -1,5 +1,46 @@
 # Code Deletion Log
 
+## [2026-12-11] 真业务重构批（行为契约驱动的零调用符号删除 · shisi/memory/legacy + wechat_direct）
+
+### 依据
+- 用户批注：「下一步若继续做"真业务重构"，建议只挑高行数模块逐个立行为契约再删，优先 `shisi/memory/legacy`（约 5k 行）和 `wechat_direct`（约 3k 行），不再做全仓无差别扫描。」
+- 上一批（空行/注释/docstring 瘦身）只验证了启动、健康、路由数与日志无错——没有动业务代码。本批反过来：**先立契约、再删符号、再跑门禁**。
+- 目标域共 22 个文件 / 8,510 行（legacy 5,257 + wechat 3,253），切成 20 个独立分片并行审计，每片产出六节契约卡；删除由单写者串行执行。
+
+### 删除口径（写死）
+零调用点 **且** 非数据/合规出口 **且** 非 getattr 隐式契约。四类隐形引用逐一排查：`__all__` re-export、`getattr(obj,"名")`、字符串动态 import、`try/except ImportError` 兜底；实例方法额外查 `self.名(` / `pipeline.名(` / `getattr(self`。
+
+### 删除对象（459 行 / 12 个文件）
+- `shisi/memory/legacy/structured_memory.py`（88 行）：`_degraded`（只写不读）、`bare_peer_from_session`、`fact_semantic_similarity`（含重复堆叠的 `@staticmethod`）、`find_semantic_duplicate_candidates`、`add_facts_batch`、`search_reflections`、`get_recent_chats`、`get_chats_by_session`、`get_chats_today`、`mark_reminder_triggered`。
+- `shisi/memory/legacy/user_profile.py`（82 行）：`apply_user_utterance`（方法体自带 `DeprecationWarning`）+ 其专属常量 `_BIRTHDAY_PATTERNS` / `_BIRTHDAY_DENY`。
+- `shisi/memory/legacy/vector_memory.py`（57 行）：`add_batch`/`add_batch_sync`、`search_chats`/`search_chats_sync`、`get_all_facts`/`get_all_facts_sync`、`get_recent_emotions`/`get_recent_emotions_sync`、`search_facts`/`search_facts_sync`（vm 侧）、`store_fact_sync`。
+- `shisi/memory/legacy/semantic_memory.py`（26 行）：`extract_facts_from_message`、`update_confidence`、`delete_fact`（后两者是门面薄包装，调用方全部直连 `sm.*`）。
+- `shisi/memory/legacy/reflection_engine.py`（7 行）：`health_check`。
+- `shisi/memory/legacy/fact_extractor.py`（6 行）：`extract_from_chat`。
+- `shisi/memory/legacy/_legacy_diary_summarizer.py`（28 行）：`summarize_week`、`get_summary`。
+- `shisi/memory/legacy/_legacy_working_memory.py`（7 行）：`get_recent`、`clear`。
+- `shisi/memory/legacy/memory_pipeline.py`（41 行）：`_is_system_error_reply`、`get_formatted_context`、`reset_session`；连同 `shisi/application/memory_service.py` 里对应的两个死代理（6 行）同帧摘除。
+- `wechat_direct/wechat_connector.py`（94 行）：出站图片链 `_send_image_message` + `send_image`、出站表情链 `_send_emoji_message` + `send_emoji`。
+- `wechat_direct/media_upload.py`（17 行）：`image_item` + `MEDIA_TYPE_IMAGE` / `MEDIA_TYPE_VIDEO` / `ITEM_TYPE_TEXT` / `ITEM_TYPE_IMAGE` / `ITEM_TYPE_VIDEO`。
+
+### 未删除（关键守留，避免误杀）
+- **getattr 隐式契约**：`WeChatConnector._peer_lock` / `_session_key` / `humanize_scope` / `send_reply_segments`（`utils/humanize_delivery.py:30/54/65/66` 反射取用，删了不报错只静默退化）。
+- **数据/合规出口**：`restore_fact_from_recycle`（零调用但回收站唯一恢复口）、`purge_owner_data`、`export_owner_chats_page`、`count_owner_rows`、`verify_owner_purged`。
+- **getattr 字符串派发**：`purge_expired_recycle_bin` / `prune_deletion_watermarks` / `dedupe_exact_facts`（`memory_pipeline.py:687-700`），零点号调用但链活。
+- **入站图片/语音链**：`_download_media` / `_describe_image` / `_voice_media_to_text` / `_image_mode` / `_send_media_unsupported_notice` 全有活触发点——出站图片链死 ≠ 入站图片链死。
+- **整包与包出口**：`shisi/memory/legacy/`（六个 `_legacy_*` 类在 `memory_pipeline.py:202-215` 实例化且在跑）、`wechat_direct/__init__.py` 的 `__all__` 三件套。
+
+### 第二批 backlog（证据已齐，等产品/联动裁决，不在本批落地）
+`binding_sync` 批量规划链 125 行；`MemoryConfig` 8 个死字段 13 行；`conversation_summarizer.clear_cache` 21 行；`StructuredMemory.link_identities` / `unlink_identity` / `_key_fingerprint` 87 行（需同步改归档测试）；`connector_registry.get_connector_for_user` / `ConnectorRegistry.remove`；`facts_near_duplicate(threshold=0.72)` 的未使用形参；`utils/fallback_lines.is_system_fallback_line`（原唯一 caller 已删）。
+
+### 恢复方式
+全部删除项可用 `git show <本批 commit>:<path>` 或 `git checkout <commit>^ -- <path>` 取回。归档测试 `tag archive-tests-scripts-20261211` 内有 21 个被删符号的真实调用，恢复全量测试前需同步改测试（清单见 `docs/refactor-2026-12/ARCHIVE-IMPACT.md`）。
+
+### 验证
+- `py -3.12 -m pytest tests/rules -q` → **31 passed**（原 12 + 新增记忆契约 9 + 新增 wechat 契约 10；删除前后同为 31，零回归）。
+- import 冒烟（`AI_GF_ENV=dev`）：`shisi.memory.legacy` 全包 / `shisi.application.memory_service` / `wechat_direct` 全包 / `api.run_api`（204 条路由）/ `main` 全部导入成功，编排器构建→关闭无异常。
+- 决策与逐符号证据：`docs/refactor-2026-12/LEDGER.md`、`DEPGRAPH.md`、`contracts/`（20 张卡）。
+
 ## [2026-12-11] 业务代码瘦身批（空行/注释/docstring + 零引用架构包）
 
 ### 依据

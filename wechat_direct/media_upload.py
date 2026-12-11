@@ -14,15 +14,10 @@ from cryptography.hazmat.primitives.padding import PKCS7
 
 DEFAULT_CDN_BASE_URL = "https://novac2c.cdn.weixin.qq.com/c2c"
 UPLOAD_MAX_RETRIES = 2
-MEDIA_TYPE_IMAGE = 1
-MEDIA_TYPE_VIDEO = 2
 MEDIA_TYPE_FILE = 3
 MEDIA_TYPE_VOICE = 4
-ITEM_TYPE_TEXT = 1
-ITEM_TYPE_IMAGE = 2
 ITEM_TYPE_VOICE = 3
 ITEM_TYPE_FILE = 4
-ITEM_TYPE_VIDEO = 5
 MESSAGE_TYPE_BOT = 2
 VOICE_ENCODE_TYPES = {
     "pcm": 1,
@@ -190,18 +185,6 @@ def file_item(uploaded: UploadedMedia, file_name: str) -> dict[str, Any]:
             },
             "file_name": str(file_name or "voice.mp3"),
             "len": str(uploaded.file_size),
-        },
-    }
-def image_item(uploaded: UploadedMedia) -> dict[str, Any]:
-    return {
-        "type": ITEM_TYPE_IMAGE,
-        "image_item": {
-            "media": {
-                "encrypt_query_param": uploaded.download_encrypted_query_param,
-                "aes_key": _aes_key_field(uploaded.aeskey_hex),
-                "encrypt_type": 1,
-            },
-            "mid_size": uploaded.file_size_ciphertext,
         },
     }
 def build_message(

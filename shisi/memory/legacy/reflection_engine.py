@@ -209,10 +209,3 @@ class ReflectionEngine:
             except json.JSONDecodeError:
                 pass
         return []
-    def health_check(self) -> dict[str, Any]:
-        return {
-            "llm_available": self._llm is not None,
-            "vector_available": self._vm is not None,
-            "structured_available": self._sm is not None,
-            "reflection_interval": self._reflection_interval,
-        }

@@ -46,10 +46,6 @@ class WorkingMemory:
                     if old != key:
                         del self._buckets[old]
                         break
-    def get_recent(self, n: int = 10, session_id: str = "", character_id: str = "") -> list[dict[str, Any]]:
-        if n <= 0:
-            return []
-        return self.get_for_archive(session_id, character_id)[-n:]
     def get_for_archive(self, session_id: str = "", character_id: str = "") -> list[dict[str, Any]]:
         with self._lock:
             return [dict(m) for m in self._buckets.get(self._key(session_id, character_id), [])]
@@ -62,9 +58,6 @@ class WorkingMemory:
             self._buckets[key] = deque(
                 (m for m in self._buckets.get(key, []) if m["id"] not in ids), maxlen=self.limit,
             )
-    def clear(self, session_id: str = "", character_id: str = "") -> None:
-        with self._lock:
-            self._buckets.pop(self._key(session_id, character_id), None)
     def count(self, session_id: str = "", character_id: str = "") -> int:
         with self._lock:
             return len(self._buckets.get(self._key(session_id, character_id), []))

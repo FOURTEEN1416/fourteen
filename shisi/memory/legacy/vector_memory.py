@@ -172,10 +172,6 @@ class VectorMemory:
             return None
     def store_chat_sync(self, user_msg: str, reply: str, metadata: dict | None = None) -> str | None:
         return _run_async(self.store_chat(user_msg, reply, metadata))  # type: ignore[no-any-return]
-    async def search_chats(self, query: str, top_k: int = 5) -> list[dict[str, Any]]:
-        return await self._search("chat_history", query, top_k)
-    def search_chats_sync(self, query: str, top_k: int = 5) -> list[dict[str, Any]]:
-        return _run_async(self.search_chats(query, top_k))  # type: ignore[no-any-return]
     async def store_fact(self, fact: str, category: str = "general",
                          confidence: float = 0.5, user_key: str = "") -> str | None:
         coll = self._collections.get("user_facts")
@@ -194,42 +190,6 @@ class VectorMemory:
         except Exception as e:  # noqa: BLE001
             logger.warning("store_fact failed: %s", e)
             return None
-    def store_fact_sync(self, fact: str, category: str = "general",
-                        confidence: float = 0.5, user_key: str = "") -> str | None:
-        return _run_async(self.store_fact(fact, category, confidence, user_key))  # type: ignore[no-any-return]
-    async def add_batch(self, documents: list[str], metadatas: list[dict[str, Any]],
-                  ids: list[str], collection: str = "user_facts") -> bool:
-        if len(documents) != len(metadatas) or len(documents) != len(ids):
-            logger.error("add_batch: documents/metadatas/ids length mismatch")
-            return False
-        coll = self._collections.get(collection)
-        if coll is None:
-            return False
-        try:
-            await asyncio.to_thread(coll.add, documents=documents, metadatas=metadatas, ids=ids)
-            return True
-        except Exception as e:  # noqa: BLE001
-            logger.warning("add_batch failed: %s", e)
-            return False
-    def add_batch_sync(self, documents: list[str], metadatas: list[dict[str, Any]],
-                  ids: list[str], collection: str = "user_facts") -> bool:
-        return _run_async(self.add_batch(documents, metadatas, ids, collection))  # type: ignore[no-any-return]
-    async def search_facts(self, query: str, top_k: int = 5) -> list[dict[str, Any]]:
-        return await self._search("user_facts", query, top_k)
-    def search_facts_sync(self, query: str, top_k: int = 5) -> list[dict[str, Any]]:
-        return _run_async(self.search_facts(query, top_k))  # type: ignore[no-any-return]
-    async def get_all_facts(self) -> list[str]:
-        coll = self._collections.get("user_facts")
-        if coll is None:
-            return []
-        try:
-            results = await asyncio.to_thread(coll.get)
-            return results.get("documents", [])  # type: ignore[no-any-return]
-        except Exception as e:  # noqa: BLE001
-            logger.warning("get_all_facts failed: %s", e)
-            return []
-    def get_all_facts_sync(self) -> list[str]:
-        return _run_async(self.get_all_facts())  # type: ignore[no-any-return]
     async def store_emotion_log(self, emotion: str, intensity: float, trigger: str = "") -> str | None:
         coll = self._collections.get("emotion_logs")
         if coll is None:
@@ -250,23 +210,6 @@ class VectorMemory:
             return None
     def store_emotion_log_sync(self, emotion: str, intensity: float, trigger: str = "") -> str | None:
         return _run_async(self.store_emotion_log(emotion, intensity, trigger))  # type: ignore[no-any-return]
-    async def get_recent_emotions(self, n: int = 10) -> list[dict[str, Any]]:
-        coll = self._collections.get("emotion_logs")
-        if coll is None:
-            return []
-        try:
-            results = await asyncio.to_thread(coll.get, limit=n)
-            if not results or not results.get("metadatas"):
-                return []
-            items = []
-            for meta, doc in zip(results["metadatas"], results["documents"], strict=False):
-                items.append({"metadata": meta, "content": doc})
-            return items
-        except Exception as e:  # noqa: BLE001
-            logger.warning("get_recent_emotions failed: %s", e)
-            return []
-    def get_recent_emotions_sync(self, n: int = 10) -> list[dict[str, Any]]:
-        return _run_async(self.get_recent_emotions(n))  # type: ignore[no-any-return]
     async def _search(
         self, collection_name: str, query: str, top_k: int,
         where: dict | None = None,
