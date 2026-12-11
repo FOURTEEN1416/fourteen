@@ -177,7 +177,7 @@ async def agent_plane_probes(
     if not session_key:
         return {
             "mode": "hint",
-            "message": "传 session_key 查该用户；或在服务器跑 scripts/ax_acceptance_probes.py --self-test",
+            "message": "传 session_key 查该用户；验收探针已归档到 tag archive-tests-scripts-20261211（见 ARCHIVE.md）",
         }
     counts = led.count_by_session(session_key)
     recent = led.query(session_key=session_key, limit=50)

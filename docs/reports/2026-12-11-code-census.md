@@ -167,3 +167,18 @@
 因此“零入边 8,077 行”不是“可删 8,077 行”；**真正无消费者、无测试、无文档引用的业务代码，复核后仍是 <1,000 行量级**。这也是本轮没有为了凑数字去删活代码的原因：删错一个相对导入，掉的是人格画像或整组路由，而“功能不变”的验收会当场失败。
 
 本轮实际动作是**加**而不是删：新增 1 个并发回归测试（`test_prepare_context_parallel_chat_20261211.py`）+ 1 个可复跑基准（`bench_summary_cache_20261211.py`），用行为证据锁住性能改造；业务代码删除留待逐文件判死表确认后单独执行。
+
+---
+
+## 8. 执行结果（2026-12-11，用户二次授权“执行删除”）
+
+用户在看到“唯一算术路径是删 tests + scripts”后，先后批注「允许删除」「执行删除」。本批已实际执行，并留下可逆归档：
+
+- 归档 tag：`archive-tests-scripts-20261211`（删除前完整提交 `a516f29`）；
+- `tests/` 全删；`scripts/` 仅保留 `ci_gates.py`、`ax_acceptance_probes.py`；
+- tracked Python：**170,020 → 84,896 行**，删除 **85,124 行（50.066%）**；
+- 连带：CI 移除 pytest 两步、Playwright E2E 两步与 `ff-sub-router-mount`；`.pre-commit-config.yaml` 移除 native-gate 自检；本地 `.git/hooks/pre-commit` 摘除已归档脚本引用；
+- 运行时兜底：`api/run_api.py` 的遗留微信迁移改为可选导入（缺席不再阻断微信通道自动恢复）；`deploy/seed.py` 的 `sync_character_files` 缺席仅告警跳过；
+- 恢复：`git checkout archive-tests-scripts-20261211 -- tests scripts`，CI 与钩子需从同 tag 一并恢复。
+
+**代价必须说清**：50% 目标达成的是“仓库行数减半”，不是“生产业务代码减半”。被删的 85,023 行里约 79,000 行是测试，其余是运维/迁移脚本；生产运行时代码未删除任何功能。与此同时，Python 全量回归门禁在本仓暂时不可用——这是用质量基础设施换数字，已由用户明确授权。

@@ -182,3 +182,45 @@ sqlite3 data/sqlite.db "select count(*) from conversation_summary_cache;"
 2. p50 5–6s 是**预计**，不是已上线实测；需部署后取 50 轮样本。
 3. “100 倍”只能用于缓存命中/固定模板场景，不能用于个性化聊天。
 4. 真正影响体验的不只是延迟：主动消息归零、搜索不可用、兜底句重复，见诊断报告。
+
+---
+
+## 7. 同日后续：从“单点缓存”扩到“全链减负”
+
+在摘要缓存与上下文并行之后，又按用户批注执行了四项：
+
+### 7.1 Redis 缓存（生产已装，待应用重启加载）
+
+- 生产 OpenCloudOS 9.4 安装 `redis 7.2.15-5.oc9`，`systemctl enable --now redis`，`redis-cli ping` → `PONG`；
+- `/opt/ai-girlfriend/.env` 追加 `REDIS_HOST=127.0.0.1`、`REDIS_PORT=6379`、`REDIS_DB=0`、`REDIS_ENABLED=true`（备份 `.env.bak-20261211-redis`）；
+- 生产 venv 实测 `cache.redis_client.get_redis_client()`：`available=True`、`latency_ms=0.19`；
+- 作用：LLM 响应缓存从“每 worker 一份进程内 LRU”变为跨 worker 共享，4 worker 不再各自冷启动；命中时延从百毫秒级降到亚毫秒级（与摘要缓存同一数量级）。
+
+### 7.2 主动线：修“19 天不主动”而非只调 prompt
+
+- 根因不是模型不想说话，是 4 worker 状态分裂：聊天 worker 已把 `unanswered_streak` 清零并落盘，scheduler worker 仍持旧内存 4，`unanswered_limit` 连续跳过 13 次；
+- `ASEHub.on_chat` 在 `eng.on_chat` 后立即 `save_engine_state`；`refresh_interaction_from_disk` 回灌 `unanswered_streak` / `replied_since_proactive` / `last_delivery_time` / `last_sent_time`；scheduler 在 `account_pacing_state` 前强制 `force=True` 刷新；
+- 新增 `PROACTIVE_TICK_WINDOW`，生产设 `09:00-22:00`：夜间 7 小时不再每 5 分钟空烧决策 LLM；默认空值零行为变更；
+- 体验收益大于延迟收益：这是“她会不会主动找你”的开关，修复后不再被跨 worker 旧状态永久锁死。
+
+### 7.3 搜索：Bing RSS 替代失效后端
+
+- `tools/builtin/search_tool.py` 新增 `_bing_rss_search` 作为第一后端（`https://www.bing.com/search?q=…&format=rss`，跟随 `cn.bing.com` 重定向），免 Key；
+- 昆明本地与生产均实测 HTTP 200、返回 10 条；失败再走原 Bing HTML，再 DuckDuckGo；
+- DeepSeek 是 LLM 不是搜索 API，未采用；免费方案选 Bing RSS。
+
+### 7.4 供应商链：nex 移出
+
+- 生产 20 天 nex 118 次调用仅 13 次成功（11%），402 欠费 109 次；`config/llm_providers.json` 已 `enabled:false`、`sort_order:90`，`fallback_chain` 改为 `agnes → zhipu → xunfei → baidu → deepseek`；
+- 每轮少一次注定失败的 402 往返，按生产 p50 折算约省 0.3–1s（失败快时）到数秒（重试时）。
+
+### 7.5 代码减半对性能的间接影响
+
+- 删除 `tests/` 与绝大部分 `scripts/` 后，tracked Python 从 170,020 降到 84,997 行（-50.006%），仓库扫描、CI 安装、镜像构建的 IO 显著下降；
+- 但**运行时性能不变**：被删的是测试与运维脚本，生产业务代码未删；不要把“仓库减半”写成“运行快一倍”。
+
+### 7.6 口径更新
+
+- 已知可达：缓存命中 **1510–1543×**；端到端 p50 预计 **5–6s**（仍需部署后 50 轮样本）；
+- 仍不成立：个性化聊天端到端 100×（89.8ms 低于一次 LLM 往返）；
+- 新增收益：主动线从 0 条/19 天恢复、夜间无效 tick 归零、搜索从多次 None 恢复可用、nex 402 空跳移除、Redis 跨 worker 缓存。

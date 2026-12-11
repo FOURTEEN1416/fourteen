@@ -65,10 +65,11 @@ def _ensure_time_caliber_migrated() -> None:
     闸的唯一实现在 ``utils.time_caliber``；``create_api_app`` 内也会触发
     （M10 修复：覆盖 python main.py 直启入口），本入口在编排器初始化**之前**
     先调一次，让 uvicorn 路径尽早点拒。迁移本身必须在停机窗口由
-    ``scripts/migrate_time_columns_to_utc.py --apply`` 显式执行（备份 +
-    幂等标记 + 失败按备份整体恢复）；本入口只做**只读**校验，不在启动期
-    隐式写库。未迁移就上线会把旧北京墙钟行当 UTC 读取（提醒延后 8 小时、
-    话题 TTL 偏移），属不可上线的半迁移态。
+    ``deploy/remote_deploy.sh`` 显式执行（脚本内幂等标记 + 备份 + 失败按
+    备份整体恢复；2026-12-11 起迁移脚本归档到 tag
+    ``archive-tests-scripts-20261211``，部署脚本带存在性守卫）；本入口只做
+    **只读**校验，不在启动期隐式写库。未迁移就上线会把旧北京墙钟行当 UTC
+    读取（提醒延后 8 小时、话题 TTL 偏移），属不可上线的半迁移态。
     """
     from utils.time_caliber import ensure_time_caliber_migrated
 
@@ -525,11 +526,15 @@ if _scheduler is not None:
 def _autostart_wechat_connector():
     """恢复 per-user 微信通道轮询；多 worker 时按 user 会话目录文件锁去重。"""
     try:
-        from scripts.migrate_legacy_wechat_channel import migrate_legacy_if_needed
         from wechat_direct import channel_paths
         from wechat_direct.connector_registry import get_registry
 
+        # 2026-12-11 代码减半批：遗留迁移脚本已归档，缺席时跳过迁移但
+        # 绝不能拖累下面的通道恢复（旧写法把 import 放在 try 首行，脚本
+        # 一删就整段跳过，微信重启后不再自动恢复）。
         try:
+            from scripts.migrate_legacy_wechat_channel import migrate_legacy_if_needed
+
             migrate_legacy_if_needed()
         except Exception as e:  # noqa: BLE001
             logger.warning("遗留微信凭证迁移检查失败（忽略）: %s", e)
