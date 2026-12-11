@@ -7,6 +7,14 @@
 
 ---
 
+## 2026-12-11 — 新增「临川夜雨」酒馆套卡（5 张，预设 + PNG 双形态）
+
+- **交付**：沈疏影（32·调酒师）/ 温以宁（29·旧书店）/ 陆昭（34·创意总监）/ 许星野（26·乐队主唱）/ 顾青梧（31·中医师），全部成年角色，SillyTavern `chara_card_v2`，含 `description` / `personality` / `scenario` / `first_mes` / `mes_example` / `alternate_greetings` / `system_prompt` / `post_history_instructions`。
+- **落点**：`data/presets/*.json` 装进预设库（控制台「创建角色 → 或从预设开始」可见），`data/presets/png/*.png` 内嵌完整卡数据（可导入 SillyTavern 或本产品「导入角色」）。本地与生产 `/opt/ai-girlfriend/data/presets/` 均已就位，`_index.json` 重建为 37 条，接口无需重启即生效。
+- **适配**：创建角色走描述字段，故把「性格与相处方式」「开场情境」并入 `description`（约 420–540 字），避免预设创建后只剩两句人设；`first_mes`/`scenario` 在整卡导入路径完整保留。
+- **校验**：5 张卡过 `validate_card_strict`（无注入/不安全模式）、`normalize_character_card` 归一化名称非空；PNG `extract_card_from_png` 回读 5/5 命中；生产 `get_preset()` 逐张实跑，名称与 anchors 正常。
+- **不入 git**：仓库公开，角色卡按契约留在 `data/`（gitignore）与服务器，仅本条目记录事实，卡面内容不推送。用法见 `data/presets/临川夜雨_README.md`。
+
 ## 2026-12-11 — 酒馆模式改为控制台可切开关（用户裁决：功能存在即可，前端可切）
 
 - **裁决**：用户要求"这个只需要存在这个功能就行了，能够在前端控制台进行切换即可"。酒馆模式从"无条件注入"改为**配置驱动 + 控制台开关**。
