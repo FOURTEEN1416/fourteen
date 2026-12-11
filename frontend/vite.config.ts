@@ -20,6 +20,11 @@ export default defineConfig(({ mode }) => {
       css: true,
       include: ['src/**/*.{test,spec}.{ts,tsx}'],
       exclude: ['node_modules', 'e2e', 'dist'],
+      // 2026-12-11 实证：42 个 jsdom 组件测试全量串跑时，单个用例的挂载+等待可超默认 5s，
+      // 表现为随机 "Test timed out in 5000ms"（同一用例单独跑必过、全量跑随机红 4~11 例）。
+      // 属套件规模带来的环境构建开销，不是断言失败；抬到 30s 留出 CI 慢机的余量。
+      testTimeout: 30000,
+      hookTimeout: 30000,
     },
     server: {
       port: Number(env.VITE_DEV_PORT) || 5173,

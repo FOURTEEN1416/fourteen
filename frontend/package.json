@@ -24,13 +24,14 @@
     "lucide-react": "^0.510.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-router-dom": "^7.18.4",
+    "react-router-dom": "^7.18.7",
     "react-virtualized-auto-sizer": "^1.0.26",
     "react-window": "^1.8.11",
     "zustand": "^5.0.0"
   },
   "overrides": {
-    "form-data": "4.0.6"
+    "form-data": "4.0.6",
+    "cross-spawn": "^7.1.2"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
