@@ -104,11 +104,10 @@ def _merge_attachments(
 
 
 # ── 默认 fallback 链 ──
-# 2026-11-21 nex 接入批：nex（nex-n2.6，OpenAI 兼容）插在 agnes 之后、zhipu 之前
-# 作为第二备选。调整优先级 = 调整本列表 / config/llm_providers.json 的
-# fallback_chain / config/system.yaml 的 llm.fallback_chain（三处真源必须一致，
-# 见 tests/test_provider_description_consistency.py）。
-DEFAULT_FALLBACK_CHAIN = ["agnes", "nex", "zhipu", "xunfei", "baidu"]
+# 2026-11-21 nex 接入；2026-12-11 用户裁决移出（生产 118 次仅 13 成功、
+# 402 欠费 109 次）。调整优先级 = 同时改本列表 / config/llm_providers.json 的
+# fallback_chain / config/system.yaml 的 llm.fallback_chain（三处真源必须一致）。
+DEFAULT_FALLBACK_CHAIN = ["agnes", "zhipu", "xunfei", "baidu"]
 
 # ── 熔断冷却总上界（2026-11-22 H1）──
 # 无论 Retry-After 提示多大、随机抖动多少，单次开闸的冷却时长不得超过 10 分钟

@@ -30,10 +30,11 @@ llm:
   # 不再产生兜底句；且 P1-2 熔断（连续 2 次失败开闸 60s）会跳过挂死的 agnes。
   fallback_chain:
     - agnes         # Agnes agnes-3.0-flash（OpenAI 兼容，角色扮演首选；request_timeout 20s）
-    - nex           # Nex nex-n2.6（OpenAI 兼容，第二备选；NEX_API_BASE/NEX_API_KEY 注入，缺失自动跳过）
     - zhipu         # 智谱AI GLM-4.5-Flash（免费档，thinking 必须关；快但角色扮演弱，作降级位）
     - xunfei        # 讯飞星火 Spark Lite（永久免费）
     - baidu         # 百度千帆 ERNIE-Speed（每月50万免费Token）
+    # 2026-12-11 用户裁决 nexus 移出链：生产 118 次仅 13 成功（11%）、
+    # api.mosi.cn 402 欠费 109 次；充值后需同时恢复 enabled 与三处链序。
 
   temperature: 0.85
   max_tokens: 2048

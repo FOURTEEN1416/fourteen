@@ -212,6 +212,7 @@ sqlite3 data/sqlite.db "select count(*) from conversation_summary_cache;"
 ### 7.4 供应商链：nex 移出
 
 - 生产 20 天 nex 118 次调用仅 13 次成功（11%），402 欠费 109 次；`config/llm_providers.json` 已 `enabled:false`、`sort_order:90`，`fallback_chain` 改为 `agnes → zhipu → xunfei → baidu → deepseek`；
+- 三处真源同步：`config/llm_providers.json`、`config/system.yaml` 的 `llm.fallback_chain`、`llm_provider/multi_provider_gateway.py::DEFAULT_FALLBACK_CHAIN` 均已去掉 nex（只改一处会留下“配置说移出、实际仍在链上”的假修复）；
 - 每轮少一次注定失败的 402 往返，按生产 p50 折算约省 0.3–1s（失败快时）到数秒（重试时）。
 
 ### 7.5 代码减半对性能的间接影响
