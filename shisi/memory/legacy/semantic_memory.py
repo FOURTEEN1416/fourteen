@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import inspect
 import logging
-import re
 
 logger = logging.getLogger("semantic_memory")
 class SemanticMemory:
@@ -191,25 +190,6 @@ class SemanticMemory:
         except Exception as e:  # noqa: BLE001
             logger.warning("Fact search failed: %s", e)
         return results
-    def extract_facts_from_message(self, message: str) -> list[dict]:
-        facts = []
-        patterns = [
-            (r"我喜欢(.+)", "preference"),
-            (r"我讨厌(.+)", "dislike"),
-            (r"我是(.+)", "identity"),
-            (r"我在(.+)(工作|上学)", "occupation"),
-            (r"我的(.+)是(.+)", "attribute"),
-        ]
-        for pattern, category in patterns:
-            matches = re.findall(pattern, message)
-            for match in matches:
-                fact_text = match if isinstance(match, str) else match[-1]
-                facts.append({
-                    "fact": fact_text.strip(),
-                    "category": category,
-                    "confidence": 0.6,
-                })
-        return facts
     def get_facts(self, category: str | None = None,
                   min_confidence: float = 0.0, limit: int = 50,
                   user_key: str | None = None, **kwargs) -> list[dict]:
@@ -238,10 +218,3 @@ class SemanticMemory:
         except Exception as e:  # noqa: BLE001
             logger.warning("get_facts failed: %s", e)
             return []
-    def update_confidence(self, fact_id: int, confidence: float):
-        self._sm.update_fact_confidence(fact_id, confidence)
-    def delete_fact(self, fact_id: int, user_key: str = "", **kwargs):
-        if self._accepts_user_key(self._sm.delete_fact):
-            self._sm.delete_fact(fact_id, user_key=user_key)
-        else:
-            self._sm.delete_fact(fact_id)

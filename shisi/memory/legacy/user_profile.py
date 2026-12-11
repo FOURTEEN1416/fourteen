@@ -11,12 +11,6 @@ from typing import Any
 from utils.local_time import now_utc_naive
 
 logger = logging.getLogger("user_profile")
-_BIRTHDAY_PATTERNS = [
-    re.compile(r"(?:我的?|我)生日(?:是|在)?\s*([0-9一二三四五六七八九十年月日号腊初冬]{2,20})"),
-    re.compile(r"生日(?:是|在)\s*([0-9一二三四五六七八九十年月日号腊初冬]{2,20})"),
-    re.compile(r"(?:不是|不对)[，,]?\s*(?:我的?生日)?(?:是|在)?\s*([0-9一二三四五六七八九十年月日号腊初冬]{2,20})"),
-]
-_BIRTHDAY_DENY = re.compile(r"(?:我的?|我)生日(?:不是|不对)")
 _NAME_PATTERNS = [
     re.compile(r"(?:叫我|我叫|我是)\s*([一-龥A-Za-z]{1,4})\s*[吧啊呀呢~～!！。]*$"),
     re.compile(r"(?:我的?名字|名字)(?:是|叫)\s*([一-龥A-Za-z]{1,4})\s*[吧啊呀呢~～!！。]*$"),
@@ -311,82 +305,6 @@ class UserProfileStore:
                 ),
             )
         return self.get(uk)
-    def apply_user_utterance(self, user_key: str, text: str) -> dict[str, Any]:
-        import warnings
-        warnings.warn(
-            "apply_user_utterance 已废弃；聊天路径请使用 profile_agent LLM 工具",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        uk = str(user_key or "").strip()
-        s = str(text or "").strip()
-        if not uk or not s:
-            return self.get(uk)
-        updates: dict[str, Any] = {}
-        deny_birthday = bool(_BIRTHDAY_DENY.search(s))
-        if deny_birthday:
-            updates["clear_birthday"] = True
-            m = re.search(r"我的?生日不是\s*([^\s，。！？,!?]+)", s)
-            if m:
-                cur = self.get(uk)
-                note = (cur.get("notes") or "").strip()
-                bad = m.group(1).strip()
-                if bad and bad not in note:
-                    updates["notes"] = (note + f"；用户否认生日={bad}").strip("；")
-        else:
-            for pat in _BIRTHDAY_PATTERNS:
-                m = pat.search(s)
-                if not m:
-                    continue
-                b = m.group(1).strip()
-                matched = m.group(0)
-                if "不是" in matched or "不对" in matched:
-                    continue
-                if b:
-                    updates["birthday"] = b
-                    break
-        if re.search(r"军训", s) and re.search(r"我|明天|今天|要", s):
-            updates["occupation"] = "军训/在校"
-        elif re.search(r"(?:我)(?:在)?上班|我是上班族", s):
-            updates["occupation"] = "上班"
-        elif re.search(r"(?:我)(?:在)?(?:上学|读书|学生)", s):
-            updates["occupation"] = "上学"
-        for pat in _USER_CALLS_AI_PATTERNS:
-            m = pat.search(s)
-            if not m:
-                continue
-            name = m.group(1).strip()
-            if name in _NAME_STOP or any(x in name for x in ("不是", "什么", "怎么", "我")):
-                continue
-            if 1 <= len(name) <= 4:
-                updates["user_calls_ai"] = name
-                break
-        for pat in _NAME_PATTERNS:
-            m = pat.search(s)
-            if not m:
-                continue
-            name = m.group(1).strip()
-            if (
-                name in _NAME_STOP
-                or "的" in name
-                or any(x in name for x in ("不是", "什么", "怎么", "我"))
-            ):
-                continue
-            if 1 <= len(name) <= 4:
-                updates["nickname"] = name
-                break
-        if re.search(r"叫我|提醒我|记得.*叫我|到点", s) and re.search(
-            r"\d{1,2}[:：点]\d{0,2}|早上|明早|今晚|明天", s
-        ):
-            cur = self.get(uk)
-            commits = list(cur.get("commitments") or [])
-            line = s[:80]
-            if line not in commits:
-                commits.append(line)
-                updates["commitments"] = commits[-8:]
-        if not updates:
-            return self.get(uk)
-        return self.upsert(uk, **updates)
     def to_prompt_block(
         self,
         user_key: str,

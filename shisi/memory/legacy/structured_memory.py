@@ -73,7 +73,6 @@ class StructuredMemory:
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA journal_mode=WAL")
         self._write_lock = threading.RLock()
-        self._degraded = False
         self._closed = False
         _register_structured_memory(self)
         self._init_db()
@@ -356,10 +355,6 @@ class StructuredMemory:
         if not session_id:
             return ""
         return str(session_id).strip()
-    @staticmethod
-    def bare_peer_from_session(session_id: str) -> str:
-        from utils.session_key import peer_of
-        return peer_of(str(session_id or "")) or str(session_id or "")
     def iter_active_facts_oldest_first(self, batch_size: int = 50):
         size = max(1, int(batch_size or 50))
         cursor = 0
@@ -1038,52 +1033,6 @@ class StructuredMemory:
             conn.commit()
         logger.info("删除水位裁剪：归档 %d 行（备份=%s）", len(dead), backup)
         return {"candidates": len(dead), "pruned": len(dead), "backup": backup}
-    @staticmethod
-    @staticmethod
-    def fact_semantic_similarity(a: str, b: str) -> float:
-        ta = "".join(str(a or "").lower().split())
-        tb = "".join(str(b or "").lower().split())
-        if not ta or not tb:
-            return 0.0
-        if ta == tb:
-            return 1.0
-        ga = {ta[i:i + 2] for i in range(max(0, len(ta) - 1))}
-        gb = {tb[i:i + 2] for i in range(max(0, len(tb) - 1))}
-        if not ga or not gb:
-            return 0.0
-        return len(ga & gb) / len(ga | gb)
-    def find_semantic_duplicate_candidates(
-        self,
-        text: str,
-        user_key: str,
-        *,
-        window_days: int = 90,
-        threshold: float = 0.85,
-        now: datetime | None = None,
-    ) -> list[dict[str, Any]]:
-        base = now or datetime.now()
-        if base.tzinfo is not None:
-            base = base.replace(tzinfo=None)
-        cutoff = (base - timedelta(days=max(1, int(window_days or 90)))).strftime(
-            "%Y-%m-%d %H:%M:%S"
-        )
-        with self._conn() as conn:
-            rows = [dict(r) for r in conn.execute(
-                "SELECT id, fact, updated_at FROM user_facts "
-                "WHERE user_key = ? AND status = 'active' AND updated_at >= ? "
-                "ORDER BY updated_at DESC",
-                (str(user_key or ""), cutoff),
-            ).fetchall()]
-        out: list[dict[str, Any]] = []
-        for row in rows:
-            score = self.fact_semantic_similarity(text, str(row.get("fact") or ""))
-            if score >= float(threshold):
-                out.append({
-                    "id": int(row["id"]),
-                    "fact": str(row.get("fact") or ""),
-                    "similarity": round(score, 4),
-                })
-        return out
     def dedupe_exact_facts(
         self, *, user_key: str | None = None, backup_dir: Any = None
     ) -> dict[str, Any]:
@@ -1153,20 +1102,6 @@ class StructuredMemory:
             len(plan), len(victims), backup,
         )
         return {"groups": len(plan), "deleted": len(victims), "backup": backup}
-    def add_facts_batch(self, facts: list[dict[str, Any]], user_key: str = "") -> list[int]:
-        if not facts:
-            return []
-        ids: list[int] = []
-        for f in facts:
-            receipt = self.add_fact_receipt(
-                str(f.get("fact", "") or ""),
-                category=str(f.get("category", "general") or "general"),
-                confidence=float(f.get("confidence", 0.5) or 0.5),
-                source=str(f.get("source", "") or ""),
-                user_key=user_key or "",
-            )
-            ids.append(int(receipt.get("fact_id") or 0))
-        return ids
     def add_reflection(self, content: str, session_id: str = "",
                        source_fact_ids: list[int] | None = None, character_id: str = "") -> int:
         import json
@@ -1192,13 +1127,6 @@ class StructuredMemory:
             sql += " WHERE " + " AND ".join(conditions)
         with self._conn() as conn:
             rows = conn.execute(sql + " ORDER BY id DESC LIMIT ?", (*params, limit)).fetchall()
-            return [dict(r) for r in rows]
-    def search_reflections(self, keyword: str, limit: int = 5) -> list[dict[str, Any]]:
-        with self._conn() as conn:
-            rows = conn.execute(
-                "SELECT * FROM reflections WHERE content LIKE ? ORDER BY created_at DESC LIMIT ?",
-                (f"%{keyword}%", limit),
-            ).fetchall()
             return [dict(r) for r in rows]
     def add_chat(self, role: str, content: str,
                  emotion_tag: str = "", session_id: str = "",
@@ -1265,18 +1193,6 @@ class StructuredMemory:
                 "SELECT COALESCE(MAX(id),0) FROM chat_history WHERE session_id=?",
                 (session_id,),
             ).fetchone()[0])
-    def get_recent_chats(self, n: int = 20) -> list[dict[str, Any]]:
-        with self._conn() as conn:
-            rows = conn.execute(                "SELECT * FROM chat_history ORDER BY id DESC LIMIT ?",
-                (n,),
-            ).fetchall()
-            return [dict(r) for r in rows][::-1]
-    def get_chats_by_session(self, session_id: str) -> list[dict[str, Any]]:
-        with self._conn() as conn:
-            rows = conn.execute(                "SELECT * FROM chat_history WHERE session_id = ? ORDER BY id ASC",
-                (session_id,),
-            ).fetchall()
-            return [dict(r) for r in rows]
     def get_chats_by_session_limit(
         self, session_id: str, limit: int, character_id: str = "", through_id: int = 0,
     ) -> list[dict[str, Any]]:
@@ -1413,8 +1329,6 @@ class StructuredMemory:
                 (session_id, character_id, session_id, character_id),
             ).fetchone()
         return int(row["n"]) if row else 0
-    def get_chats_today(self, session_id: str | None = None) -> list[dict[str, Any]]:
-        return self.get_chats_for_day(session_id=session_id)
     def get_chats_for_day(self, day=None, session_id: str | None = None) -> list[dict[str, Any]]:
         start, end = local_day_utc_bounds(day)
         with self._conn() as conn:
@@ -1522,8 +1436,6 @@ class StructuredMemory:
                     (reminder_id,),
                 )
             conn.commit()
-    def mark_reminder_triggered(self, reminder_id: int) -> None:
-        self.mark_reminder_result(reminder_id, delivered=True)
     def get_reminder(self, reminder_id: int) -> dict[str, Any] | None:
         with self._conn() as conn:
             row = conn.execute(

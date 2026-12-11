@@ -225,10 +225,6 @@ class ShisiMemoryService:
         self, n_chats: int = 10, session_id: str = "",
     ) -> dict[str, Any]:
         return self._pipeline.get_memory_context(n_chats=n_chats, session_id=session_id)
-    def get_formatted_context(
-        self, n_chats: int = 6, session_id: str = "",
-    ) -> str:
-        return self._pipeline.get_formatted_context(n_chats=n_chats, session_id=session_id)
     def store_episode(
         self,
         messages: list[dict],
@@ -397,8 +393,6 @@ class ShisiMemoryService:
             )
         except Exception as e:  # noqa: BLE001
             logger.debug("memory ledger event failed: %s", e)
-    def reset_session(self) -> None:
-        self._pipeline.reset_session()
     def daily_maintenance(self) -> str | None:
         return self._pipeline.daily_maintenance()
     def health_check(self) -> dict:

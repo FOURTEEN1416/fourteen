@@ -47,15 +47,6 @@ _SYSTEM_ERROR_MARKERS = (
     "消息处理异常",
     "处理消息时出现异常",
 )
-def _is_system_error_reply(reply: str) -> bool:
-    try:
-        from utils.fallback_lines import is_system_fallback_line
-        return is_system_fallback_line(reply)
-    except Exception:  # noqa: BLE001
-        text = (reply or "").strip()
-        if not text:
-            return True
-        return text in _SYSTEM_ERROR_REPLIES or any(m in text for m in _SYSTEM_ERROR_MARKERS)
 def _is_raw_machine_sentinel(reply: str) -> bool:
     try:
         from utils.fallback_lines import is_machine_sentinel_line
@@ -848,35 +839,6 @@ class MemoryPipeline:
         except Exception as e:  # noqa: BLE001
             logger.warning("Failed to detect trend: %s", e)
         return context
-    def get_formatted_context(
-        self,
-        n_chats: int = 6,
-        affinity_level: int = 0,
-        session_id: str = "",
-    ) -> str:
-        ctx = self.get_memory_context(
-            n_chats, affinity_level=affinity_level, session_id=session_id,
-        )
-        parts = []
-        if ctx["user_facts"]:
-            parts.append("# 关于用户")
-            for fact in ctx["user_facts"]:
-                parts.append(f"- {fact}")
-        if ctx.get("topics"):
-            parts.append("# 最近话题")
-            parts.append("、".join(ctx["topics"][:3]))
-        if ctx.get("relationship_facts"):
-            parts.append("# 我们之间")
-            for fact in ctx["relationship_facts"]:
-                parts.append(f"- {fact}")
-        if ctx["today_summary"]:
-            parts.append(f"[今日回顾] {ctx['today_summary']}")
-        if ctx["recent_chats"]:
-            parts.append("[最近聊天]")
-            for c in ctx["recent_chats"][-6:]:
-                role = "你" if c["role"] == "user" else "我"
-                parts.append(f"{role}: {c['content']}")
-        return "\n".join(parts)
     def _apply_forgetting(self) -> int:
         iter_fn = getattr(self.sm, "iter_active_facts_oldest_first", None)
         if iter_fn is not None:
@@ -1142,9 +1104,6 @@ class MemoryPipeline:
             "fact_extractor": self.fe.health_check(),
             "diary_summarizer": self.ds.health_check(),
         }
-    def reset_session(self) -> None:
-        self.working.start_session()
-        logger.info("Memory session reset")
     def close(self) -> None:
         if hasattr(self, "_executor") and self._executor is not None:
             try:

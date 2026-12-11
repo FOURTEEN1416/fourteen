@@ -19,31 +19,6 @@ class DiarySummarizer:
         if self.llm_func:
             return self._summarize_with_llm(chats)
         return self._summarize_with_template(chats)
-    def summarize_week(self, daily_summaries: list[str]) -> str:
-        if not daily_summaries:
-            return "本周没有记录。"
-        if self.llm_func:
-            text = "\n".join(daily_summaries)
-            prompt = f"""以下是本周每日摘要，请生成周报：
-
-{text}
-
-周报格式：
-## 本周概览
-- 聊天频率:
-- 主要话题:
-- 用户状态:
-
-## 新发现
-- ...
-
-## 情绪趋势
-- ..."""
-            try:
-                return self.llm_func(prompt)  # type: ignore[no-any-return]
-            except Exception as e:  # noqa: BLE001
-                logger.warning("Weekly LLM summary failed: %s", e)
-        return "\n".join(daily_summaries)
     def detect_mood_trend(self, daily_summaries: dict[str, str]) -> dict[str, Any]:
         if not daily_summaries:
             return {"trend": "无数据", "avg_mood": "未知", "notable_days": []}
@@ -129,9 +104,6 @@ class DiarySummarizer:
                     logger.info("Loaded %d diary summaries from DB", len(rows))
         except Exception as e:  # noqa: BLE001
             logger.warning("Failed to load diary summaries from DB: %s", e)
-    def get_summary(self, date_str: str) -> str | None:
-        all_s = self.get_all_summaries()
-        return all_s.get(date_str)
     def get_all_summaries(self) -> dict[str, str]:
         if self._structured_memory:
             try:

@@ -91,12 +91,6 @@ class FactExtractor:
                 pass
             out.append(f)
         return out
-    def extract_from_chat(self, chat_history: list[dict[str, str]]) -> list[dict[str, Any]]:
-        user_msgs = [
-            m["content"] for m in chat_history
-            if m.get("role") == "user"
-        ]
-        return self.extract_facts(user_msgs)
     def _extract_with_llm(self, messages: list[str]) -> list[dict[str, Any]]:
         if not self.llm_func or not messages:
             return []

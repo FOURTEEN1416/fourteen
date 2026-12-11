@@ -7,6 +7,18 @@
 
 ---
 
+## 2026-12-11 — 真业务重构批：legacy/wechat 双模块「先立契约再删」（459 行 / 12 文件 · 门禁 31 passed · 待部署）
+
+- **为什么改**：上一批瘦身只碰空行/注释/docstring，用户判为「没动业务代码」。用户裁决改法：不再全仓无差别扫描，只挑高行数模块（`shisi/memory/legacy` 5,257 行 + `wechat_direct` 3,253 行）逐个立行为契约再删，共享文件/测试/部署单写者串行。
+- **做法**：22 个文件切成 20 个独立分片并行审计，每片交一张六节契约卡（元信息 / 符号表 / 依赖 / 可删候选 / 必须保留 / 契约草案），汇总裁决后由单写者一次性串行删除。判定口径写死为「零调用点 + 非数据/合规出口 + 非 getattr 隐式契约」，并逐符号排查 `__all__`、`getattr` 字符串、动态 import、`ImportError` 兜底四类隐形引用。
+- **结论（与预期相反的一条）**：两个包**都不是"整块已死"**。`memory_pipeline.py:202-215` 逐一实例化六个 `_legacy_*` 类并在主链真调用（`after_chat` / `retrieve_context` / `daily_maintenance`），`wechat_direct` 被 main、8 个路由、scheduler、humanize_delivery 引用。`legacy` / `_legacy_` 只是历史命名残留，不是退役标记——这条口径已写进台账，后续不再重复论证。
+- **删了什么**：459 行 / 12 文件。事实层 10 个零调用方法（含 `find_semantic_duplicate_candidates` 与它唯一的 caller `fact_semantic_similarity` 成对死）、user_profile 自带 DeprecationWarning 的 `apply_user_utterance`、向量层 11 个零调用读写方法、语义/反射/抽取门面死方法 5 个、pipeline 两个零调用读接口 + 死代理、wechat 出站图片/表情两条未接线链。明细见 `docs/DELETION_LOG.md` 同批次。
+- **守住了什么（防误杀）**：`_peer_lock` / `_session_key` / `humanize_scope` / `send_reply_segments` 四个 getattr 隐式契约（删了不报错、只静默丢掉逐 peer 串行化）；`restore_fact_from_recycle` 等数据/合规出口；被 `getattr` 字符串派发的日常维护三件套；**入站**图片/语音链（出站死 ≠ 入站死）。
+- **补了什么资产**：`tests/rules/test_memory_facts_contract.py`（9 例）锁事实层 8 条契约；`tests/rules/test_wechat_contract.py`（10 例）锁包出口、四个 duck-typing 成员、拆条字数上限。两条都是"删了会静默退化"的地方，从此会红。
+- **验证（新鲜实跑）**：`pytest tests/rules -q` → **31 passed**（原 12 + 9 + 10；删除前后同为 31，零回归）；import 冒烟 `AI_GF_ENV=dev` → legacy 全包 / memory_service / wechat_direct 全包 / `api.run_api`（204 条路由）/ `main` 全通过，编排器构建→关闭无异常。
+- **第二批 backlog（登记不伪做）**：`binding_sync` 批量规划链 125 行、`MemoryConfig` 8 个死字段、`clear_cache`、身份链接三方法 87 行（需同步改归档测试）、`facts_near_duplicate` 的未使用 `threshold` 形参、`is_system_fallback_line`（原唯一 caller 已删）。
+- **部署状态**：**未部署**。改动在 worktree `wt/refactor-legacy-wechat`，主检出另有并行支付窗在制品，按 §8 未做 `merge --no-ff`，也未 push。收编前需主检出回归门 + `deploy/remote_deploy.sh`。
+
 ## 2026-12-11 — 业务代码瘦身批：空行/废话注释/docstring 全仓清理 + 零引用架构包删除（待部署）
 
 - **触发**：用户在“空行 12,915 / 纯注释 6,652 / docstring 11,813”统计上批注「先删除这个！」，并明确「功能不变不是不动业务代码，允许重构」。本批不再只删测试/脚本，直接改生产代码。
