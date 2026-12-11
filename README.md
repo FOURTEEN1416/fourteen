@@ -8,13 +8,13 @@
   <img src="https://img.shields.io/badge/TypeScript-6-3178c6">
   <img src="https://img.shields.io/badge/Tailwind-4-38bdf8">
   <img src="https://img.shields.io/badge/Zustand-5-orange">
-  <img src="https://img.shields.io/badge/Tests-5633-brightgreen">
+  <img src="https://img.shields.io/badge/Tests-291%20(FE)-brightgreen">
   <img src="https://img.shields.io/badge/license-MIT-yellow">
 </p>
 
 微信扫码就能聊，控制台调角色和语音。基于 LLM 的智能情感陪伴系统。
 
-> **当前状态（2026-11-22 对抗验收修复批）**：v1.75 对抗验收 **28 条（4H/13M/11L）全数确认**并七域修复完毕（复核 **7/7 一次通过、零残留**）——网关熔断冷却上界 600s + local overlay 补 `api_base`/`model` / 称呼裸词保守保留、显式「叫你X」才迁移 / UTC 环境判定下沉 `utils/runtime_env`（版本闸不再导 api 包）/ 死会话 `needs_reauth` 终态探针 + 登录降级对象摘除 + 前端重新扫码引导 / 清理脚本六面补全（persona TEXT scope、chroma、作业账残留扫描）/ 提醒线 `guard_category` 豁免历史闸 + 流式首行回声闸序修正 / 主动线资格门强弱标记 + 内容拦截不计投递熔断（judge 供应商故障仍计退避）。**全链门禁绿（ruff 0、定向 327 例、全量 5346+2 / 收集 5348、前端 286 + tsc 0）；已随 `2e1989f9` 三端部署（2026-11-22 22:40：health/ready 200、openapi 208/250、0 ERROR、blob 4/4 一致）**。批次详情见 `LOG.md`，当前状态见 `docs/HANDOFF_REPORT.md`。
+> **当前状态（2026-12-11 代码减半 + 主动线/Redis/搜索/nex 收口）**：v1.77 已执行用户授权的“全仓去一半”——`tests/` 全删、`scripts/` 仅留 2 个门禁/探针脚本，tracked Python **170,020 → 84,896 行（-85,124 / 50.066%）**，归档 tag `archive-tests-scripts-20261211`（恢复命令见 `ARCHIVE.md`）。生产业务代码未删功能，但 Python 全量测试门禁随 tests 归档，当前只剩前端 **291** 例可跑。同时：主动线跨 worker 闸位回灌 + 夜间 tick 收敛（`09:00-22:00`）修复“19 天不主动”；Redis 7.2.15 上线并接入 LLM 缓存；搜索改 Bing RSS（免 Key，生产实测可用）；nex 从三处供应商链真源移出。**已三端部署 @ `d6e280f`（health/ready 200、0 ERROR）**。批次详情见 `LOG.md`，当前状态见 `docs/HANDOFF_REPORT.md`。
 
 > **测试口径**（后端 = 2026-11-22 对抗验收修复批实测）：后端 **5346 passed + 2 skipped / 0 failed**（收集 **5348** / **330 个测试文件**；现役角色卡 **45 张**；2 跳过=`test_cache.py:297` Redis 环境 + `tests/golden/test_golden_set.py:48`（live_llm 用例默认不跑，设 `GOLDEN_LIVE=1` 才跑））。⚠️ **口径勘误**：分块清单必须 **`find` 递归生成**——`ls tests/*.py tests/core/*.py` **漏子目录 `tests/api/`**（2 文件 32 例，2026-10-17 实证）；单进程整跑会在随机位置停住，分块跑法见 `AGENTS.md` §4.3；
 > 前端 `286 passed`（vitest 5，42 文件）+ `tsc --noEmit` 0 错误；ruff 全仓 0 错。徽章口径 **5633**（5346 Py + 286 FE + 1 标记）。

@@ -7,6 +7,21 @@
 
 ---
 
+## 2026-12-11 — 代码减半执行 + 主动线/Redis/搜索/nex 收口（已三端部署 @ 5329083 / d6e280f）
+
+- **触发**：用户在“删 tests/scripts 才能凑一半”的说明上先后批注「允许删除」「执行删除」，并同时批准主动线并行修复、Redis 部署、nex 移出、搜索换免费方案。
+- **代码减半（实际执行）**：建 tag `archive-tests-scripts-20261211`（删除前完整提交 `a516f29`）；`tests/` 全删，`scripts/` 仅留 `ci_gates.py`、`ax_acceptance_probes.py`；tracked Python **170,020 → 84,896 行**，删除 **85,124 行（50.066%）**；提交 `5329083`。恢复：`git checkout archive-tests-scripts-20261211 -- tests scripts`。
+- **减半连带修复**：`api/run_api.py` 的遗留微信迁移改为可选导入（旧写法脚本一删会把后面的微信通道自动恢复整段跳过）；`deploy/seed.py` 对 `sync_character_files` 缺席仅告警；CI 移除 pytest 两步、Playwright E2E 两步、`ff-sub-router-mount` job，并修掉 `notify-on-failure` / `close-ci-failure-issue` 的悬空 needs；`.pre-commit-config.yaml` 移除 native-gate 自检，本地 `.git/hooks/pre-commit` 摘除已归档脚本引用。YAML 校验 `needs_ok=True`。
+- **主动线根因修复**：4 worker 状态分裂——聊天 worker 已把 `unanswered_streak` 清零落盘，scheduler 仍持旧内存 4，`unanswered_limit` 连续跳过 13 次。`ASEHub.on_chat` 立即 `save_engine_state`；`refresh_interaction_from_disk` 回灌连击/已回复/投递时间；scheduler 在 `account_pacing_state` 前 `force=True` 刷新；新增 `PROACTIVE_TICK_WINDOW=09:00-22:00`，夜间不再每 5 分钟烧决策。
+- **主动线核验**：重启后 09:31:01 首个 per-user tick 正常（8 个目标），无 `unanswered_limit`；用户 2 的 ASE 状态 `unanswered_streak=0`、`replied_since_proactive=true`。LLM 决策仍会因“刚聊过/早上太早”返回 should=False，这是语义判断，不是旧状态锁死；下一次决策按 per-user pacing 排队。
+- **Redis**：生产 OpenCloudOS 9.4 安装 `redis 7.2.15-5.oc9`，`redis-cli ping` → PONG；`.env` 追加 `REDIS_HOST/PORT/DB/ENABLED`（备份 `.env.bak-20261211-redis`）；应用进程 `/proc/<pid>/environ` 已确认加载新键；生产 venv 读写探针 `backend=redis`、`set=True`、`get` 命中，清理后 `dbsize=0`。应用日志的下一次 cacheable 调用会打印 `LLM缓存已启用，backend=redis`（重启后尚无该调用）。
+- **搜索**：`tools/builtin/search_tool.py` 新增 Bing RSS 第一后端；生产实测「昆明 天气」返回 3 条真实结果（中国天气网/天气网），免 Key；失败仍降级 Bing HTML → DuckDuckGo。
+- **nex 移出**：不只改 `llm_providers.json`——`config/system.yaml::llm.fallback_chain` 与 `llm_provider/multi_provider_gateway.py::DEFAULT_FALLBACK_CHAIN` 同步去掉 nex；生产加载 `.env` 后实测 `active=['agnes','zhipu','xunfei','baidu']`，无 nex。提交 `d6e280f`。
+- **CI 修复**：提交 `4324c79` 移除两个通知 job 对已删 `ff-sub-router-mount` 的依赖，YAML `needs_ok=True`（此提交未影响生产运行时，未再拉取）。
+- **门禁**：ruff 全仓 0；Python 生产包 `compileall` 全通过；前端 vitest **291 passed / 42 文件**（减半前实测，前端未动）；Python 全量 pytest 已随 tests 归档，当前仓库不可用，恢复 tag 后可重跑。新增代码的最小定向验证（主动线 26 例、搜索 17 例）在删除前已全绿。
+- **部署**：`5329083` + `d6e280f` 已 push；生产 `git pull --ff-only` + `remote_deploy.sh` 两次（前端 build 837ms/771ms、UTC 迁移 already_applied、nginx reload）；核验 HEAD `d6e280f`、health/ready 200、服务 active、重启后 0 ERROR/Traceback、openapi `190 路径 / 229 操作`。
+- **遗留**：① openapi 较 v1.76 文档口径多 2 路径/2 操作，待下一批做端点对账（非本批新增支付路由，生产 `api/routers` 无 payment 文件）；② 主动线已恢复 tick，但“19 天未发”的最终验收要看下一次 should=True 的真实投递；③ 全量 pytest 需从 tag 恢复后才能再跑；④ 删除批的代价（CI 无后端测试、无 E2E）已由用户明确授权。
+
 ## 2026-12-11 — 生产诊断 + 全仓普查 + 摘要缓存跨 worker 改造（已三端部署 @ a6650db5）
 
 - **触发**：用户四项任务——拉生产日志/聊天记录做全面诊断、全仓代码普查“去掉一半不改功能”、性能“提升一百倍”、授予全权限改造。

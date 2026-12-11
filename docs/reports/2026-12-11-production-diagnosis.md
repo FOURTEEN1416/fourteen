@@ -176,13 +176,13 @@ Top 会话：
 
 | 优先级 | 问题 | 证据 | 根因 | 建议动作 | 状态 |
 |--------|------|------|------|----------|------|
-| P0 | 主动消息 19 天零发送 | 活跃会话 65 次跳过：quiet 18 / token_dead 14 / **unanswered 13（陈旧内存）** / cooldown 10 / dying 7 / LLM 仅 2 | 4 worker 各自持 `_unanswered_streak`，聊天 worker 清零、调度 worker 不刷新；夜间 tick 浪费；真实死窗 | scheduler 决策前刷新共享状态；夜间 tick 移至日间；补 decision 账本 | 待修 |
+| P0 | 主动消息 19 天零发送 | 活跃会话 65 次跳过：quiet 18 / token_dead 14 / **unanswered 13（陈旧内存）** / cooldown 10 / dying 7 / LLM 仅 2 | 4 worker 各自持 `_unanswered_streak`，聊天 worker 清零、调度 worker 不刷新；夜间 tick 浪费；真实死窗 | scheduler 决策前刷新共享状态；夜间 tick 移至日间；补 decision 账本 | **已修 @ 5329083**：`on_chat` 立即落盘 + 闸位回灌 + `force=True` 刷新 + `PROACTIVE_TICK_WINDOW=09:00-22:00`；09:31 tick 恢复，无 `unanswered_limit` |
 | P0 | 摘要每轮同步重算 | 22:00 后 7/7 轮，70 messages，3.9s/次 | 固定窗口滑动 + 整段前缀指纹；4 worker 内存缓存不共享；`get_chat_context` 串行在并行组之后 | 已改：共享 SQLite + 分段指纹 + 并入 `asyncio.gather`（见性能报告） | 已部署（a13f358） |
-| P1 | nex 402 欠费仍在链中 | 118 调用 13 成功；402 109 次 | 未从 fallback_chain 移除 | 生产 `enabled=false` 或链中移除；保留一行回滚 | 待裁决 |
-| P1 | 搜索工具不可用 | DuckDuckGo/Bing 返回 None；20 天仅 9 次 | 免费搜索源失效/被限 | 换 Bing API / SerpAPI / 自建 SearXNG；加降级与告警 | 待修 |
-| P1 | 重复兜底/安全模板 | `你好呀` 14、热线模板 5、`问几遍了` 6 | 兜底句未去重；安全模板关键词触发 | 兜底句按会话冷却 + 多样化；安全模板改意图分类 | 待修 |
-| P1 | 安全模板误触发 | 5 条热线模板 | 关键词（暴力/困难）直接命中 | 加“是否真实危机”判定；模板只在高置信时用 | 待修 |
-| P2 | Redis 未部署 | 00:05 ERROR 111 | 环境无 Redis | 装 Redis 或显式禁用并降日志级别 | 待裁决 |
+| P1 | nex 402 欠费仍在链中 | 118 调用 13 成功；402 109 次 | 未从 fallback_chain 移除 | 生产 `enabled=false` 或链中移除；保留一行回滚 | **已完成 @ d6e280f**：三处链序真源同步移出，生产 active 链无 nex |
+| P1 | 搜索工具不可用 | DuckDuckGo/Bing 返回 None；20 天仅 9 次 | 免费搜索源失效/被限 | 换 Bing API / SerpAPI / 自建 SearXNG；加降级与告警 | **已完成 @ 5329083**：Bing RSS 第一后端免 Key，生产实测 3 条结果 |
+| P1 | 重复兜底/安全模板 | `你好呀` 14、热线模板 5、`问几遍了` 6 | 兜底句未去重；安全模板关键词触发 | 兜底句按会话冷却 + 多样化；安全模板改意图分类 | 待修（本批未动） |
+| P1 | 安全模板误触发 | 5 条热线模板 | 关键词（暴力/困难）直接命中 | 加“是否真实危机”判定；模板只在高置信时用 | 待修（本批未动） |
+| P2 | Redis 未部署 | 00:05 ERROR 111 | 环境无 Redis | 装 Redis 或显式禁用并降日志级别 | **已完成**：redis 7.2.15 active、`.env` 已加载、llm cache `backend=redis` |
 | P2 | RAG 健康探针误报 | 27 次 `indexed=False` | `get_stats` 只看内存 `_retrievers` | 探针改查磁盘索引文件 / 首次 ensure 后再报 | 待修 |
 | P2 | `config/system.yaml` 仍是 dev/debug | `env: dev` / `debug: true` | 生产覆盖未落 | 用 env 覆盖或 prod 配置；关闭 debug | 安全项 |
 | 已修 | `<tool_wait>` 作为正文泄漏 | 历史 id 4510/4520/4536 | 工具协议标签未剥 | `da5af2b` 已修 + `test_outbound_marker_strip.py` 钉死 | 已上线 |
