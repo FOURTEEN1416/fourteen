@@ -526,6 +526,7 @@ class _InitPhasesMixin:
             pe_freq = persona_fusion.get("detect_frequency", 3)
             pe_inject = persona_fusion.get("inject_persona", True)
             pe_mh = persona_fusion.get("enable_mental_health", True)
+            pe_non_blocking = persona_fusion.get("non_blocking", True)
 
             self.components["persona_extractor"] = PersonaExtractor(
                 llm_gateway=self.components["llm"],
@@ -534,6 +535,7 @@ class _InitPhasesMixin:
                 detect_frequency=pe_freq,
                 inject_persona=pe_inject,
                 enable_mental_health=pe_mh,
+                non_blocking=pe_non_blocking,
             )
             # 异步初始化
             self._run_async(

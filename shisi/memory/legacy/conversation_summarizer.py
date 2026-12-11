@@ -32,6 +32,7 @@ class ConversationSummarizer:
         *,
         refresh_every: int | None = None,
         cache_db_path: str | None = None,
+        non_blocking: bool | None = None,
     ):
         from utils.llm_bridge import to_sync_callable
 
@@ -51,6 +52,10 @@ class ConversationSummarizer:
         self._refresh_every = max(1, int(refresh_every if refresh_every is not None else default_refresh))
         self._cache: dict[tuple[str, str], tuple[str, str, str, str, str]] = {}
         self._cache_lock = threading.Lock()
+        self._refresh_inflight: set[tuple[str, str]] = set()
+        if non_blocking is None:
+            non_blocking = os.environ.get("CHAT_SUMMARY_NON_BLOCKING", "1") != "0"
+        self._non_blocking = bool(non_blocking)
         # 进程内缓存之外再落一层 SQLite 共享缓存：生产 4 个 worker 各自持有一份
         # 内存缓存，同一会话被轮询到不同 worker 时必然 miss，实测重启后 7/7 轮
         # 都在回复路径里重算摘要（每轮 4~9s）。共享层按会话+角色跨进程复用。
@@ -211,6 +216,13 @@ class ConversationSummarizer:
                 self._cache[cache_key] = persisted
             return recent, reusable
 
+        # 覆盖段已滑动时不再让主链等摘要 LLM：先返回上一版摘要，
+        # 后台线程刷新。首轮没有旧摘要才同步生成一次，避免空上下文。
+        stale = cached or persisted
+        if self._non_blocking and stale is not None:
+            self._schedule_refresh(cache_key, older, use_persistent)
+            return recent, stale[4]
+
         summary = self._summarize(older)
         if summary:
             entry = (
@@ -230,6 +242,53 @@ class ConversationSummarizer:
             # 不冒充成功摘要，也不复用别的窗口；降级内容仍带明确说话人。
             summary = self._fallback_excerpt(older)
         return recent, summary
+
+    def _schedule_refresh(
+        self,
+        cache_key: tuple[str, str],
+        older: list[dict[str, Any]],
+        use_persistent: bool,
+    ) -> None:
+        with self._cache_lock:
+            if cache_key in self._refresh_inflight:
+                return
+            self._refresh_inflight.add(cache_key)
+
+        def _run() -> None:
+            try:
+                self._refresh(cache_key, older, use_persistent)
+            finally:
+                with self._cache_lock:
+                    self._refresh_inflight.discard(cache_key)
+
+        threading.Thread(
+            target=_run,
+            name=f"summary-refresh-{cache_key[0][:24]}",
+            daemon=True,
+        ).start()
+
+    def _refresh(
+        self,
+        cache_key: tuple[str, str],
+        older: list[dict[str, Any]],
+        use_persistent: bool,
+    ) -> None:
+        summary = self._summarize(older)
+        if not summary:
+            return
+        entry = (
+            self._message_key(older[-1]),
+            self._message_key(older[0]),
+            self._prefix_hash(older),
+            self._segment_hash(older, len(older) - 1),
+            summary,
+        )
+        with self._cache_lock:
+            self._cache[cache_key] = entry
+            if len(self._cache) > 256:
+                self._cache.pop(next(iter(self._cache)))
+        if use_persistent:
+            self._persistent_put(cache_key, entry)
 
     def _format_history(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = []

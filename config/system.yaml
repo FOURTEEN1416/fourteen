@@ -215,3 +215,4 @@ fusion:
     mode: lite
     detect_frequency: 3
     inject_persona: true
+    non_blocking: true

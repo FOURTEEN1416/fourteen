@@ -127,18 +127,6 @@ class WebSummaryTool(BaseTool):
             return {"available": False, "error": "缺少依赖: pip install requests beautifulsoup4"}
         return {"available": True, "error": ""}
 
-    @staticmethod
-    def _check_url_ssrf(url: str) -> str | None:
-        """SSRF 闸门（委托共享真源 tools/url_guard）。
-
-        判定语义：仅 http(s)，且主机经 DNS 解析后不得落在内网/回环/链路本地/
-        保留/多播/未指定网段（IPv4-mapped 解包后再判）。错误串是对外契约，
-        与共享守卫保持一致。
-        """
-        from tools.url_guard import assert_public_http_url
-
-        return assert_public_http_url(url)
-
     def execute(self, url: str = "", **kwargs) -> ToolResult:
         if not url:
             return ToolResult(False, error="url is required")

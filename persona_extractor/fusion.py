@@ -14,6 +14,7 @@ PersonaExtractor 融合适配器 — 集成到原系统的核心桥梁
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
 from typing import Any
@@ -63,14 +64,18 @@ class PersonaExtractor:
         detect_frequency: int = 3,  # 每 N 条消息检测一次
         inject_persona: bool = True,  # 是否注入人格信息到prompt
         enable_mental_health: bool = True,  # 是否启用心健筛查
+        non_blocking: bool = True,  # 检测不阻塞本轮回复；首轮除外
     ):
         self._llm = llm_gateway
         self.user_id = user_id
         self.detect_frequency = detect_frequency
         self.inject_persona = inject_persona
+        self.non_blocking = non_blocking
         self._msg_count = 0
         self._msg_counts: dict[str, int] = {user_id: 0}
         self._msg_counts_lock = threading.Lock()
+        self._pending: dict[str, asyncio.Task[None]] = {}
+        self._pending_lock = threading.Lock()
 
         # 子组件
         self.detector = PADODetector(
@@ -147,15 +152,60 @@ class PersonaExtractor:
         if not should_detect:
             return self._get_enhancement(effective_user_id)
 
-        # 2. PADO 人格检测（异步）
-        snapshot = await self.detector.detect(
+        # 已有画像时把检测移到后台：PADO lite 是一次秒级 LLM 往返，
+        # 放在主链准备段会让每轮回复多等 0.5~3s。画像更新滞后一轮，
+        # 但 prompt 仍使用上一轮已学到的画像，语义不丢失。
+        if self.non_blocking and self.bank.get_persona(effective_user_id) is not None:
+            self._schedule_detection(
+                message=message,
+                context=context,
+                user_id=effective_user_id,
+            )
+            return self._get_enhancement(effective_user_id)
+
+        await self._detect_and_update(
             message=message,
             context=context,
             user_id=effective_user_id,
         )
+        return self._get_enhancement(effective_user_id)
+
+    def _schedule_detection(self, message: str, context: str, user_id: str) -> None:
+        with self._pending_lock:
+            running = self._pending.get(user_id)
+            if running is not None and not running.done():
+                return
+            task = asyncio.create_task(
+                self._detect_and_update(
+                    message=message,
+                    context=context,
+                    user_id=user_id,
+                )
+            )
+            self._pending[user_id] = task
+
+        def _done(finished: asyncio.Task[None]) -> None:
+            with self._pending_lock:
+                if self._pending.get(user_id) is finished:
+                    self._pending.pop(user_id, None)
+            if finished.cancelled():
+                return
+            exc = finished.exception()
+            if exc is not None:
+                logger.warning("后台人格检测失败 user=%s: %s", user_id, exc)
+
+        task.add_done_callback(_done)
+
+    async def _detect_and_update(self, message: str, context: str, user_id: str) -> None:
+        # 2. PADO 人格检测（异步）
+        snapshot = await self.detector.detect(
+            message=message,
+            context=context,
+            user_id=user_id,
+        )
 
         # 3. 风格向量提取（规则，零成本）
-        current_persona = self.bank.get_persona(effective_user_id)
+        current_persona = self.bank.get_persona(user_id)
         if current_persona:
             new_style = self.vectorizer.update(
                 message, current_persona.style, weight=0.2
@@ -174,11 +224,11 @@ class PersonaExtractor:
         snapshot.pad = filtered_pad
 
         # 5. 存储+演化
-        self.bank.update_persona_with_snapshot(snapshot, effective_user_id)
+        self.bank.update_persona_with_snapshot(snapshot, user_id)
 
         # 6. 心理健康筛查 (v4.0 新增)
         if self.enable_mental_health and self.mental_health:
-            self._run_mental_health_pipeline(message, context, effective_user_id)
+            self._run_mental_health_pipeline(message, context, user_id)
 
         # 7. 更新 ToneMimic 风格配置（如果可用）
         try:
@@ -186,13 +236,11 @@ class PersonaExtractor:
             # global tone_mimic 在运行时由main注入
             # ToneMimic 仍是全局组件。仅旧式默认用户调用允许更新它；
             # 请求级用户画像不能反向污染其他用户/角色的全局风格。
-            if effective_user_id == self.user_id and hasattr(self, '_tone_mimic') and self._tone_mimic:
+            if user_id == self.user_id and hasattr(self, '_tone_mimic') and self._tone_mimic:
                 profile_updates = self.vectorizer.to_tone_mimic_profile(snapshot.style)
                 self._tone_mimic.update_style_profile(profile_updates)
         except ImportError:
             pass
-
-        return self._get_enhancement(effective_user_id)
 
     def set_tone_mimic(self, tone_mimic) -> None:
         """注入 ToneMimic 引用（由main在初始化后设置）"""

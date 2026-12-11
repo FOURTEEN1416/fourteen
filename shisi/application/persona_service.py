@@ -628,14 +628,6 @@ class PersonaService:
         character.emotional_state = emotional_state
         return character
 
-    def _build_character_from_card(
-        self, character_id: str, emotional_state: EmotionalState
-    ) -> CharacterAggregate | None:
-        """从 app 角色卡格式构建 CharacterAggregate。"""
-        return self._character_from_card(
-            self._load_character_card(character_id), character_id, emotional_state
-        )
-
     def invalidate_character_cache(self, character_id: str | None = None) -> None:
         """清除角色卡缓存。
 

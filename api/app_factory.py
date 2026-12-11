@@ -453,14 +453,6 @@ def create_api_app(
         deps.route_mounts.setdefault("knowledge", False)
         logger.warning("剧情线API挂载失败: %s", e)
 
-    # ── 微信连接持久化 API ──
-    try:
-        from api.routers.wechat_routes import router as wechat_router
-        _mount_required_router("wechat", wechat_router)
-    except Exception as e:
-        deps.route_mounts["wechat"] = False
-        logger.warning("微信连接持久化API挂载失败: %s", e)
-
     # ── 情绪参数编辑 API ──
     try:
         from api.routers.emotion_routes import router as emotion_params_router

@@ -30,8 +30,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
-      - name: "Backend test suite (archived 2026-12-11)"
-        run: echo "Python tests archived to git tag archive-tests-scripts-20261211; backend job now runs lint/type only."
+      - name: "Rule contracts (tests/rules)"
+        run: python -m pytest tests/rules -q -p no:cacheprovider
 
       - name: Run ruff check (Hardened)
         run: ruff check . --output-format=github

@@ -22,7 +22,6 @@ import logging
 import os
 import sqlite3
 import threading
-import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Any
@@ -164,19 +163,6 @@ class StructuredMemory:
 
         # 从全局注册表移除
         _unregister_structured_memory(self)
-
-    def _execute_write(self, fn, *args, **kwargs):
-        max_retries = 3
-        for attempt in range(max_retries):
-            try:
-                with self._write_lock:
-                    return fn(*args, **kwargs)
-            except sqlite3.OperationalError as e:
-                if "locked" in str(e).lower() and attempt < max_retries - 1:
-                    time.sleep(0.1 * (attempt + 1))
-                    continue
-                raise
-        return None
 
     def __del__(self):
         """析构函数 — 确保连接被关闭
@@ -1418,12 +1404,6 @@ class StructuredMemory:
         return {"candidates": len(dead), "pruned": len(dead), "backup": backup}
 
     @staticmethod
-    def _owner_scope_of(user_key: str) -> str:
-        """取归属域：``1001:wxid`` → ``1001``；非数字前缀原样返回。"""
-        key = str(user_key or "")
-        left, sep, _ = key.partition(":")
-        return left if sep and left.isdigit() else key
-
     @staticmethod
     def fact_semantic_similarity(a: str, b: str) -> float:
         """事实语义相似度（字符二元组 Jaccard；仅用于候选，不自动合并）。

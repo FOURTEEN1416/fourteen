@@ -2,8 +2,7 @@
 
 **职责边界**：把「用户说了什么 / 我说了什么 / 调了什么工具 / 我答应过什么」按
 会话级归属追加到 ``data/sqlite.db`` 的三张 ``agent_*`` 表；并提供只读消费面：
-含只读回放 ``agent_core.replay``（``replay_turn`` / ``replay_session``，离线诊断，
-生产零调用方）与承诺账本读侧（``list_open_commitments`` / ``close_commitment``）。
+承诺账本读侧（``list_open_commitments`` / ``close_commitment``）。
 
 **纪律**：
 
@@ -23,10 +22,9 @@ from __future__ import annotations
 
 from agent_core import commitments as commitments
 
-# 顺序有意：先把 events 载入，threads / commitments / replay 才能在包初始化
+# 顺序有意：先把 events 载入，threads / commitments 才能在包初始化
 # 期间 `from agent_core import events` 拿到已就绪的模块对象。
 from agent_core import events as events
-from agent_core import replay as replay
 from agent_core import threads as threads
 from agent_core.commitments import (
     add_commitment,
@@ -52,7 +50,6 @@ __all__ = [
     "list_open_commitments",
     "open_thread",
     "record_event",
-    "replay",
     "threads",
     "turn_key",
 ]

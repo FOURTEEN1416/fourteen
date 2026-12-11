@@ -522,9 +522,6 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         return self.components.get("safety")
 
     @property
-    def _character_manager(self):
-        return self.components.get("character_manager")
-
     @staticmethod
     def _run_async(coro) -> Any:
         """安全运行协程，支持有/无事件循环两种情况。
@@ -1483,27 +1480,37 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         # P1-10（2026-09-21 审查修复）：get_recent_context 自 v1.17 起读 DB——
         # 旧实现直接在事件循环上同步调用（同函数内 retrieve_context 已包 executor，
         # 两种口径）。挪到 executor，与其余并行任务同规。
-        recent = await asyncio.to_thread(
-            self.components["memory"].get_recent_context, 3,
-            session_id=session_id, character_id=character_id,
+        recent_task = asyncio.create_task(
+            asyncio.to_thread(
+                self.components["memory"].get_recent_context, 3,
+                session_id=session_id, character_id=character_id,
+            )
         )
 
         tasks: dict[str, Any] = {}
         if pe is not None:
-            tasks["persona"] = pe.process_message(
-                message=user_msg_clean,
-                context=recent,
-                user_id=effective_user_id,
-            )
+            async def _persona_task():
+                recent = await recent_task
+                return await pe.process_message(
+                    message=user_msg_clean,
+                    context=recent,
+                    user_id=effective_user_id,
+                )
+            tasks["persona"] = _persona_task()
         active_emotion_engine = self._get_request_emotion_engine(
             session_id,
             character_id,
             explicit_engine=emotion_engine,
         )
-        tasks["emotion"] = asyncio.to_thread(
-            active_emotion_engine.analyze,
-            user_msg_clean, recent,
-        )
+
+        async def _emotion_task():
+            recent = await recent_task
+            return await asyncio.to_thread(
+                active_emotion_engine.analyze,
+                user_msg_clean, recent,
+            )
+
+        tasks["emotion"] = _emotion_task()
         tasks["memory"] = asyncio.wait_for(
             asyncio.to_thread(
                 lambda: self.components["memory"].retrieve_context(
