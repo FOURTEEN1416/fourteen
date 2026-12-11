@@ -113,12 +113,6 @@ def setup_shisi(
     # 各造各的会让「写进表、读不到」重演（db_path 缺省时回落 shisi 状态库真源）。
     reg.vital_engine = get_vital_engine(db_path)
 
-    # 2026-08-28 MiMo-only：语音训练（GPT-SoVITS LoRA）管线已随 voice_training 删除，
-    # 音色克隆走 MiMo voiceclone API（/api/mimo/clone）。
-    # 2026-09-17：WeChatCommandHandler（微信指令处理器）删除——生产消息链路从未
-    # 接线（悬空能力），用户裁决不走微信指令入口（角色切换走 web 控制台）。
-
-
     if app is not None:
         _mount_routes(app, reg)
 
