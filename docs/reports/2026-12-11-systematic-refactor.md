@@ -109,10 +109,18 @@
 - `compileall`：`api/ shisi/ orchestrator/ tools/ tests/rules/` 通过
 - `shisi.api.registry` 与 `shisi.voice` 导入通过；旧属性已不存在
 
-## 6. 未完成与边界
+## 6. 部署核验
 
-- 未提交/推送/部署本批；生产仍是 `d6e280fe`。
-- 端到端 p50 需部署后从 `data/app.log` 重新统计，暂不报“100×”。
+- 已推送 `main` 并部署：`cf16b72`（重构批）+ `cd77d17`（启动告警收口）。
+- 生产 `git rev-parse --short HEAD` = `cd77d17e`；`systemctl is-active` = active。
+- `health=200`、`ready=200`；Redis `PONG`；缓存探针 `backend=redis`。
+- openapi：**165 路径 / 200 操作**（删除旧 shisi/wechat/sticker 路由后的真实面）。
+- `/api/wechat/bind`、`/api/shisi/affinity` 已不存在；`/api/shisi/emotion-stage/stages` 保留。
+- 重启后最新日志无 ERROR/Traceback；微信多 owner 登录成功，消息轮询正常。
+
+## 7. 未完成与边界
+
+- 端到端 p50 需等部署后真实聊天样本再从 `chat_history` 统计；当前不报“100×”。
 - 若坚持“从当前再删一半”，必须选择退役业务模块；列出候选与行数后再执行。
 - 若坚持“端到端 100×”，必须替换主 LLM 或改为预生成回复；这会改变产品行为，
   不能在不改变业务的前提下完成。
