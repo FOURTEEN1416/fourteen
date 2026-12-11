@@ -575,15 +575,18 @@ async def _init_and_preload():
         await user_mgr.load_bindings(binding_dicts)
         # （D16 退役，2026-10-12）旧「好友自选角色偏好 → pref:owner:peer」加载段
         # 已随 peer 机制整体拆除；角色绑定唯一来源 = wechat_bindings（activate 同步）。
-        # 磁盘通道会话 → DB（复核修复：凭证在磁盘但表空）
+        # 磁盘通道会话 → DB（复核修复：凭证在磁盘但表空）。迁移脚本已归档时跳过。
         try:
             from scripts.migrate_legacy_wechat_channel import sync_disk_sessions_to_db
-
-            synced = await sync_disk_sessions_to_db()
-            if synced:
-                logger.info("已同步 %d 条微信通道会话到数据库", synced)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("同步微信通道会话到 DB 失败（忽略）: %s", e)
+        except ImportError:
+            logger.debug("微信通道会话同步脚本已归档，跳过")
+        else:
+            try:
+                synced = await sync_disk_sessions_to_db()
+                if synced:
+                    logger.info("已同步 %d 条微信通道会话到数据库", synced)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("同步微信通道会话到 DB 失败（忽略）: %s", e)
     logger.info("✅ 数据库就绪，已加载 %d 条微信绑定", len(binding_dicts))
 
     # 一次性数据迁移：清除已下线 provider（opencode_zen）的用户配置

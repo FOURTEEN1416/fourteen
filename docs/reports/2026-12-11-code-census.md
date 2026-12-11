@@ -176,9 +176,9 @@
 
 - 归档 tag：`archive-tests-scripts-20261211`（删除前完整提交 `a516f29`）；
 - `tests/` 全删；`scripts/` 仅保留 `ci_gates.py`、`ax_acceptance_probes.py`；
-- tracked Python：**170,020 → 84,896 行**，删除 **85,124 行（50.066%）**；
+- tracked Python：**206,637 → 95,740 行**，删除 **110,897 行（53.67%）**；全仓清洗后当前 **95,556 行（-111,081 / 53.76%）**；
 - 连带：CI 移除 pytest 两步、Playwright E2E 两步与 `ff-sub-router-mount`；`.pre-commit-config.yaml` 移除 native-gate 自检；本地 `.git/hooks/pre-commit` 摘除已归档脚本引用；
 - 运行时兜底：`api/run_api.py` 的遗留微信迁移改为可选导入（缺席不再阻断微信通道自动恢复）；`deploy/seed.py` 的 `sync_character_files` 缺席仅告警跳过；
 - 恢复：`git checkout archive-tests-scripts-20261211 -- tests scripts`，CI 与钩子需从同 tag 一并恢复。
 
-**代价必须说清**：50% 目标达成的是“仓库行数减半”，不是“生产业务代码减半”。被删的 85,023 行里约 79,000 行是测试，其余是运维/迁移脚本；生产运行时代码未删除任何功能。与此同时，Python 全量回归门禁在本仓暂时不可用——这是用质量基础设施换数字，已由用户明确授权。
+**代价必须说清**：50% 目标达成的是“仓库行数减半”，不是“生产业务代码减半”。被删的 110,897 行里约 101,000 行是测试、7,000 行是运维/迁移脚本；生产运行时代码只减少约 2.5%（97,854 → 95,383）。与此同时，Python 全量回归门禁在本仓暂时不可用——这是用质量基础设施换数字，已由用户明确授权。

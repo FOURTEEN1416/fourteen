@@ -14,11 +14,9 @@
 
 微信扫码就能聊，控制台调角色和语音。基于 LLM 的智能情感陪伴系统。
 
-> **当前状态（2026-12-11 代码减半 + 主动线/Redis/搜索/nex 收口）**：v1.77 已执行用户授权的“全仓去一半”——`tests/` 全删、`scripts/` 仅留 2 个门禁/探针脚本，tracked Python **170,020 → 84,896 行（-85,124 / 50.066%）**，归档 tag `archive-tests-scripts-20261211`（恢复命令见 `ARCHIVE.md`）。生产业务代码未删功能，但 Python 全量测试门禁随 tests 归档，当前只剩前端 **291** 例可跑。同时：主动线跨 worker 闸位回灌 + 夜间 tick 收敛（`09:00-22:00`）修复“19 天不主动”；Redis 7.2.15 上线并接入 LLM 缓存；搜索改 Bing RSS（免 Key，生产实测可用）；nex 从三处供应商链真源移出。**已三端部署 @ `d6e280f`（health/ready 200、0 ERROR）**。批次详情见 `LOG.md`，当前状态见 `docs/HANDOFF_REPORT.md`。
-
-> **测试口径**（后端 = 2026-11-22 对抗验收修复批实测）：后端 **5346 passed + 2 skipped / 0 failed**（收集 **5348** / **330 个测试文件**；现役角色卡 **45 张**；2 跳过=`test_cache.py:297` Redis 环境 + `tests/golden/test_golden_set.py:48`（live_llm 用例默认不跑，设 `GOLDEN_LIVE=1` 才跑））。⚠️ **口径勘误**：分块清单必须 **`find` 递归生成**——`ls tests/*.py tests/core/*.py` **漏子目录 `tests/api/`**（2 文件 32 例，2026-10-17 实证）；单进程整跑会在随机位置停住，分块跑法见 `AGENTS.md` §4.3；
-> 前端 `286 passed`（vitest 5，42 文件）+ `tsc --noEmit` 0 错误；ruff 全仓 0 错。徽章口径 **5633**（5346 Py + 286 FE + 1 标记）。
-> ⚠️ **基线随 `config/characters/` 卡数浮动**（该目录被 `.gitignore` 忽略、内容不随 git 复现；用例数 = 2 × 卡数 + 13）。**引用基线必须同时声明卡数**。
+> **当前状态（2026-12-11 代码减半 + 淘汰批 + 全仓清洗）**：tracked Python **206,637 → 95,556 行（-111,081 / 53.76%）**，306 文件（生产 298 / 95,383 行，`tests/rules` 8 / 173 行）；`tests/` 与大部分 `scripts/` 已归档到 tag `archive-tests-scripts-20261211`（恢复命令见 `ARCHIVE.md`），现役只保留 12 例规则测试。生产业务功能未删，生产代码 @ `99dc4cd`（health/ready 200、Redis `backend=redis`、openapi 165 路径 / 200 操作）。同时：主动线跨 worker 闸位回灌 + 夜间 tick 收敛（`09:00-22:00`）修复“19 天不主动”；搜索改 Bing RSS；nex 从三处供应商链真源移出。批次详情见 `LOG.md`，当前状态见 `docs/HANDOFF_REPORT.md`。
+>
+> **测试口径（2026-12-11）**：现役 `pytest tests -q` **23 passed**（`tests/rules` 12 例 + 并行支付窗口 11 例）；前端 **291 passed / 42 文件** + `tsc --noEmit` 0 错误；ruff 全仓 0 错。Python 全量 5,000+ 例已随 `tests/` 归档，需恢复时执行 `git checkout archive-tests-scripts-20261211 -- tests scripts`。⚠️ **基线随 `config/characters/` 卡数浮动**（该目录被 `.gitignore` 忽略、内容不随 git 复现；历史用例数 = 2 × 卡数 + 13）。
 
 ---
 
@@ -147,16 +145,16 @@ cd frontend && npm run dev
 ## 怎么测
 
 ```bash
-# 后端（注意：PYTHONPATH= 前缀用于清空宿主注入的 safe-delete 护栏）
-PYTHONPATH= python -m pytest -q
+# 后端现役门禁（规则契约 + 当前并行测试）
+python -m pytest tests -q
+
+# 恢复全量测试后（归档 tag）
+# git checkout archive-tests-scripts-20261211 -- tests scripts
+# python -m pytest -q
 
 # 前端
 cd frontend && npm test          # vitest
 cd frontend && npm run typecheck # tsc --noEmit
-
-# 其他
-PYTHONPATH= python -m pytest -m "not slow"   # 跳过慢用例
-PYTHONPATH= python -m pytest --cov=. --cov-report=html
 ```
 
 ---
@@ -164,20 +162,19 @@ PYTHONPATH= python -m pytest --cov=. --cov-report=html
 ## 项目结构
 
 ```
-├── api/                  FastAPI 后端（235 端点 / 197 唯一路径，2026-10-28 内省实测；len(app.routes)=239 含 4 条框架路由）
+├── api/                  FastAPI 后端（生产 openapi 165 路径 / 200 操作，2026-12-11 实测）
 │   ├── app_factory.py    create_api_app() —— 唯一 app 工厂
-│   ├── routers/          25 个域路由模块（character/chat/misc/personality/users/
-│   │                     training/tools/safety/clone/auth/admin/invite/voice/
-│   │                     mimo_voice/storyline/wechat/wechat_channel/emotion/memory/
-│   │                     knowledge/persona_card/llm_providers/agent_plane/
-│   │                     character_template/topic）
+│   ├── routers/          25 个域路由模块（tracked；character/chat/misc/personality/voice/
+│   │                     mimo_voice/training/tools/safety/clone/auth/admin/invite/
+│   │                     storyline/wechat_channel/emotion/memory/knowledge/persona_card/
+│   │                     llm_providers/agent_plane/character_template/topic/announcement）
 │   └── achievement_engine.py / database.py / auth_jwt.py / deps.py ...
 ├── orchestrator/         编排器（9 文件）：主类 + _InitPhasesMixin + _StreamPipelineMixin
 │                         + session_locks + voice_detector + console_chat
 │                         + tool_gate（工具意图分级）+ context_budget（上下文预算/信封）
-├── shisi/                DDD 领域层（116 文件）：application / core / infrastructure /
+├── shisi/                DDD 领域层（94 文件）：application / core / infrastructure /
 │                         character / knowledge / memory / affinity / voice / vault ...
-├── utils/                公共工具（26 文件）：local_time（墙钟真源）/ llm_bridge /
+├── utils/                公共工具（33 文件）：local_time（墙钟真源）/ llm_bridge /
 │                         session_key / json_state / fallback_lines / affinity_state /
 │                         reply_mode / async_utils / important_dates /
 │                         topic_state（话题状态机三表唯一 owner）/ stream_guard（主链增量出站守卫）...
@@ -187,11 +184,11 @@ PYTHONPATH= python -m pytest --cov=. --cov-report=html
 ├── user_scheduler.py     多用户调度（每个微信用户独立情感状态）
 ├── my_character/         情感引擎 + 角色卡
 ├── llm_provider/         LLM 接入层（多供应商 fallback）
-├── proactive/            主动搭话调度（APScheduler；14 文件：ASE 引擎 / 调度 /
+├── proactive/            主动搭话调度（APScheduler；15 文件：ASE 引擎 / 调度 /
 │                         topic_recall（parked 话题复提候选）/ frequency（零 token 骰子闸））
 ├── persona_extractor/    人格提取 / PAD 检测 / 网络画像增强
-├── security/             4 安全模块（content_safety / encryption /
-│                         pii_anonymizer / prompt_injection）
+├── security/             5 安全模块（content_safety / encryption /
+│                         pii_anonymizer / prompt_injection 等）
 ├── tools/                内置工具（已实现 17 个，默认注册 14 个）
 ├── frontend/             React 管理控制台
 │   └── src/
@@ -200,7 +197,7 @@ PYTHONPATH= python -m pytest --cov=. --cov-report=html
 │       ├── store/        Zustand 4 个（authStore / characterBuilderStore / errorStore / globalViewStore）
 │       ├── hooks/        React Query hooks
 │       └── components/   layout + auth + shared + common + admin + llm + storyline
-├── tests/                5028 后端测试通过 + 2 跳过（2026-11-13 v1.72 实测，收集 5030 / 317 文件）+ 283 前端测试（42 文件）
+├── tests/                `rules/` 12 例行为契约（全量 Python 测试已归档，恢复见 ARCHIVE.md）+ 前端 291 例（42 文件）
 ├── config/               YAML 配置（角色卡 config/characters/ 为 gitignore 本地/部署投递，非公开仓内容；现役 45 张 = 41 策展 + 2026-11-08 用户自建 4 张）
 └── main.py               入口
 ```

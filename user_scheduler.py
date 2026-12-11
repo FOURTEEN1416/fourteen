@@ -604,7 +604,7 @@ class UserManager:
     # ── 跨 worker 真源回灌（块4，缺陷 D）─────────────────────────
     #
     # 缓存是 SQLite 的**内存镜像**，但写路径只热更本进程：
-    # `wechat_channel_routes.py` 换角色、`wechat_routes.py` 绑定、连接器自选
+    # `wechat_channel_routes.py` 换角色/绑定、连接器自选
     # 都发生在处理该 HTTP 请求的那个 worker，而生产 4 uvicorn worker 里只有
     # master 跑调度器（`api/run_api.py` 的 flock 选主）。旧实现除此之外仅在
     # lifespan 启动时预载一次 → master 的视图永远停在启动快照：

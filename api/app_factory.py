@@ -2,15 +2,13 @@
 REST API 应用工厂
 
 仅负责创建 FastAPI 实例、配置中间件、挂载子路由。
-业务路由按域拆分挂载。当前口径（2026-11 清理，2026-11-14 复核）：`api/routers`
-静态路由装饰器 **214 个**，另 shisi 30 个 + health_routes 3 个（/api/health、
-/api/ready、/api/metrics）+ qrcode 1 个 + app_factory 自挂 shisi/status 1 个，
-合计约 **249 个端点 / 207 条唯一路径**；主路由块挂载 misc/chat/personality/
-users/training/tools/safety/clone/topic/announcement/announcement_admin 等固定
-域 router（agent-plane 条件挂载）。
-详细端点分布见 CODE_GRAPH.md §4.2。
+业务路由按域拆分挂载。当前口径（2026-12-11 淘汰批）：生产 openapi 实测
+**165 条唯一路径 / 200 个操作**；旧 `wechat_routes` 与 7 个 shisi 旧路由文件已删除。
+主路由块挂载 misc/chat/personality/training/tools/safety/clone/topic/
+announcement/announcement_admin 等固定域 router（agent-plane 条件挂载）。
+详细端点分布见 `docs/CODEMAPS/BACKEND.md`。
 
-改路由后请同步本节与 CODE_GRAPH.md §4.2。
+改路由后请同步本节与 `docs/CODEMAPS/BACKEND.md`。
 """
 
 from __future__ import annotations
@@ -337,10 +335,8 @@ def create_api_app(
         async def shisi_status():
             modules = {}
             for attr in (
-                "character_manager", "affinity_enhancer", "stage_engine",
-                "sticker_manager", "favorite_manager", "forward_manager",
-                "vital_engine", "voice_enhancer", "analytics_service",
-                "training_manager",
+                "character_manager", "affinity_enhancer", "affinity_mapper", "stage_engine",
+                "favorite_manager", "forward_manager", "vital_engine",
             ):
                 modules[attr] = getattr(shisi_reg, attr, None) is not None
             return {"available": True, "modules": modules}

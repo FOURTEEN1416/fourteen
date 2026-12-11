@@ -184,10 +184,6 @@ multimodal:
     max_bytes: 5242880                  # 超过该大小（默认 5MB）直接降级
     timeout: 20.0                       # 视觉调用超时（秒）
 
-# ── 表情包配置 ──
-sticker:
-  enabled: true
-
 # ── 角色卡配置 ──
 # character_card / memory_ext 两段死配置键已删（2026-09-28 历遍批）：
 # 前者对应旧 character_card 包（批6b 项10 已整删），后者对应 memory_ext

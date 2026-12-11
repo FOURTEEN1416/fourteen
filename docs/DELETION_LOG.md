@@ -1,5 +1,27 @@
 # Code Deletion Log
 
+## [2026-12-11] 全仓整理清洗批（死模块 / 死配置 / 死分支）
+
+### 依据
+- 代码减半后残留的空包、零导入模块与已删子系统的引用；生产启动日志仍因归档脚本打印“同步失败”警告。
+- 只删除零生产调用对象；`tests/rules` 12 例与并行支付测试保持通过。
+
+### 删除对象
+- `utils/bootstrap.py`：28 行，零导入；`main.py` 自带日志配置。
+- `shisi/wechat/`：空包，仅 5 行 docstring，零导入。
+- `shisi/infrastructure/migration/`：3 文件；`shisi/application/migration_service.py` 删除后零消费者，生产迁移走 `shisi/migrations.py::run_migrations`。
+- `api/websocket_server.py`：`broadcast_shisi_event` / `_parallel_broadcast` / `broadcast_character_switched` / `broadcast_emotion_stage_changed` / `broadcast_affinity_changed`，全仓零调用。
+- `wechat_direct/wechat_connector.py`：`result.get("sticker")` 发送分支，sticker 子系统删除后无生产者。
+- `api/app_factory.py`：`/api/shisi/status` 中 sticker/voice/analytics/training 四个恒 False 状态位。
+- `config/shisi.yaml`：死 `voice` 块（43 行，原消费方 `emotion_tts.py` 已删）。
+- `config/system.yaml`：死 `sticker` 块；`shisi/config.py`：死 `AIYU_STICKER_MAX_SIZE_MB` 映射。
+- `shisi/migrations.py`：`stickers` / `character_stickers` 两张死表与 `idx_stickers_category` 索引（旧库保留，新库不再建）。
+- 空目录：`tests/api`、`tests/core`、`tests/golden`（归档后空壳）。
+- 缓存/生成物：全仓 `__pycache__`、`.pytest_cache`、`.ruff_cache`、根 `playwright-report`、`frontend/test-results`（未跟踪，不入库）。
+
+### 未删除
+- `data/`、`marketing/`、`backups/`、`.browser_profile`、`.zcode`、用户参赛材料与私有角色卡；并行支付窗口的未跟踪/未提交文件。
+
 ## [2026-11-22] e2e/测试命名空间账号清理批（脚本 `scripts/purge_e2e_accounts.py`）
 
 ### 依据

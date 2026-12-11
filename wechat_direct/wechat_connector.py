@@ -3235,19 +3235,6 @@ class WeChatConnector:
                             msg_id, session_key)
                 publish(reply)
 
-        sticker_result = result.get("sticker")
-        if sticker_result:
-            try:
-                sticker_path = sticker_result.get("path", "")
-                if sticker_path:
-                    from pathlib import Path as _Path
-                    img_bytes = _Path(sticker_path).read_bytes()
-                    if img_bytes:
-                        self.send_image(img_bytes, to_user=from_user)
-            except Exception as e:  # noqa: BLE001
-                logger.warning("[wx][step=sticker_failed] msg_id=%s user=%s error=%s",
-                               msg_id, from_user, e)
-
     def _download_media(self, ref: MediaRef, timeout: float = MEDIA_DOWNLOAD_TIMEOUT_S,
                         msg_id: str = "", user: str = "", kind: str = "media") -> bytes | None:
         """iLink CDN 媒体引用 → 原始字节（AES-128-ECB/PKCS7 解密；无 key 走明文兜底）。

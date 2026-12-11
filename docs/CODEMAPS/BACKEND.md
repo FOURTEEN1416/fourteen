@@ -1,9 +1,9 @@
 # 后端地图
 
-> **✅ 2026-11-14 文档清理批口径刷新**：端点沿用 v1.69.1 `create_api_app()` 内省实测（AI_GF_ENV=dev）——**249 APIRoute / 207 唯一路径 / `len(app.routes)`=253**（4 条框架路由=`/openapi.json` `/docs` `/docs/oauth2-redirect` `/redoc`；v1.70–v1.72 零新增）。api **52 py 文件 / 27 routers**。生产 @ **`cbb82aa`**（v1.70，2026-11-09 三端部署；v1.71/v1.72 本地未部署）。权威口径以 `CODE_GRAPH.md` 为准。
+> **✅ 2026-12-11 淘汰批后现状**：生产 openapi 实测 **165 路径 / 200 操作**（旧 `wechat_routes` 与 7 个 shisi 旧路由已删除）。api 目录 **52 py 文件**（含并行支付窗口未提交的 `payment_routes.py`；tracked 路由模块 **25**）。生产代码 @ `99dc4cd`，文档 @ `0b38576`。端点精确口径以实际 `create_api_app()` 内省为准；`CODE_GRAPH.md` 的 249/207 为 2026-11-14 历史快照。
 
-**最近更新:** 2026-11-14
-**版本:** 3.1.0
+**最近更新:** 2026-12-11
+**版本:** 3.1.1
 **入口文件:** `api/run_api.py`, `api/app_factory.py`, `main.py`, `orchestrator/`
 
 ---
@@ -33,7 +33,7 @@ api/ (52 py 文件)            ← FastAPI 路由层
 ├── session_manager.py      ← 会话管理
 ├── state/                  ← safety_log / tool_history / training_state
 │
-└── routers/                ← 路由模块 (27 个，不含 __init__.py)
+└── routers/                ← 路由模块 (25 个，不含 __init__.py；并行支付窗口的 payment_routes.py 未计入)
     ├── character_routes.py   (22 endpoints，tag=character；含 POST /api/characters/deactivate)
     ├── training_routes.py    (19，training/* 5 + proactive/* 6（state/config×2/pause/send/history，config 含 reply_mode 全局默认与 dice_gate 块 4C）+ humanize/config 3（GET/POST/PUT）+ knowledge/collect-config×2 + user/proactive/history + user/self-profile×2；**2026-11-08 退役 11 条**：user/reply-mode×2 + user/humanize×4 + humanize/config DELETE + user/proactive-config×3 + user/proactive/pause)
     ├── character_settings_routes.py (3，GET/PUT/DELETE /api/characters/{id}/my-settings——「用户 × 角色」全量快照，2026-11-08 新增)
@@ -43,12 +43,10 @@ api/ (52 py 文件)            ← FastAPI 路由层
     ├── chat_routes.py        (11，chat/session + wechat channels；旧全局微信端点已收敛 admin 兼容面)
     ├── wechat_channel_routes.py (8，本人通道 6 + admin-wechat 2；peers 三端点已随 D16 退役；双 router 同文件，JWT)
     ├── personality_routes.py (10，emotion/persona/psych)
-    ├── wechat_routes.py      (8，wechat/*；另有 qrcode_store 1 端点独立挂载)
     ├── clone_routes.py       (8)
     ├── knowledge_routes.py   (8，knowledge/* + enrich)
     ├── admin_routes.py       (8，**批7 NEW-22 用户列表 sort/sort_dir 白名单排序全页化**；users CRUD + global-view×2 + audit，delete 接 lifecycle)
     ├── announcement_routes.py (6，批4 V2-5 公告：active 读面 2 + admin CRUD 4，落 operator_audit)
-    ├── users_routes.py       (7)
     ├── topic_routes.py       (3，v1.58 话题状态机管理端：GET/POST /api/topic-state/config（热读/partial merge 热写，越界 400/422）+ GET /api/topic-state/{session_key}（只读快照）；admin 门槛，/config 注册序先于 /{session_key} 为硬约束)
     ├── tools_routes.py       (6，system/tools + plugins/*)
     ├── voice_routes.py       (6，character/voice/*)
@@ -89,33 +87,25 @@ api/ (52 py 文件)            ← FastAPI 路由层
 | personality_routes | 10 | /api/emotion/*, /api/persona/*, /api/psych/* |
 | clone_routes | 8 | /api/clone/*（含 /api/clone/upload） |
 | knowledge_routes | 8 | /api/characters/{id}/knowledge/*, /api/characters/{id}/enrich |
-| wechat_routes | 8 | /api/wechat/*（另有 qrcode_store 1 端点独立挂载，admin 兼容） |
 | **admin_routes** | **8** | /api/admin/users* CRUD（**批7 NEW-22：`GET /api/admin/users` 增 `sort`/`sort_dir` 白名单 Literal 校验 + `_USER_SORT_COLUMNS` 双列 asc/desc 排序，默认 created_at/desc 与旧行序一致**；`GET /api/admin/users/{id}`）+ **/api/admin/global-view GET/POST（批3 V2-1 全局运维视图）** + **/api/admin/audit GET（批3 NEW-21 操作员审计）**；delete 接 lifecycle |
 | announcement_routes | 6 | **批4 V2-5 公告**：active 读面 2（active/已读标记）+ admin CRUD 4（list/create/update/delete，落 operator_audit） |
-| shisi/api/character_routes | 7 | /api/shisi/characters |
 | **topic_routes (v1.58)** | **3** | **GET/POST /api/topic-state/config**（热读 / partial merge 热写 `scheduler_config.json` 的 `topic_state` 块，越界 400/Pydantic 422；admin 门槛）+ **GET /api/topic-state/{session_key}**（只读快照 active/parked/closed/next_plan；`/config` 注册序先于 `/{session_key}` 为硬约束） |
 | tools_routes | 6 | /api/system/tools*, /api/plugins/* |
-| shisi/api/memory_routes | 6 | /api/shisi/memory（含 favorites；09-28 路由遮蔽修复后 `GET /favorites` 静态路由可达） |
 | voice_routes | 6 | /api/character/voice/* |
 | mimo_voice_routes | 6 | /api/mimo/* |
 | storyline_routes | 4 | /api/storyline/*（GET/PUT/DELETE config + detect；progress/reset 已随 2026-11-22 淘汰批删除） |
 | llm_providers_routes | 6 | /api/llm-providers/*（admin；批7 NEW-20 高危启停前端二次确认，端点不变） |
 | agent_plane_routes | 5 | /api/agent-plane/*（replay/profile/events/curate/probes，admin 门槛） |
-| shisi/api/sticker_routes | 3 | /api/shisi/stickers：import/bind/restore 类 admin 面（GET 列表与 /recommend 已随 2026-11-22 淘汰批删除，服务层经 sticker_adapter 在役） |
 | memory_routes (api) | 4 | /api/characters/{id}/favorites*（收藏增/查 + 转发回执 + forwards 读；DELETE favorites/{memory_id} 已随 2026-11-22 淘汰批删除） |
-| shisi/api/affinity_routes | 4 | /api/shisi/affinity |
 | invite_routes | 4 | /api/auth/register-invite（独立路由+独立 TokenResponse）+ /api/admin/invites* |
 | health_routes | 3 | /api/health, /api/ready（无认证探活）+ /api/metrics（W10 多 worker 聚合） |
-| shisi/api/emotion_stage_routes | 3 | /api/shisi/emotion-stage |
-| shisi/api/persona_routes | 3 | /api/shisi/persona |
+| shisi/api/emotion_stage_routes | 3 | /api/shisi/emotion-stage（旧 affinity / character / memory / persona / stats / sticker / vital-signs 路由已删除） |
 | persona_card_routes | 3 | /api/persona-card/* |
 | character_template_routes | 2 | /api/character-templates（W12：清单/克隆） |
 | emotion_routes | 2 | /api/emotion/params/* |
-| shisi/api/vital_signs_routes | 1 | /api/shisi/vital-signs |
-| shisi/api/stats_routes | 1 | /api/shisi/stats |
-| app_factory（直挂） | 1 | /api/shisi/status（shisi 域合计 31 = 30 路由 + 本端点） |
-| qrcode_store | 1 | /api/wechat/qrcode |
-| **合计** | **249** | **119 GET / 89 POST / 19 PUT / 22 DELETE**（207 唯一路径；`len(app.routes)`=253 含 4 条框架路由 `/openapi.json` `/docs` `/docs/oauth2-redirect` `/redoc`，2026-11-08 内省亲测） |
+| app_factory（直挂） | 1 | /api/shisi/status |
+| qrcode_store | 1 | /api/wechat/qrcode（如仍挂载） |
+| **合计** | **200** | **165 唯一路径**（2026-12-11 生产 openapi 实测；旧 249/207 为历史快照） |
 
 ---
 

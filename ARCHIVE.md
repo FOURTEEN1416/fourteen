@@ -4,9 +4,8 @@
 
 - 归档 tag：`archive-tests-scripts-20261211`（删除前最后一个完整提交）
 - 删除：`tests/` 全部、`scripts/` 除 2 个门禁/探针脚本外的全部
-- 保留：`scripts/ci_gates.py`、`scripts/ax_acceptance_probes.py`
-- 结果：tracked Python 从 **170,020 行** 降到 **84,896 行**，
-  删除 **85,124 行（50.066%）**；生产运行时代码未删功能。
+- 保留：`scripts/ci_gates.py`、`scripts/ax_acceptance_probes.py`；后续为守住关键行为，重新落地 `tests/rules/` 12 例规则契约
+- 结果：tracked Python 从 **206,637 行** 降到 **95,740 行（-110,897 / 53.67%）**；淘汰批与全仓清洗再平衡后当前为 **95,556 行（-111,081 / 53.76%）**，生产运行时代码未删功能。
 - 连带调整：CI 移除 Playwright E2E 两步与 backend pytest 两步；
   `.pre-commit-config.yaml` 移除 native-gate 自检钩子；本地
   `.git/hooks/pre-commit` 已摘除引用已归档脚本的守卫块。

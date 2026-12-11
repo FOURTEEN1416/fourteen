@@ -1,7 +1,7 @@
 # Project Knowledge Graph
 
 > **📋 文档状态卡**（2026-08-26 治理标注；2026-09-19 刷指针）：**L3 历史快照**（2026-05-31 时点）。
-> 路由树与模块依赖已过时，现行以 `CODE_GRAPH.md`（**204 业务端点/171 路径**，v3.8.2，2026-09-19 实测）为准。
+> 路由树与模块依赖已过时，现行以 `docs/CODEMAPS/BACKEND.md` 与 `docs/CODEMAPS/MODULES.md`（2026-12-11 淘汰批后实测）为准；`CODE_GRAPH.md` 的旧端点读数亦为历史快照。
 > **仍具效力部分**：L51 StatusCenter 富化规划描述（4 统计+情绪分布+成就+趋势）为挂起池 SP-1 的方案输入之一（SP-1 已于 09-01 收官）；L6 教训表已被 AGENTS.md §7 吸收。
 > 其余章节仅供追溯。
 
@@ -78,7 +78,6 @@ graph TD
         MVR[mimo_voice_routes.py]
         PCR[persona_card_routes.py]
         SR[storyline_routes.py]
-        WR[wechat_routes.py]
     end
 
     App --> API

@@ -217,7 +217,7 @@ sqlite3 data/sqlite.db "select count(*) from conversation_summary_cache;"
 
 ### 7.5 代码减半对性能的间接影响
 
-- 删除 `tests/` 与绝大部分 `scripts/` 后，tracked Python 从 170,020 降到 84,997 行（-50.006%），仓库扫描、CI 安装、镜像构建的 IO 显著下降；
+- 删除 `tests/` 与绝大部分 `scripts/` 后，tracked Python 从 206,637 降到 95,556 行（-53.76%），仓库扫描、CI 安装、镜像构建的 IO 显著下降；
 - 但**运行时性能不变**：被删的是测试与运维脚本，生产业务代码未删；不要把“仓库减半”写成“运行快一倍”。
 
 ### 7.6 口径更新

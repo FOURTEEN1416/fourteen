@@ -22,7 +22,7 @@
 依赖：
 - deps.orch（_ase 主动搭话引擎）
 - deps.training_mgr（风格提取状态管理器）
-- 风格提取管线: clone_training.data_cleaner / my_character.tone_mimic
+- 风格提取管线: clone_training.style_analyzer / my_character.tone_mimic
 - ProactiveConfigRequest 模型来自 api.main_routes
 """
 

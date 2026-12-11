@@ -1,4 +1,4 @@
-# 唯一的你 - 核心配置（shisi 域）
+﻿# 唯一的你 - 核心配置（shisi 域）
 #
 # 消费方：shisi/config.py::get_config
 # 仅以下键被代码读取。其余历史键（app / character / conversation / emotion /
@@ -45,47 +45,3 @@ affinity:
     - threshold: 90
       type: "special"
       name: "特殊互动"
-
-# 语音扩展配置
-# 消费方：shisi/voice/emotion_tts.py::VoiceEnhancer（default_tts / emotion_params）
-voice:
-  # 默认TTS引擎（与 system.yaml voice.engine 对齐，前端唯一 MiMo）
-  default_tts: "mimo-tts"
-  # 情感参数配置 - 影响语速和音调
-  emotion_params:
-    开心:
-      speed: 1.1
-      pitch: 1.1
-      volume: 1.1
-    撒娇:
-      speed: 0.95
-      pitch: 1.05
-      volume: 1.05
-    温柔:
-      speed: 0.9
-      pitch: 0.95
-      volume: 0.95
-    伤心:
-      speed: 0.85
-      pitch: 0.9
-      volume: 0.9
-    生气:
-      speed: 1.15
-      pitch: 1.15
-      volume: 1.15
-    害怕:
-      speed: 1.1
-      pitch: 0.95
-      volume: 0.95
-    害羞:
-      speed: 0.92
-      pitch: 0.9
-      volume: 0.9
-    傲娇:
-      speed: 1.0
-      pitch: 1.0
-      volume: 1.0
-    平常:
-      speed: 1.0
-      pitch: 1.0
-      volume: 1.0

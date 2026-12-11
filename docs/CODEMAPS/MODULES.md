@@ -1,6 +1,6 @@
 # 后端业务模块地图
 
-> **✅ 2026-11-14 文档清理批口径刷新**：Python **673 文件**（磁盘剔除 `frontend/` 与内嵌 `大创赛报名以及后期发展/`；`git ls-files '*.py'` tracked **671 / 189,870 行**）；`api/` **52**（**27 routers**）、shisi **117**（`222a897` 新增 `application/persona_context.py`）、utils **31**、proactive 14、**speaker 5（v1.71 新增）**、orchestrator 9、tools 13、my_character 12、persona_extractor 13、observability 8、voice **9**、llm_provider 4、security 5、clone_training 4、multimodal 3、wechat_direct **6**、plugins 2、cache 3、context 2、tests `test_*.py` **317**。端点 **249 APIRoute / 207 唯一路径 / `len(app.routes)`=253**（v1.69.1 `create_api_app` 内省实测，v1.70–v1.72 零新增）。生产 @ **`cbb82aa`**（v1.70，2026-11-09 三端部署；v1.71/v1.72 本地未部署）。权威口径以 `CODE_GRAPH.md` 为准。
+> **✅ 2026-12-11 全仓清洗后口径**：tracked Python **306 文件 / 95,556 行**（生产 298 / 95,383，`tests/rules` 8 / 173；`scripts/` 仅 2 文件 / 312 行）；`api/` **52**（tracked routers **25**）、shisi **91**、utils **33**、proactive 15、speaker 5、orchestrator 9、tools 13、my_character 12、persona_extractor 13、observability 8、voice 10、llm_provider 4、security 5、clone_training 2、multimodal 3、wechat_direct 6、plugins 2、cache 3、context 2。生产 openapi **165 路径 / 200 操作**。生产 @ `99dc4cd`。以下 2026-11-14 的 671 文件 / 189,870 行 / 249 路由为历史快照，仅作追溯。
 
 **最近更新:** 2026-11-14
 **Python 版本:** ≥3.10 | **总文件:** **673** 个 Python 文件（磁盘剔除 `frontend/` 与内嵌 `大创赛报名以及后期发展/`，2026-11-14 实测；git tracked **671**）
@@ -11,7 +11,7 @@
 
 | 模块 | 文件数 | 路径 | 职责 | 状态 |
 |------|--------|------|------|------|
-| **shisi** | 116 | `shisi/` | DDD 核心域（角色/情感/记忆/故事线/知识库等，v2 死模块删除后口径） | ✅ 活跃 |
+| **shisi** | 91 | `shisi/` | DDD 核心域（角色/情感/记忆/故事线/知识库等，2026-12-11 清洗后口径） | ✅ 活跃 |
 | **api** | 52 | `api/` | FastAPI 路由层（**27 routers** +announcement_routes/character_settings_routes、app_factory/achievement_engine/audit/lifecycle/state 等） | ✅ 活跃 |
 | **my_character** | 12 | `my_character/` | 情感引擎 + 角色引擎（批6b 项10 + v1.35 死码清除：21→12，删 enhanced_prompt_engine/emotion_memory/persona_evaluator/style_enhancer_v2/style_enhancer/anchor_protection/constraint_validator/contextual_behavior/evolution_engine 8 模块） | ✅ 活跃 |
 | **persona_extractor** | 13 | `persona_extractor/` | 人格提取与注入（+web_enricher 网络画像增强） | ✅ 活跃 |
@@ -32,11 +32,11 @@
 | **context** | 2 | `context/` | 上下文（世界书提供器） | ✅ 活跃 |
 | **memory_ext** | 0 | `memory_ext/` | **已删除**（2026-09-28 历遍批 W18 整包出库：第二套 RAG 记忆真源，W4 停用后零生产消费者；防复活契约 `tests/test_w4_memory_ext_disposition.py`） | 🗑 已删 |
 
-> 文件数含 `__init__.py`（find 实测 2026-11-14）；`weclone_adapter/` 已于 08-28 删除（克隆收敛为本地提取+JSON 上传）。**批6b 项10 persona 域死码整批清除**：`character_card/` 包（6 文件）+ `my_character/` 8 模块 + `shisi/application/character_service.py` 删除，共约 −2600+ 行（见 `docs/DELETION_LOG.md`）。
+> 文件数含 `__init__.py`（2026-12-11 实测）；`weclone_adapter/` 已于 08-28 删除（克隆收敛为本地提取+JSON 上传）。**批6b 项10 persona 域死码整批清除**：`character_card/` 包（6 文件）+ `my_character/` 8 模块 + `shisi/application/character_service.py` 删除，共约 −2600+ 行（见 `docs/DELETION_LOG.md`）。
 
 ---
 
-## shisi/ — DDD 核心域 (117 文件，2026-11-14 find 实测；含 agent-plane 子平面，`character_service.py`/`api/v2/`/knowledge legacy `RAGEngineV2` 包已删)
+## shisi/ — DDD 核心域 (91 文件，2026-12-11 清洗后实测；含 agent-plane 子平面，`character_service.py`/`api/v2/`/knowledge legacy `RAGEngineV2` 包/`infrastructure/migration/` 已删)
 
 **入口:** `shisi/api/registry.py`（由 `api/app_factory.py` 调用 `setup_shisi` 装配）
 **配置:** `shisi/config.py` / `shisi/migrations.py`
@@ -45,27 +45,24 @@
 
 | 子模块 | 职责 | 关键文件 |
 |--------|------|----------|
-| `api/` | shisi DDD 核心 plane 路由（31 端点已挂载） | `registry.py`, `affinity_routes.py`, `character_routes.py`, `emotion_stage_routes.py`, `memory_routes.py`, `persona_routes.py`, `stats_routes.py`, `sticker_routes.py`, `vital_signs_routes.py`, `common.py` |
-| `application/` | 应用服务层 | `memory_service.py`, `persona_service.py`, `knowledge_service.py`, `prompt_service.py`, `migration_service.py`（`character_service.py` 及其 `CharacterService` 全链已随批6b 项10 删除——类无实例化点） |
+| `api/` | shisi DDD 核心 plane 路由（情感阶段 + 统一注册） | `registry.py`, `emotion_stage_routes.py`, `common.py` |
+| `application/` | 应用服务层 | `memory_service.py`, `persona_service.py`, `knowledge_service.py`, `persona_context.py` |
 | `character/` | 角色卡完整子系统（SillyTavern V2/V3 + PNG tEXt chunk） | `character_card_v2.py`, `png_codec.py`, `importer.py`, `exporter.py`, `manager.py`, `store.py`, `validator.py`, `models.py` |
 | `core/models/` | 领域模型 | `affinity_level.py`, `character_id.py`, `emotional_state.py`, `emotion_type.py`, `persona_profile.py`, `character_aggregate.py` |
 | `core/ports/` | 端口接口 | `character_repository.py` |
 | `core/services/` | 领域服务 | `prompt_builder.py`（`emotion_detector.py` 于 v1.35 删——仅墓碑式 re-export，且其「好烦」净 +0.5 存在内在矛盾） |
 | `infrastructure/persistence/` | 持久化 | `sqlite_repository.py`, `schema.py` |
 | `infrastructure/migration/` | 迁移 | `migration_runner.py`, `rollback_runner.py` |
-| `memory/legacy/` | 记忆管线（生产路径，`legacy` 仅表历史迁移非待删除） | `memory_pipeline.py`, `working_memory.py`, `episodic_memory.py`, `semantic_memory.py`, `structured_memory.py`, `vector_memory.py`, `fact_extractor.py`, `importance_scorer.py`, `reflection_engine.py`, `conversation_summarizer.py`, `diary_summarizer.py`, `conflict_detector.py`, `cross_session_reasoner.py`, `forgetting_manager.py` |
+| `memory/legacy/` | 记忆管线（生产路径，`legacy` 仅表历史迁移非待删除） | `memory_pipeline.py`, `_legacy_working_memory.py`, `_legacy_episodic_memory.py`, `semantic_memory.py`, `structured_memory.py`, `vector_memory.py`, `fact_extractor.py`, `_legacy_importance_scorer.py`, `reflection_engine.py`, `conversation_summarizer.py`, `_legacy_diary_summarizer.py`, `conflict_detector.py`, `forgetting_manager.py`, `user_profile.py` |
 | `memory/` | 记忆管理（收藏/转发） | `favorite_manager.py`, `forward_manager.py` |
 | `affinity/` | 好感度系统 | `enhancer.py`, `mapper.py`, `decay_engine.py`, `unlock_manager.py` |
 | `emotion_stage/` | 情感阶段 | `stage_engine.py`, `event_dispatcher.py`, `stage_config.py` |
 | `storyline/` | 故事线 | `engine.py`, `detector.py`, `config.py` |
 | `vital_signs/` | 生命指标 | `vital_engine.py`, `emotion_mapping.py` |
-| `sticker/` | 表情包 | `sticker_manager.py`, `emotion_recommender.py`, `safety_check.py`, `importer.py`, `default_provider.py` |
-| `voice/` | 语音 | `character_voice.py`, `emotion_tts.py`（EmotionTTS 仅余 VoiceEnhancer） |
-| `wechat/` | 微信集成 | `sticker_adapter.py`（`proactive_messenger.py` 于 v1.35 删——registry 实例化但 5 方法零生产调用）（command_handler/command_parser 已于 09-17 删除） |
+| `voice/` | 语音 | `character_voice.py` |
 | `knowledge/` | 知识检索 | `retriever.py`, `character_knowledge_service.py`, `crawler_adapter.py` |
 | `ase/` | 场景叙事 | `scene_narrator.py` |
 | `vault/` | 数据收集 | `collect_loop.py`, `_persona_adapter.py` |
-| `stats/` | 统计 | `analytics.py` |
 
 **依赖:** llm_provider, tools, voice, security, orchestrator
 **被依赖:** api (通过 `shisi/api/registry.py:setup_shisi` 由 `app_factory` 装配)
@@ -78,10 +75,10 @@
 
 **结构:**
 - 根目录 20 个: `app_factory.py`（应用工厂）, `run_api.py`（启动入口）, `main_routes.py`（模型/常量/Helper，含 TopicStateConfigRequest）, `health_routes.py`（健康检查）, `auth.py`/`auth_jwt.py`（认证，09-19 起 **JWT 优先**）, `database.py`（SQLAlchemy **13 表**，2026-10-30 逐类 grep 亲测）, `achievement_engine.py`（成就引擎，ADR-0014）, **`audit.py`**（操作员审计，批3 NEW-21）, `lifecycle.py`（W9 五阶段作业账）, `byok.py`（W1 用户自带 Key 强制策略）, `consent.py`（W2 使用即同意协议）, `password_policy.py`（密码策略唯一真源 ≥8 含字母数字）, `deps.py`（依赖注入）, `session_manager.py`, `websocket_server.py`, `qrcode_store.py`, `path_security.py`, `runtime_config.py`, `__init__.py`
-- `routers/` **27** 个路由模块: `admin_routes`, `agent_plane_routes`, **`announcement_routes`**（批4 V2-5 公告：active 读面 2 + admin CRUD 4）, `auth_routes`, `character_routes`, `character_settings_routes`（my-settings 三端点）, `character_template_routes`, `chat_routes`, `clone_routes`, `emotion_routes`, `invite_routes`, `knowledge_routes`, `llm_providers_routes`, `memory_routes`, `mimo_voice_routes`, `misc_routes`, `persona_card_routes`, `personality_routes`, `safety_routes`, `storyline_routes`, `topic_routes`（v1.58 话题状态机管理端 3 端点）, `tools_routes`, `training_routes`, `users_routes`, `voice_routes`, `wechat_channel_routes`（每人独立通道，09-19）, `wechat_routes`
+- `routers/` **25** 个路由模块（tracked；并行支付窗口的 `payment_routes.py` 尚未提交，不计入）：`admin_routes`, `agent_plane_routes`, **`announcement_routes`**（批4 V2-5 公告：active 读面 2 + admin CRUD 4）, `auth_routes`, `character_routes`, `character_settings_routes`（my-settings 三端点）, `character_template_routes`, `chat_routes`, `clone_routes`, `emotion_routes`, `invite_routes`, `knowledge_routes`, `llm_providers_routes`, `memory_routes`, `mimo_voice_routes`, `misc_routes`, `persona_card_routes`, `personality_routes`, `safety_routes`, `storyline_routes`, `topic_routes`（v1.58 话题状态机管理端 3 端点）, `tools_routes`, `training_routes`, `voice_routes`, `wechat_channel_routes`（每人独立通道，09-19）；`wechat_routes` 已于 2026-12-11 淘汰批删除
 - `state/` 3 个状态模块: `safety_log`, `tool_history`, `training_state`
 
-**实际挂载:** 22 处字面 `include_router`（21 处直接 + 1 处在 `_mount_required_router` 内） + `_mount_required_router` 辅助函数挂载 9 个条件 router + `setup_shisi(app)` 装配，共 **249 业务端点 / 207 唯一路径 / `len(app.routes)`=253**（v1.69.1 `create_api_app` 内省实测；v1.70–v1.72 零新增）
+**实际挂载:** 2026-12-11 生产 openapi 实测 **165 路径 / 200 操作**（旧微信路由删除后）；端点口径以实际 `create_api_app()` 内省为准，不再引用 249/207 历史读数。
 **依赖:** shisi, security, llm_provider, database
 
 ---
@@ -250,16 +247,14 @@
 
 ---
 
-## clone_training/ — 风格提取（训练管线）(4 文件)
+## clone_training/ — 风格提取（训练管线）(2 文件)
 
-**职责:** 微信聊天数据清洗、数据提取、风格分析（**提取说话风格并注入提示词，不是模型微调**——`lora_trainer.py` 已删）
+**职责:** 风格分析（**提取说话风格并注入提示词，不是模型微调**——`lora_trainer.py` 已删）
 
 **关键文件:**
-- `data_cleaner.py` — 数据清洗
-- `data_extractor.py` — 数据提取
 - `style_analyzer.py` — 风格分析
 
-> **注:** `dataset_builder.py`/`lora_trainer.py` 已删除（架构改为本地提取→上传→服务器分析）；`wechat_decrypt_source.py` 已于 08-28 删除（解密必须在用户本地环境进行，服务器不经手微信数据）。
+> **注:** `data_cleaner.py` / `data_extractor.py` 已于 2026-12-11 淘汰批删除（`clone_routes` 唯一消费方是 `StyleAnalyzer`，清洗/提取无生产调用）；`dataset_builder.py`/`lora_trainer.py` 已删除；`wechat_decrypt_source.py` 已于 08-28 删除（解密必须在用户本地环境进行，服务器不经手微信数据）。
 
 **依赖:** 无
 **被依赖:** api (clone_routes)

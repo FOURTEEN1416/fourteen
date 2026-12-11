@@ -4,15 +4,15 @@
 > 历史批次全过程见 `LOG.md`（唯一只追加不覆盖文件）；决策拍板见 `docs/DECISION_LEDGER.md`；删除见 `docs/DELETION_LOG.md`。
 > 2026-09-29 文档清理批：原五层历史快照与旧窗口（09-19/09-26）交接正文移除，信息由 `LOG.md` 与 git 历史承载。
 
-## 当前状态快照（2026-12-11：v1.77 代码减半 + 主动线/Redis/搜索/nex 收口，已三端部署 @ `d6e280f`）
+## 当前状态快照（2026-12-11：v1.77 代码减半 + 淘汰批 + 全仓清洗，生产 @ `99dc4cd`）
 
-- **代码状态（2026-12-11 09:26）**：生产 HEAD `d6e280f`（代码减半 `5329083` + nex 三源 `d6e280f`；CI 依赖修复 `4324c79` 仅 GitHub，不影响运行时）。**代码减半已执行**：tag `archive-tests-scripts-20261211`、`tests/` 全删、`scripts/` 仅留 `ci_gates.py`/`ax_acceptance_probes.py`，tracked Python **170,020 → 84,896 行（-85,124 / 50.066%）**；生产业务代码未删功能，但 Python 全量测试门禁随 tests 归档（恢复 `git checkout archive-tests-scripts-20261211 -- tests scripts`）。核验：health/ready 200、服务 active、重启后 0 ERROR/Traceback、openapi `190 路径 / 229 操作`、前端 200。
+- **代码状态（2026-12-11 全仓清洗批）**：生产 HEAD `99dc4cd`（本地文档/清洗提交在其后）。tag `archive-tests-scripts-20261211` 归档全部旧测试与大部分 `scripts/`；tracked Python **206,637 → 95,556 行（-111,081 / 53.76%）**，306 文件（生产 298 / 95,383，`tests/rules` 8 / 173）。现役门禁 `python -m pytest tests -q` **23 passed**（规则契约 12 + 并行支付 11）。核验：health/ready 200、服务 active、重启后 0 ERROR/Traceback、openapi `165 路径 / 200 操作`、前端 200。
 - **主动线（已修根因）**：4 worker 状态分裂（聊天 worker 清零、scheduler 旧内存 4 → `unanswered_limit` 连续 13 次）已由 `ASEHub.on_chat` 立即落盘 + `refresh_interaction_from_disk` 闸位回灌 + scheduler `force=True` 刷新根治；`PROACTIVE_TICK_WINDOW=09:00-22:00` 已写生产 env 并生效。重启后 09:31:01 首个 per-user tick 正常，用户 2 状态 `unanswered_streak=0 / replied_since_proactive=true`；无 `unanswered_limit`。LLM 仍会按语义返回 should=False（刚聊过/早上太早），不是旧状态锁死。
 - **Redis（已部署并接线）**：生产 `redis 7.2.15-5.oc9` active、PONG；`.env` 的 `REDIS_HOST/PORT/DB/ENABLED` 已被应用进程加载；venv 读写探针 `backend=redis`、set/get 命中，清理后 `dbsize=0`；LLM 缓存使用 Redis（`cache/llm_cache.py`），跨 4 worker 共享。应用日志下一次 cacheable 调用会打印 `LLM缓存已启用，backend=redis`。
 - **搜索**：Bing RSS 为第一后端（免 Key），生产实测「昆明 天气」返回 3 条真实结果；失败降级 Bing HTML → DuckDuckGo。
 - **供应商**：nex 已从三处真源移出（`llm_providers.json` / `system.yaml` / `DEFAULT_FALLBACK_CHAIN`），生产加载 `.env` 后实测 active `['agnes','zhipu','xunfei','baidu']`；每轮少一次 402 空跳。
-- **门禁**：ruff 全仓 0；生产包 compileall 通过；前端 vitest **291/42**（减半前实测，前端未动）；Python 全量 pytest 需从归档 tag 恢复后才有。
-- **遗留**：① 主动线最终验收看下一次 should=True 的真实投递；② openapi 比 v1.76 文档多 2 路径/2 操作，待端点对账；③ 减半的代价（CI 无后端测试/E2E）已由用户明确授权；④ `4324c79` 未拉生产（仅 CI 文件）。
+- **门禁**：ruff 全仓 0；生产包 compileall 通过；前端 vitest **291/42**（前端未动）；Python 全量 pytest 需从归档 tag 恢复后才有。
+- **遗留**：① 主动线最终验收看下一次 should=True 的真实投递；② 部署后暂无新聊天样本，端到端 p50 未重测；③ 减半的代价（CI 无后端全量测试/E2E）已由用户明确授权，现役只保留规则契约；④ 并行支付窗口的未跟踪/未提交文件未纳入本轮提交。
 
 - **代码状态（2026-11-22 22:40）**：**三端一致 @ `2e1989f9`**——v1.75 对抗验收 28 条修复批（27 文件修改 +3549/−389 + 新增 3 文件）经 `9dfe9d6`（代码+测试）+ `2e1989f`（文档）提交，push `89065c1..2e1989f` → 服务器 ff-only pull（35 文件 +4112/−398）→ `remote_deploy.sh`（前端 670ms、迁移闸 `already_applied` no-op、nginx reload）。**核验**：health/ready 200（直连 127.0.0.1:8000）、openapi **208/250**（与本地一致）、重启窗口 0 ERROR/0 Traceback、nginx 前端 200、4 关键文件 blob 哈希 4/4 一致。⚠️ 健康核验必须直连 `127.0.0.1:8000`——**8001 是 fastrun 容器**（docker-proxy），勿误探。上一生产锚点 @ `308ae3a8`（v1.74）。
 - **本批（v1.75 对抗验收 28 条修复，七域全闭环）**：网关熔断冷却上界 600s + local overlay 拷 `api_base`/`model`（H1/M1/L1）｜称呼裸词保守保留 + 显式「叫你X」才迁移（M13/L4/L5）｜`utils/runtime_env` 环境判定下沉、版本闸不再导 api 包（M10/L7/L8/L9）｜`needs_reauth` 终态探针 + 登录降级对象摘除 + 前端重新扫码引导（H4/M9/L6）｜purge 脚本 persona TEXT scope / chroma / 作业账残留扫描六面补全（H2/M3/M4/M5/L2+EXTRA-1）｜提醒线 `guard_category` 豁免历史闸 + 流式首行回声闸序修正（H3/M6/M7/M8/L3）｜主动线强弱标记 + topic 追问限无计划路径 + 内容拦截不计熔断（M2/M12/M11/L10/L11）。复核 **7/7 一次通过、零残留**。

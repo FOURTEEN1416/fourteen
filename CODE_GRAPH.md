@@ -1,5 +1,7 @@
 # 代码图谱 — unique-you (唯一的你) **v3.8.41**（2026-11-14 文档清理批 · 现状对齐口径）
 
+> **⚠️ 2026-12-11 现状覆盖（优先于本文件以下全部读数）**：代码减半 + 淘汰批 + 全仓清洗后，tracked Python **306 文件 / 95,556 行**（生产 298 / 95,383，`tests/rules` 8 / 173）；生产代码 @ `99dc4cd`；生产 openapi **165 路径 / 200 操作**；Python 全量测试已归档，现役仅 `tests/rules` 12 例（+ 并行支付窗口 11 例）。本文件以下 §1 的 671 文件 / 189,870 行、249/207 端点、317 测试文件等均为 **2026-11-14 历史快照**，不要再作为当前规模引用；现行模块清单看 `docs/CODEMAPS/MODULES.md`、`docs/CODEMAPS/BACKEND.md`。
+
 > **v3.8.41（2026-11-14 文档清理批 · 现状对齐）**：版本头与规模读数对齐当前代码实况——HEAD **`83e8321`**（v1.72；工作区含并行域在制品；`origin/main` **`528644e`**，本地领先 **6 提交**=`c2a4736`→`83e8321`，构成=B-0 规模治理 + B-1→B-4 单一个体架构 + 复核清理 + v1.71 Speaker + v1.72，未 push/未部署）；生产 @ **`cbb82aa`**（v1.70，2026-11-09 三端部署）。**测试 317 文件 / 5028 通过 + 2 跳过 / 收集 5030 / 0 失败**；前端 **283/42** + tsc 0；徽章 **5312**；角色卡 **45**；端点沿用 **249/207**（v1.69.1 实测，v1.70–v1.72 未改路由）；`speaker/` **5 文件 / 592 行**（v1.71 统一出口）。
 > **上一版本：v3.8.40（2026-11-08 待办清零批 · 已三端部署 @ `b30987c`）**：**端点零新增**（v1.68 语音文件卡片 + v1.69 发送链收口两批未动路由，实测仍 **249/207**；生产 openapi 实测 **207 路径 / 249 操作**吻合）。**规模读数全量回扫**（读数命令本批实跑 @ `32f706d`，工作树干净）：Python tracked **633 文件 / 177,041 行**（磁盘 795 / 215,603）；测试 **295 文件 / 4646 通过 + 2 跳过 / 收集 4648 / 0 失败**（四分块 4631 + v1.68 新增 `test_voice_delivery_as_file_20261108.py` 15 例补跑）；前端 **283/42** + tsc 0；徽章 **4930**（`README.md:11` 同步）；角色卡 **45**（persona 公式 2×45+13=103）；utils 27→**30**、wechat_direct 5→**6**、frontend/src 154→**147**、页面 20→**18**、store 6→**4**；sqlite.db **42 表**。
 > **v3.8.39（2026-11-08 D-A/D-B/D-C 个人偏好收归「用户 × 角色」批 · 已随 `b30987c` 三端部署）**：per-user 偏好层整体退役——`GET/POST /api/user/reply-mode`（2）、`GET/POST/PUT/DELETE /api/user/humanize`（4）、`DELETE /api/humanize/config`（1）、`GET/POST/DELETE /api/user/proactive-config`（3）、`POST /api/user/proactive/pause`（1）**共 11 条路由删除**（training 子路由 30→**19**）；替代 owner = `utils/character_settings.py`（`user_character_settings` 快照，`GET/PUT/DELETE /api/characters/{id}/my-settings`）+ 运行时解析链「快照 → 全局默认 → 内置兜底」。**端点 260/211 → 249/207 实测**（`APIRoute` 249 / 唯一路径 207 / `len(app.routes)` 253；方法 **119 GET / 89 POST / 19 PUT / 22 DELETE**）；`training` tag 27→**19**，新增 `character-settings` tag **3**。删除清单与 owner 追认事项见 `docs/DELETION_LOG.md` 2026-11-08 条目。
@@ -158,28 +160,16 @@ character-templates 2 │ emotion 2 │ (untagged) 1 │ stats 1 │ vital-signs
 **按定义模块的端点归属**（`inspect.getmodule(route.endpoint)` 实测，合计 214 + 30 + 5 = **249**）：
 
 ```
-api/routers/（27 文件，214 端点）
-  character_routes 22 │ training_routes 19 │ misc_routes 17 │ auth_routes 13
-  safety_routes 12 │ chat_routes 11 │ personality_routes 10 │ admin_routes 8
-  clone_routes 8 │ knowledge_routes 8 │ wechat_channel_routes 8 │ wechat_routes 8
-  users_routes 7 │ announcement_routes 6 │ llm_providers_routes 6
-  mimo_voice_routes 6 │ storyline_routes 6 │ tools_routes 6 │ voice_routes 6
-  agent_plane_routes 5 │ memory_routes 5 │ invite_routes 4
-  character_settings_routes 3 │ persona_card_routes 3 │ topic_routes 3
-  character_template_routes 2 │ emotion_routes 2
-shisi/api/（8 个带路由文件，30 端点）
-  character 7 │ memory 6 │ sticker 5 │ affinity 4 │ emotion_stage 3 │ persona 3 │ stats 1 │ vital_signs 1
-api 非 routers（5 端点）
-  health_routes 3（/api/health /api/ready /api/metrics）
-  qrcode_store 1（/api/wechat/qrcode，admin 兼容面）
-  app_factory 内联 1（/api/shisi/status，untagged）
+2026-12-11 淘汰后（生产 openapi 实测）：165 路径 / 200 操作。
+旧 wechat_routes（8）与 shisi 7 个旧路由文件（affinity/character/memory/persona/stats/sticker/vital_signs）已删除。
+下方 249/207 按模块拆解为 2026-11-14 历史快照，不再作为当前路由清单维护。
 ```
 
 ### 4.3 shisi/ — Clean Architecture 重构（核心域）
 
 | 子包 | 职责 | 关键类（源码核对） |
 |------|------|--------------------|
-| `application/` | 应用服务 | **ShisiMemoryService**、**PersonaService**（`rag_context` 消费 `orchestrator.context_budget.dedup_rag_snippets` 去重；**4B schema 往返**：`behavior_patterns`/`honesty_boundary` 默认 `:518-519` + 卡回读 `:572-573`）、**MigrationService**、**PromptService**、**ShisiKnowledgeAdapter**（⚠️ 旧文所列 `CharacterService` 已于批6b 删除，现无此类） |
+| `application/` | 应用服务 | **ShisiMemoryService**、**PersonaService**（`rag_context` 消费 `orchestrator.context_budget.dedup_rag_snippets` 去重；**4B schema 往返**：`behavior_patterns`/`honesty_boundary` 默认 `:518-519` + 卡回读 `:572-573`）、**ShisiKnowledgeAdapter**、`persona_context`（⚠️ `MigrationService` / `PromptService` / `CharacterService` 已删，现无这些类） |
 | `character/` | 角色卡完整子系统 | **`CharaCardV2`**（模型）+ 解析链 `CharaCardV2Parser` / `AiyuPromptsParser` / `SillyTavernParser` / `ParserDispatcher`；`PersonaImporter` / `PersonaExporter`；`CharacterManager`；`png_codec`（模块函数 + `PNGCodecError`，**无 `PNGCodec` 类**）；Store / Validator / models |
 | `core/models/` | 领域模型 | `AffinityLevel`、`CharacterId`、`EmotionalState`、`EmotionType`、`PersonaProfile`、**`CharacterAggregate`**（**4B：`behavior_patterns` 字段 `:51` + before-validator `:76-82` + `_behavior_rules_block` `:199/:299`——两字段皆空时整段省略**） |
 | `core/ports/` | 端口协议 | `CharacterRepository`（Protocol） |
@@ -193,8 +183,7 @@ api 非 routers（5 端点）
 | `storyline/` | 剧情线 | `StorylineEngine`（+ `StorylineState` / `StageTransition`）、detector、config |
 | `emotion_stage/` | 情感阶段 | **`EmotionStageEngine`**、event_dispatcher、stage_config |
 | `vital_signs/` | 生命体征 | `VitalSignsEngine` / `VitalSignsState`、`emotion_mapping`、`vital_prompt` |
-| `sticker/` | 表情包 | `StickerManager`、`EmotionRecommender`、`SafetyCheck`、`Importer`、default_provider |
-| `voice/`（shisi） | 语音 | `CharacterVoiceManager`（+ `CharacterVoiceSpec`）、`VoiceEnhancer`（EmotionVoiceMapper 已删） |
+| `voice/`（shisi） | 语音 | `CharacterVoiceManager`（+ `CharacterVoiceSpec`）；`VoiceEnhancer` 已随 `emotion_tts.py` 删除 |
 | `wechat/` | 微信集成 | **仅 `sticker_adapter.py`**（CommandHandler/CommandParser/ProactiveMessenger 已于 2026-09-17 删除） |
 | `vault/` | 数据收集 | `VaultCollector` / `CollectLoop`、`_persona_adapter` |
 | `ase/` | 场景叙事 | **仅 `__init__` 文档桩**（`trigger_engine` 死桩 2026-09-21 删除，SceneNarrator/TriggerEngine 均不存在） |
@@ -368,7 +357,7 @@ tools/
 | `utils/` | **31** | 共享真源包：**`proactive_config.py`（500 行——主动调度字段表 `FIELDS` `:110` / `ENGINE_KEYS` `:142` / `effective` `:465` 的「全局默认 + 角色快照」合并唯一 owner；per-user 覆盖层与墓碑机制已于 2026-11-08 退役，§4.17）**、**`topic_state.py`（2183 行，话题状态机唯一 owner，§4.12）**、`stream_guard.py`（597 行：`IncrementalReplyGuard` `:207` + `read_stream_mode()` `:157` / `true_streaming_enabled()` `:165`）、`prompt_sanitize.py`（**1268 行**：`terminal_reply_guard` `:1163`、`_extract_user_anchor_sentences` `:325`、`scrub_history_rows` `:992`、`TOPIC_CONTINUITY_RULE_SOFT` `:630`）、`reply_mode.py`（**235 行**：`DEFAULT_REPLY_MODE` `:54`、`read_reply_mode(user_key, character_id)` `:141`（快照 → 全局默认 → immersive；`user_reply_mode` 读层已退役）、**`_STAGE_DIRECTION_RE` `:67` 四形态单一真源（圆括号/星号/`[]`/`【】`，c3ede77）**）、`character_settings.py`（**584 行，「用户 × 角色」全量快照唯一 owner，D-A 的替代真源**）、`character_overrides.py`（公开卡「每人一份」私人覆盖 `user_character_overrides`，v1.64 P2/P3）、`character_helpers.py`（CSP 行为蒸馏清洗与渲染 §4.14）、`humanize_config.py`（**443 行**；`HUMANIZE_FIELDS` 声明式字段表 `:108`，`DEFAULTS` `:132` / `INT_BOUNDS` `:135` / `WRITABLE_FIELDS` `:141` 全派生；`read_humanize(user_key, character_id)` 快照 → 全局 → 默认，`user_humanize` 读层已退役）、`humanize_read_delay.py`（**119 行**，`compute_read_delay_ms` `:79`）、`humanize_typo.py`（**54 行**，可选口误，`typo_rate` 默认 0）、`humanize_delivery.py`（**221 行**，主动拆条 2–4 段 + 段间节奏，两投递点共用）、`session_key.py`（165 行）、`address_terms.py`（237 行）、`local_time.py`、`project_paths.py`、`llm_bridge.py`、`json_state.py`、`async_utils.py`、`deletion_guard.py`、`inbound_context.py`、`fallback_lines.py`、`affinity_state.py`、`character_resolver.py`、`bootstrap.py`、`emotion_state.py`、`health_check.py`、`important_dates.py` |
 | `context/` | 2 | `world_info_provider.py`（世界书/lorebook） |
 | `multimodal/` | 3 | `image_attachment.py`（入站图片归一化，magic bytes，不落盘）、`multimodal_processor.py` |
-| `clone_training/` | 4 | `data_cleaner` / `data_extractor` / `style_analyzer`（weclone_adapter 已删） |
+| `clone_training/` | 2 | `style_analyzer` / `__init__`（`data_cleaner` / `data_extractor` / `weclone_adapter` 已删） |
 | `observability/` | 8 | metrics / health / logging_setup / sentry / graceful_shutdown / config_manager / config_models |
 | `plugins/` | 2 | `weather.py`（外部数据源插件位） |
 | `scripts/` | **21** | 运维/迁移脚本（`rebuild_knowledge_index.py`、`migrate_legacy_wechat_channel.py`、`link_identities.py` 等；本批新增 `regression_gate.py`（263 行，四分块 pytest + vitest + tsc + ruff 串行门禁）与 `audit_voice_bindings.py`（60 行，音色归属只读审计）） |

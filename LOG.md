@@ -7,6 +7,16 @@
 
 ---
 
+## 2026-12-11 — 全仓整理清洗批（缓存/空包/死引用/错误口径）
+
+- **盘点与删除**：清理全仓 `__pycache__`、`.pytest_cache`、`.ruff_cache`、根 `playwright-report`、`frontend/test-results`；删除归档后遗留空目录 `tests/api`、`tests/core`、`tests/golden`。未动 `data/`、`marketing/`、`.browser_profile`、`.zcode`、`backups/`、用户参赛材料等私有/运行数据。
+- **零引用模块**：删除 `utils/bootstrap.py`（28 行，零导入，main.py 自带日志配置）、`shisi/wechat/`（空包，仅 docstring）、`shisi/infrastructure/migration/`（3 文件，`migration_service.py` 删除后零消费者；生产迁移仍走 `shisi/migrations.py::run_migrations`）。
+- **死代码/死配置**：删除 WebSocket 四个零调用事件广播方法、微信连接器零生产者 `sticker` 分支、`/api/shisi/status` 中已删模块（sticker/voice/analytics/training）状态位；删除 `config/shisi.yaml` 整个死 `voice` 块、`config/system.yaml` 死 `sticker` 块、`shisi/config.py` 死 sticker 环境映射、`shisi/migrations.py` 两张死表与索引、`clone_training` 失效注释。
+- **运行时日志噪音**：`api/run_api.py` 第二个 `scripts.migrate_legacy_wechat_channel` 也改为可选导入，归档后每次启动不再打印“同步失败”警告。
+- **文档收口**：README / HANDOFF / CODE_GRAPH / CODEMAPS / AGENTS 测试口径 / ARCHIVE / READING_REPORT 统一到淘汰批后现状；旧 `wechat_routes`、7 个 shisi 旧路由、sticker/stats/voice 旧模块引用全部标注或移除；AGENTS §8 的多窗口脚本改为归档后的手工命令。
+- **口径勘误（重要）**：此前 `170,020 → 84,896（50.066%）` 是 `xargs` 分批截断的低估。逐文件按 `git ls-tree` 统计：原始 **206,637 行 / 700 文件**；首批后 **95,740 行 / 311 文件**；本轮清洗后 **95,556 行 / 306 文件**（生产 298 / 95,383，`tests/rules` 8 / 173）。累计减 **111,081 行（53.76%）**；其中测试 108,783 → 173、脚本 7,372 → 312，生产代码仅 97,854 → 95,383（-2.53%）。
+- **验证**：`python -m pytest tests -q` **23 passed**（`tests/rules` 12 + 并行支付 11；需 `JWT_SECRET` 且 FastAPI <0.137）；`ruff check .` 0；`compileall` 通过；前端 `tsc --noEmit` 0、`vitest 291/42`。并行支付窗口的未跟踪/未提交文件未纳入本批，`AGENTS.md` 的大型并行改写也未夹带提交。
+
 ## 2026-12-11 — 代码减半执行 + 主动线/Redis/搜索/nex 收口（已三端部署 @ 5329083 / d6e280f）
 
 - **触发**：用户在“删 tests/scripts 才能凑一半”的说明上先后批注「允许删除」「执行删除」，并同时批准主动线并行修复、Redis 部署、nex 移出、搜索换免费方案。

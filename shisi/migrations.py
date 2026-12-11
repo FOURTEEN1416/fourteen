@@ -90,23 +90,6 @@ _MIGRATIONS: list[Migration] = [
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
         FOREIGN KEY (character_id) REFERENCES characters(character_id)
     )""",
-    """CREATE TABLE IF NOT EXISTS stickers (
-        sticker_id TEXT PRIMARY KEY,
-        category TEXT NOT NULL,
-        emotion_tags TEXT NOT NULL,
-        file_path TEXT NOT NULL,
-        format TEXT NOT NULL DEFAULT 'png',
-        character_id TEXT,
-        created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    )""",
-    """CREATE TABLE IF NOT EXISTS character_stickers (
-        character_id TEXT NOT NULL,
-        sticker_id TEXT NOT NULL,
-        unlock_threshold INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (character_id, sticker_id),
-        FOREIGN KEY (character_id) REFERENCES characters(character_id),
-        FOREIGN KEY (sticker_id) REFERENCES stickers(sticker_id)
-    )""",
     """CREATE TABLE IF NOT EXISTS vital_signs_state (
         character_id TEXT PRIMARY KEY,
         heart_rate REAL NOT NULL DEFAULT 72.0,
@@ -149,7 +132,6 @@ _MIGRATIONS: list[Migration] = [
     """CREATE INDEX IF NOT EXISTS idx_affinity_records_cid ON affinity_records(character_id)""",
     """CREATE INDEX IF NOT EXISTS idx_affinity_audit_cid ON affinity_audit(character_id)""",
     """CREATE INDEX IF NOT EXISTS idx_affinity_unlocks_cid ON affinity_unlocks(character_id)""",
-    """CREATE INDEX IF NOT EXISTS idx_stickers_category ON stickers(category)""",
     """CREATE INDEX IF NOT EXISTS idx_memory_fav_cid ON memory_favorites(character_id)""",
     """CREATE INDEX IF NOT EXISTS idx_memory_forwards_to ON memory_forwards(to_character)""",
     """CREATE INDEX IF NOT EXISTS idx_memory_recycle_cid ON memory_recycle_bin(character_id)""",
@@ -184,7 +166,7 @@ _MIGRATIONS: list[Migration] = [
 def get_table_names() -> list[str]:
     return [
         "characters", "affinity_records", "affinity_unlocks", "affinity_audit",
-        "emotion_stage_state", "stickers", "character_stickers",
+        "emotion_stage_state",
         "vital_signs_state", "memory_favorites", "memory_forwards", "memory_recycle_bin",
         "shisi_schema_version", "characters_v2",
         "user_persona", "user_persona_snapshots",
