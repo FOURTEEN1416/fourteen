@@ -119,3 +119,22 @@
 | 恢复方式 | 改 yaml 两行或 `POST /api/safety/config?enabled=true`（admin），代码路径保留 |
 
 门禁：`pytest tests -q` 52 passed（新增 2 例钉死"关闭态全放行"与"默认配置护栏为关"）。
+
+---
+
+## 7. 再裁决（2026-12-11 21:45）：整段删除 + 酒馆模式
+
+用户要求"彻底清除安全护栏，只留 AI 自述防护，伴侣要像酒馆一样、面向成人化"。第 6 节的"配置关闭"升级为代码级删除：
+
+| 项 | 处置 |
+|----|------|
+| `security/content_safety.py` / `api/state/safety_log.py` | 删除 |
+| `/api/safety/{stats,log,config}` | 删除（前端安全页改静态说明，e2e 用例改写） |
+| `stream_guard.build_safety_check` / `safety_check` 钩子 | 删除 |
+| 编排层 `check_input` / `check_output` | 删除（输入输出都不再有任何拦截） |
+| `config.safety.*_filter_enabled` / `self_harm_intervention` | 删除字段 |
+| **AI 自述防护** | **保留**（`detect_hard_violation` / `sanitize_reply_text` / `_strip_self_as_ai`） |
+| PII 匿名 / 加密 / 提示注入检测 | 保留（非内容审核） |
+| 新增 | `utils/tavern_mode.py::TAVERN_RULE` 注入 system prompt：角色第一人称、不出戏、角色卡唯一真源、允许成人向亲密、不回避不说教、连续记忆、不替对方写 |
+
+门禁：`pytest tests -q` **42 passed**（−10 安全契约）；ruff 全绿；前端 `tsc --noEmit` 通过；`vitest SettingsSecurity` 1 passed。

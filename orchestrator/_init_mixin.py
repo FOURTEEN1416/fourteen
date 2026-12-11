@@ -10,7 +10,6 @@ from llm_provider import get_llm
 from my_character.emotion_engine import EmotionEngine
 from observability.config_manager import ConfigManager
 from observability.health import health_checker
-from security.content_safety import ContentSafetyFilter
 from security.encryption import EncryptionManager
 from security.pii_anonymizer import PIIAnonymizer
 from security.prompt_injection import PromptInjectionDetector
@@ -69,13 +68,6 @@ class _InitPhasesMixin:
         self.components["config"] = ConfigManager(config_dir=config_dir)
         self.components["health"] = health_checker
         cfg = self.components["config"].config
-        self.components["safety"] = ContentSafetyFilter(
-            enabled=bool(
-                cfg.safety.input_filter_enabled or cfg.safety.output_filter_enabled
-            ),
-            input_enabled=bool(cfg.safety.input_filter_enabled),
-            output_enabled=bool(cfg.safety.output_filter_enabled),
-        )
         self.components["pii"] = PIIAnonymizer(
             enabled=cfg.safety.pii_anonymizer_enabled
         )
@@ -91,7 +83,6 @@ class _InitPhasesMixin:
             models_config=cfg.llm.models_priority,
             config=cfg.llm,
         )
-        self.components["safety"].llm_gateway = self.components["llm"]
         self.components["injection"].llm_gateway = self.components["llm"]
     def _init_emotion_persona_tone(self, cfg: Any, fusion_cfg: dict, config_dir: str) -> None:
         emotion_fusion = fusion_cfg.get("emotion", {})

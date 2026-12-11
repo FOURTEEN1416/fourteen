@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-from api.state import SafetyLogManager, ToolHistoryManager, TrainingStateManager
+from api.state import ToolHistoryManager, TrainingStateManager
 
 
 class _APIDeps:
@@ -15,7 +15,6 @@ class _APIDeps:
         self.gf: Any = None
         self.training_mgr = TrainingStateManager()
         self.tool_history_mgr = ToolHistoryManager(maxlen=1000)
-        self.safety_log_mgr = SafetyLogManager(maxlen=2000)
         self.wechat_status_cache: dict = {"data": None, "ts": 0.0}
         self.WECHAT_STATUS_TTL = 5.0
         self._clone_mgr = None
@@ -57,12 +56,6 @@ class _APIDeps:
                     from shisi.voice.character_voice import CharacterVoiceManager
                     self._character_voice_mgr = CharacterVoiceManager()
         return self._character_voice_mgr
-    def get_safety(self):
-        if self.orch:
-            if hasattr(self.orch, 'components'):
-                return self.orch.components.get("safety")
-            return getattr(self.orch, '_safety', None)
-        return None
     def get_wechat_connector(self):
         from wechat_direct import get_connector
         return get_connector()

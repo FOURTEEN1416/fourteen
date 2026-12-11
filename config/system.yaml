@@ -82,8 +82,6 @@ proactive:
   use_llm_generation: true
 
 safety:
-  input_filter_enabled: false
-  output_filter_enabled: false
   pii_anonymizer_enabled: true
   encryption_enabled: true
   prompt_injection_detection: true

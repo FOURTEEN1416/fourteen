@@ -57,13 +57,10 @@ class ProactiveConfig(BaseModel):
     freq_low_daily: int = 3
     freq_min_weekly: int = 1
 class SafetyConfig(BaseModel):
-    input_filter_enabled: bool = True
-    output_filter_enabled: bool = True
     pii_anonymizer_enabled: bool = True
     encryption_enabled: bool = False
     encryption_key_env: str = "AI_GF_ENCRYPTION_KEY"
     prompt_injection_detection: bool = True
-    self_harm_intervention: bool = True
 class ToolsConfig(BaseModel):
     enabled: bool = True
     execution_timeout_seconds: float = 10.0

@@ -184,12 +184,6 @@ export function psychLiwc(characterId?: string) {
   return client.get('/psych/liwc', { params: { character_id: characterId } })
 }
 
-// ── Safety Panel ──
-
-export function safetyStats() { return client.get('/safety/stats') }
-export function safetyLog(limit = 50) { return client.get('/safety/log', { params: { limit } }) }
-export function safetyConfig(enabled: boolean) { return client.post('/safety/config', null, { params: { enabled } }) }
-
 // ── RAG Knowledge Base ──
 
 export function ragStats() { return client.get('/rag/stats') }

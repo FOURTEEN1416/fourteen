@@ -7,6 +7,16 @@
 
 ---
 
+## 2026-12-11 — 安全护栏整段删除 + 酒馆模式（用户裁决：彻底清除，只留 AI 自述防护）
+
+- **裁决**：用户要求"彻底清除安全护栏，只留 AI 自述这种防护，AI 伴侣要像酒馆一样、面向成人化"。上一批的"配置关闭"升级为**代码级删除**。
+- **删除清单**：`security/content_safety.py`（整文件）、`api/state/safety_log.py`、`tests/rules/test_safety_input_soft_contract.py`、`/api/safety/{stats,log,config}` 三端点、`deps.get_safety` / `safety_log_mgr`、`config_manager` 的 safety live-apply 与三个配置字段（`input_filter_enabled` / `output_filter_enabled` / `self_harm_intervention`）、`utils/stream_guard.build_safety_check` 与 `safety_check` 钩子（含 `safety_replacement` 分支）、编排层 `check_input` / `check_output` 全部调用、前端 `SafetyPanelSection` + `useSafetyStats/Log/Config` + `safetyStats/Log/Config` + `SafetyStats/SafetyLogEntry` 类型 + e2e 安全面板用例。
+- **保留（用户点名 + 非内容审核）**：**AI 自述防护**（`my_character.consistency_checker.detect_hard_violation` / `light_sanitize_hard_violation`、`utils/prompt_sanitize.sanitize_reply_text`、`stream_guard._strip_self_as_ai`）、PII 匿名化、加密、提示注入检测。
+- **新增酒馆模式**：`utils/tavern_mode.py::TAVERN_RULE` 由 `_prepare_context` 注入 system prompt（在回复模式指令之后）——角色第一人称在场、不用 AI/助手/模型自我指称、角色卡为唯一人设真源、允许成年人之间自愿的成人向情感与亲密描写、不回避不说教不打断扮演、保持记忆与已确立边界、只写自己的台词与感受。
+- **安全页**：`/settings/security` 改为静态说明（内容安全模块已移除 + 仍在生效的两类防护），不再发 `/api/safety/*` 请求。
+- **门禁（新鲜实跑）**：`pytest tests -q` → **42 passed**（原 52 − 安全契约 10）；`ruff check security orchestrator observability api utils tests` 全绿；前端 `tsc --noEmit` 通过；`vitest run SettingsSecurity` 1 passed；改动文件 `eslint` 0。
+- **说明**：回复风格默认仍是沉浸式（微信真人感）；要更像酒馆（带括号动作/画面描写）把回复模式切到「小说式」即可（`utils/reply_mode.write_reply_mode("novel")` 或设置页）。
+
 ## 2026-12-11 — 安全护栏全量关闭（用户裁决：不需要安全护栏）
 
 - **裁决**：用户明确要求"放开安全护栏，不需要安全护栏"。内容审核（输入/输出关键词拦截、模板兜底、自伤热线注入）**全部关闭**。

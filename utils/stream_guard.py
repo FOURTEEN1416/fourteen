@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -131,7 +130,6 @@ class IncrementalReplyGuard:
         last_turn_age_seconds: float | None = None,
         legal: str = "你",
         forbidden: frozenset[str] | set[str] = frozenset(),
-        safety_check: Callable[[str], str | None] | None = None,
         soft_flush_chars: int = DEFAULT_SOFT_FLUSH_CHARS,
         recent_assistant_messages: list[str] | tuple[str, ...] | None = None,
     ) -> None:
@@ -141,7 +139,6 @@ class IncrementalReplyGuard:
         self.last_turn_age_seconds = last_turn_age_seconds
         self.legal = str(legal or "你")
         self.forbidden = frozenset(t for t in (forbidden or ()) if t)
-        self._safety_check = safety_check
         self._soft_flush_chars = max(1, int(soft_flush_chars))
         self.recent_assistant_messages: tuple[str, ...] = tuple(
             str(t).strip() for t in (recent_assistant_messages or ()) if str(t).strip()
@@ -159,7 +156,6 @@ class IncrementalReplyGuard:
             and float(last_turn_age_seconds) > _TIME_WORD_AGE_THRESHOLD_SECONDS
         )
         self.stop_requested = False
-        self.safety_replacement: str | None = None
     @property
     def emitted_text(self) -> str:
         return self._emitted
@@ -348,12 +344,6 @@ class IncrementalReplyGuard:
         _guard_log("forbidden_vocative", before, s)
         if not s.strip():
             return []
-        if self._safety_check is not None:
-            replacement = self._safety_check(s)
-            if replacement is not None:
-                self.safety_replacement = replacement
-                self.stop_requested = True
-                return []
         from llm_provider.multi_provider_gateway import _is_error_reply
         from utils.prompt_sanitize import _is_extra_error_sentinel
         if not self._emitted and (_is_error_reply(s) or _is_extra_error_sentinel(s)):
@@ -418,21 +408,6 @@ class IncrementalReplyGuard:
         if not stripped and len(text.strip()) < 2:
             return "" if text.strip() in self.forbidden else text
         return stripped or text
-def build_safety_check(safety: Any) -> Callable[[str], str | None] | None:
-    if safety is None:
-        return None
-    def _check(text: str) -> str | None:
-        try:
-            result = safety.check_output(text)
-        except Exception:  # noqa: BLE001
-            return None
-        if getattr(result, "is_safe", True):
-            return None
-        try:
-            return safety.safe_alternative(result.category)
-        except Exception:  # noqa: BLE001
-            return None
-    return _check
 __all__ = [
     "DEFAULT_SOFT_FLUSH_CHARS",
     "DEFAULT_STREAM_MODE",
@@ -440,7 +415,6 @@ __all__ = [
     "STREAM_MODES",
     "STREAM_MODE_BUFFERED",
     "STREAM_MODE_TRUE",
-    "build_safety_check",
     "read_stream_mode",
     "true_streaming_enabled",
 ]

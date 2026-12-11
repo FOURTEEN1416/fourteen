@@ -255,12 +255,6 @@ class ConfigManager:
         return receipt
     _CAPABILITY_DECLARATION: dict[str, dict[str, str]] = {
         "llm": {"status": "live", "reason": "reconfigure_llm 重建请求级网关"},
-        "safety.input_filter_enabled": {"status": "live"},
-        "safety.output_filter_enabled": {"status": "live"},
-        "safety.self_harm_intervention": {
-            "status": "live",
-            "reason": "消费已接线；是否允许用户侧关闭属产品裁决（W6 登记，未自决）",
-        },
         "safety.pii_anonymizer_enabled": {"status": "live"},
         "safety.prompt_injection_detection": {"status": "live"},
         "safety.encryption_enabled": {
@@ -295,19 +289,6 @@ class ConfigManager:
     def apply_live(self, components: dict[str, Any]) -> list[str]:
         cfg = self._config if self._config is not None else self.config
         applied: list[str] = []
-        safety = components.get("safety")
-        if safety is not None and hasattr(safety, "input_enabled"):
-            safety.input_enabled = cfg.safety.input_filter_enabled
-            safety.output_enabled = cfg.safety.output_filter_enabled
-            safety.self_harm_intervention = cfg.safety.self_harm_intervention
-            safety.enabled = (
-                cfg.safety.input_filter_enabled or cfg.safety.output_filter_enabled
-            )
-            applied += [
-                "safety.input_filter_enabled",
-                "safety.output_filter_enabled",
-                "safety.self_harm_intervention",
-            ]
         pii = components.get("pii")
         if pii is not None and hasattr(pii, "enabled"):
             pii.enabled = cfg.safety.pii_anonymizer_enabled

@@ -104,65 +104,24 @@ async function deleteRoleAs(request: APIRequestContext, token: string, id: strin
   expect(res.ok(), '清理临时角色应成功').toBeTruthy()
 }
 
-// ── D1：安全面板真实契约 + 权限隐藏 ─────────────────────
+// ── D1：安全面板已移除（2026-12-11 用户裁决），页面只保留静态说明 ──
 
-test.describe.serial('W11 · 安全面板（D1）', () => {
-  test('viewer：显示本人真实统计与空态，且无 admin-only 开关', async ({ page }) => {
+test.describe.serial('W11 · 安全页（D1 · 已移除）', () => {
+  test('viewer：/settings/security 显示「内容安全模块已移除」，无开关无统计', async ({ page }) => {
     await uiLogin(page, VIEWER)
     await page.goto('/settings/security')
 
-    await expect(page.getByText('内容安全面板')).toBeVisible()
-    // 真实字段（旧实现读 total_detections/today_blocked/block_rate ⇒ 恒 0/—）
-    await expect(page.getByText('累计拦截')).toBeVisible()
-    await expect(page.getByText('近期事件')).toBeVisible()
-    await expect(page.getByText('命中类别')).toBeVisible()
-    // 空结果 ≠ 错误：空库应显示空态文案
-    await expect(page.getByText('暂无安全事件')).toBeVisible()
-    await expect(page.getByText('无法加载安全数据')).toHaveCount(0)
-    // admin-only 开关对 viewer 隐藏（后端 require_role("admin") 继续强制）
+    await expect(page.getByText(/内容安全模块已移除/)).toBeVisible()
     await expect(page.getByText('内容安全过滤器')).toHaveCount(0)
+    await expect(page.getByText('累计拦截')).toHaveCount(0)
   })
 
-  test('后端继续强制：viewer 直调 admin-only 安全开关 → 403', async ({ request }) => {
+  test('后端已下线 admin 安全开关接口 → 404', async ({ request }) => {
     const token = await apiToken(request, VIEWER)
     const res = await request.post(`${API}/api/safety/config?enabled=false`, {
       headers: { Authorization: `Bearer ${token}` },
     })
-    expect(res.status()).toBe(403)
-  })
-
-  test('admin：开关可见且状态真实；业务失败（not_available）不翻转、给 warning', async ({ page }) => {
-    await uiLogin(page, ADMIN)
-    await page.goto('/settings/security')
-
-    await expect(page.getByText('内容安全过滤器')).toBeVisible()
-    await expect(page.getByText('运行中')).toBeVisible()
-
-    // 故障注入：后端以 HTTP 200 + status=not_available 回执（业务失败）
-    await page.route('**/api/safety/config*', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'not_available' }) }),
-    )
-    await page.getByRole('button', { name: '内容安全过滤器开关' }).click()
-
-    // NEW-20③：关闭过滤器是危险方向 —— 先出确认框，确认后才真正发请求
-    await expect(page.getByText('确认关闭内容安全过滤器')).toBeVisible()
-    await expect(page.getByText(/所有用户失去内容安全过滤/)).toBeVisible()
-    await page.getByRole('button', { name: '关闭过滤器' }).click()
-
-    // 绝不假成功：状态保持「运行中」，且给出 warning
-    await expect(page.getByText('运行中')).toBeVisible()
-    await expect(page.getByText('已暂停')).toHaveCount(0)
-    await expect(page.getByText('内容安全开关未生效（后端不可用），设置保持不变')).toBeVisible()
-  })
-
-  test('错误态：500 显示错误与重试，不拿 0 冒充数据', async ({ page }) => {
-    await uiLogin(page, VIEWER)
-    await page.route('**/api/safety/stats*', (route) => route.fulfill({ status: 500, body: '{}' }))
-    await page.goto('/settings/security')
-
-    await expect(page.getByText('无法加载安全数据')).toBeVisible()
-    await expect(page.getByRole('button', { name: '重试' })).toBeVisible()
-    await expect(page.getByText('累计拦截')).toHaveCount(0)
+    expect(res.status()).toBe(404)
   })
 })
 

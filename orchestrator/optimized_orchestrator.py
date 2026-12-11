@@ -269,9 +269,6 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
     def _llm(self):
         return self.components.get("llm")
     @property
-    def _safety(self):
-        return self.components.get("safety")
-    @property
     @staticmethod
     def _run_async(coro) -> Any:
         from utils.async_utils import run_async
@@ -954,7 +951,6 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         turn_id: str = "",
         llm_deadline: float | None = None,
         reply_mode: str | None = None,
-        safety_hint: str = "",
     ) -> dict[str, Any]:
         pe = self.components.get("persona_extractor")
         from persona_extractor.fusion import profile_scope
@@ -1334,8 +1330,6 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         )
         if persona_enhancement:
             system_prompt = f"{system_prompt}\n\n{persona_enhancement}"
-        if safety_hint:
-            system_prompt = f"{system_prompt}\n\n# 安全边界（本轮，仅约束表达方式）\n{safety_hint}"
         affinity_level = self._get_affinity_level(emotion_state)
         llm = current_llm(self.components.get("llm"))
         voice_decision: dict[str, Any] = {}
@@ -1360,10 +1354,12 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             context_lengths["tool"] = len(str(tool_results))
         try:
             from utils.reply_mode import reply_mode_instruction
+            from utils.tavern_mode import TAVERN_RULE
             system_prompt = (
                 f"{system_prompt}\n\n"
                 "# 输出格式（本节优先于角色卡中任何与之冲突的格式要求）\n"
                 f"{reply_mode_instruction(turn_reply_mode)}"
+                f"\n\n{TAVERN_RULE}"
             )
             from shisi.vital_signs.vital_prompt import novel_vital_prompt_section
             vital_section = novel_vital_prompt_section(
@@ -1682,9 +1678,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         if not reply:
             from utils.fallback_lines import get_fallback_line
             reply = get_fallback_line(character_id, "empty_reply", effective_mode)
-        safety = self.components["safety"]
-        checked = safety.check_output(reply)
-        final = reply if checked.is_safe else safety.safe_alternative(checked.category)
+        final = reply
         if effective_mode == "immersive":
             try:
                 from utils.humanize_config import read_humanize
@@ -1810,13 +1804,6 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             history_finished = False
             typing_started = False
             try:
-                safety_result = self.components["safety"].check_input(user_msg)
-                if not safety_result.is_safe:
-                    return {
-                        "reply": await publish(self.components["safety"].safe_alternative(safety_result.category)),
-                        "safety_triggered": True,
-                    }
-                safety_hint = str(getattr(safety_result, "prompt_hint", "") or "")
                 user_msg_clean, _ = self.components["pii"].anonymize(user_msg)
                 is_injection, _, _ = self.components["injection"].detect(user_msg_clean)
                 if is_injection:
@@ -1828,7 +1815,6 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                     emotion_engine=emotion_engine,
                     user_id=user_id,
                     llm_deadline=llm_deadline,
-                    safety_hint=safety_hint,
                 )
                 emotion_state = ctx["emotion_state"]
                 system_prompt = ctx["system_prompt"]

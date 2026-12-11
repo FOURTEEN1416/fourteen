@@ -97,7 +97,6 @@ class _StreamPipelineMixin:
     ) -> dict[str, Any]:
         from utils.address_terms import LEGAL_FALLBACK, resolve_address
         from utils.reply_mode import read_reply_mode
-        from utils.stream_guard import build_safety_check
         character_name = ""
         try:
             from utils.character_resolver import display_name
@@ -119,7 +118,6 @@ class _StreamPipelineMixin:
             ),
             "legal": legal,
             "forbidden": forbidden,
-            "safety_check": build_safety_check((self.components or {}).get("safety")),
             "user_msg": user_msg,
             "recent_assistant_messages": list(recent_assistant_messages or []),
         }
@@ -145,18 +143,6 @@ class _StreamPipelineMixin:
         accepted_end = 0
         reply = ""
         try:
-            safety_result = self.components["safety"].check_input(user_msg)
-            if not safety_result.is_safe:
-                reply = self.components["safety"].safe_alternative(safety_result.category)
-                yield {"type": "token", "content": reply}
-                yield {
-                    "type": "done",
-                    "reply": reply,
-                    "emotion": None,
-                    "process_time": round(time.perf_counter() - stream_start, 3),
-                }
-                return
-            safety_hint = str(getattr(safety_result, "prompt_hint", "") or "")
             user_msg_clean, _ = self.components["pii"].anonymize(user_msg)
             is_injection, _, _ = self.components["injection"].detect(user_msg_clean)
             if is_injection:
@@ -206,7 +192,6 @@ class _StreamPipelineMixin:
                         user_id=user_id,
                         turn_id=pre_turn_id,
                         llm_deadline=llm_deadline,
-                        safety_hint=safety_hint,
                     )
                     emotion_state = ctx["emotion_state"]
                     system_prompt = ctx["system_prompt"]
@@ -285,12 +270,9 @@ class _StreamPipelineMixin:
                             if upstream is not None:
                                 await upstream.aclose()
                     remainder = guard.finish() if guard is not None else full_reply
-                    if guard is not None and guard.safety_replacement and not remainder:
-                        remainder = ""
                     if (
                         guard is not None
                         and not reply
-                        and not guard.safety_replacement
                     ):
                         from utils.outbound_quality import is_action_only_reply
                         if is_action_only_reply(guard.raw_text, turn_reply_mode):
@@ -313,7 +295,7 @@ class _StreamPipelineMixin:
                     should_finalize = (
                         guard is None
                         or bool(remainder)
-                        or (not reply and not guard.safety_replacement)
+                        or not reply
                     )
                     final_text = (
                         self._finalize_reply(
@@ -328,8 +310,6 @@ class _StreamPipelineMixin:
                         if should_finalize
                         else ""
                     )
-                    if guard is not None and not final_text and not reply and guard.safety_replacement:
-                        final_text = guard.safety_replacement
                     if final_text:
                         async for event in _emit(final_text):
                             yield event

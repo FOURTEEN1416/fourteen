@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import client, { api } from '../api/client'
 import { useAuthStore } from '../store/authStore'
 import { useErrorStore } from '../store/errorStore'
-import type { EmotionState, DashboardStats, HealthStatus, WeChatStatus, TrainingProgress, MemoryFact, PsychProfile, PsychResetResult, PsychSnapshot, SafetyStats, SafetyLogEntry, RAGStats, VoiceStatus, PluginsList, ToolHistoryEntry, ProactiveHistoryEntry, MentalHealthSummary } from '../types/api'
+import type { EmotionState, DashboardStats, HealthStatus, WeChatStatus, TrainingProgress, MemoryFact, PsychProfile, PsychResetResult, PsychSnapshot, RAGStats, VoiceStatus, PluginsList, ToolHistoryEntry, ProactiveHistoryEntry, MentalHealthSummary } from '../types/api'
 
 /**
  * 账号维度（W1）：私人查询键必须携带**稳定的账号标识**（`users.id`）。
@@ -100,13 +100,6 @@ export const queryKeys = {
     }
   },
   achievements: (characterId: string) => ['acct', accountScope(), 'achievements', characterId] as const,
-  get safety() {
-    const scope = ['acct', accountScope(), 'safety'] as const
-    return {
-      stats: [...scope, 'stats'] as const,
-      log: [...scope, 'log'] as const,
-    }
-  },
   get rag() {
     const scope = ['acct', accountScope(), 'rag'] as const
     return { stats: [...scope, 'stats'] as const }
@@ -324,28 +317,6 @@ export function usePsychReset() {
   })
 }
 
-export function useSafetyStats() {
-  return useQuery({
-    queryKey: queryKeys.safety.stats,
-    queryFn: () => api.safetyStats().then(r => r.data as SafetyStats),
-    refetchInterval: 15 * 1000,
-  })
-}
-
-export function useSafetyLog(limit = 50) {
-  return useQuery({
-    queryKey: queryKeys.safety.log,
-    queryFn: () => api.safetyLog(limit).then(r => (r.data as { log: SafetyLogEntry[] }).log),
-  })
-}
-
-export function useSafetyConfig() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (enabled: boolean) => api.safetyConfig(enabled).then(r => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.safety.stats }),
-  })
-}
 
 export function useRAGStats() {
   return useQuery({
