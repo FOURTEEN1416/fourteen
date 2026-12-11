@@ -14,7 +14,7 @@
 
 微信扫码就能聊，控制台调角色和语音。基于 LLM 的智能情感陪伴系统。
 
-> **当前状态（2026-12-11 代码减半 + 淘汰批 + 全仓清洗）**：tracked Python **206,637 → 95,556 行（-111,081 / 53.76%）**，306 文件（生产 298 / 95,383 行，`tests/rules` 8 / 173 行）；`tests/` 与大部分 `scripts/` 已归档到 tag `archive-tests-scripts-20261211`（恢复命令见 `ARCHIVE.md`），现役只保留 12 例规则测试。生产业务功能未删，生产代码 @ `99dc4cd`（health/ready 200、Redis `backend=redis`、openapi 165 路径 / 200 操作）。同时：主动线跨 worker 闸位回灌 + 夜间 tick 收敛（`09:00-22:00`）修复“19 天不主动”；搜索改 Bing RSS；nex 从三处供应商链真源移出。批次详情见 `LOG.md`，当前状态见 `docs/HANDOFF_REPORT.md`。
+> **当前状态（2026-12-11 代码减半 + 淘汰批 + 全仓清洗）**：tracked Python **206,637 → 95,556 行（-111,081 / 53.76%）**，306 文件（生产 298 / 95,383 行，`tests/rules` 8 / 173 行）；`tests/` 与大部分 `scripts/` 已归档到 tag `archive-tests-scripts-20261211`（恢复命令见 `ARCHIVE.md`），现役只保留 12 例规则测试。生产业务功能未删，生产代码 @ `83f8217`（health/ready 200、Redis `backend=redis`、openapi 165 路径 / 200 操作、重启后 0 ERROR）。同时：主动线跨 worker 闸位回灌 + 夜间 tick 收敛（`09:00-22:00`）修复“19 天不主动”；搜索改 Bing RSS；nex 从三处供应商链真源移出。批次详情见 `LOG.md`，当前状态见 `docs/HANDOFF_REPORT.md`。
 >
 > **测试口径（2026-12-11）**：现役 `pytest tests -q` **23 passed**（`tests/rules` 12 例 + 并行支付窗口 11 例）；前端 **291 passed / 42 文件** + `tsc --noEmit` 0 错误；ruff 全仓 0 错。Python 全量 5,000+ 例已随 `tests/` 归档，需恢复时执行 `git checkout archive-tests-scripts-20261211 -- tests scripts`。⚠️ **基线随 `config/characters/` 卡数浮动**（该目录被 `.gitignore` 忽略、内容不随 git 复现；历史用例数 = 2 × 卡数 + 13）。
 

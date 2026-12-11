@@ -4,9 +4,9 @@
 > 历史批次全过程见 `LOG.md`（唯一只追加不覆盖文件）；决策拍板见 `docs/DECISION_LEDGER.md`；删除见 `docs/DELETION_LOG.md`。
 > 2026-09-29 文档清理批：原五层历史快照与旧窗口（09-19/09-26）交接正文移除，信息由 `LOG.md` 与 git 历史承载。
 
-## 当前状态快照（2026-12-11：v1.77 代码减半 + 淘汰批 + 全仓清洗，生产 @ `99dc4cd`）
+## 当前状态快照（2026-12-11：v1.77 代码减半 + 淘汰批 + 全仓清洗，生产 @ `83f8217`）
 
-- **代码状态（2026-12-11 全仓清洗批）**：生产 HEAD `99dc4cd`（本地文档/清洗提交在其后）。tag `archive-tests-scripts-20261211` 归档全部旧测试与大部分 `scripts/`；tracked Python **206,637 → 95,556 行（-111,081 / 53.76%）**，306 文件（生产 298 / 95,383，`tests/rules` 8 / 173）。现役门禁 `python -m pytest tests -q` **23 passed**（规则契约 12 + 并行支付 11）。核验：health/ready 200、服务 active、重启后 0 ERROR/Traceback、openapi `165 路径 / 200 操作`、前端 200。
+- **代码状态（2026-12-11 全仓清洗批）**：生产 HEAD `83f8217`（清洗提交已三端部署）。tag `archive-tests-scripts-20261211` 归档全部旧测试与大部分 `scripts/`；tracked Python **206,637 → 95,556 行（-111,081 / 53.76%）**，306 文件（生产 298 / 95,383，`tests/rules` 8 / 173）。现役门禁 `python -m pytest tests -q` **23 passed**（规则契约 12 + 并行支付 11）。核验：health/ready 200、服务 active、重启后 0 ERROR/Traceback、openapi `165 路径 / 200 操作`、Redis PONG、前端 200。
 - **主动线（已修根因）**：4 worker 状态分裂（聊天 worker 清零、scheduler 旧内存 4 → `unanswered_limit` 连续 13 次）已由 `ASEHub.on_chat` 立即落盘 + `refresh_interaction_from_disk` 闸位回灌 + scheduler `force=True` 刷新根治；`PROACTIVE_TICK_WINDOW=09:00-22:00` 已写生产 env 并生效。重启后 09:31:01 首个 per-user tick 正常，用户 2 状态 `unanswered_streak=0 / replied_since_proactive=true`；无 `unanswered_limit`。LLM 仍会按语义返回 should=False（刚聊过/早上太早），不是旧状态锁死。
 - **Redis（已部署并接线）**：生产 `redis 7.2.15-5.oc9` active、PONG；`.env` 的 `REDIS_HOST/PORT/DB/ENABLED` 已被应用进程加载；venv 读写探针 `backend=redis`、set/get 命中，清理后 `dbsize=0`；LLM 缓存使用 Redis（`cache/llm_cache.py`），跨 4 worker 共享。应用日志下一次 cacheable 调用会打印 `LLM缓存已启用，backend=redis`。
 - **搜索**：Bing RSS 为第一后端（免 Key），生产实测「昆明 天气」返回 3 条真实结果；失败降级 Bing HTML → DuckDuckGo。

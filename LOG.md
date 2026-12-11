@@ -16,6 +16,7 @@
 - **文档收口**：README / HANDOFF / CODE_GRAPH / CODEMAPS / AGENTS 测试口径 / ARCHIVE / READING_REPORT 统一到淘汰批后现状；旧 `wechat_routes`、7 个 shisi 旧路由、sticker/stats/voice 旧模块引用全部标注或移除；AGENTS §8 的多窗口脚本改为归档后的手工命令。
 - **口径勘误（重要）**：此前 `170,020 → 84,896（50.066%）` 是 `xargs` 分批截断的低估。逐文件按 `git ls-tree` 统计：原始 **206,637 行 / 700 文件**；首批后 **95,740 行 / 311 文件**；本轮清洗后 **95,556 行 / 306 文件**（生产 298 / 95,383，`tests/rules` 8 / 173）。累计减 **111,081 行（53.76%）**；其中测试 108,783 → 173、脚本 7,372 → 312，生产代码仅 97,854 → 95,383（-2.53%）。
 - **验证**：`python -m pytest tests -q` **23 passed**（`tests/rules` 12 + 并行支付 11；需 `JWT_SECRET` 且 FastAPI <0.137）；`ruff check .` 0；`compileall` 通过；前端 `tsc --noEmit` 0、`vitest 291/42`。并行支付窗口的未跟踪/未提交文件未纳入本批，`AGENTS.md` 的大型并行改写也未夹带提交。
+- **部署**：`83f8217` 已 push；生产 `git pull --ff-only`（99dc4cd→83f8217）→ `remote_deploy.sh` exit 0（前端 build 754ms、UTC 迁移 already_applied、nginx reload）；核验 HEAD `83f8217`、`ai-girlfriend` active、health/ready 200、Redis PONG、openapi `165 路径 / 200 操作`、重启后 200 行日志 0 ERROR/Traceback/ImportError。
 
 ## 2026-12-11 — 代码减半执行 + 主动线/Redis/搜索/nex 收口（已三端部署 @ 5329083 / d6e280f）
 
