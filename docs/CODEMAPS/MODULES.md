@@ -1,6 +1,6 @@
 # 后端业务模块地图
 
-> **✅ 2026-12-11 业务代码瘦身后口径**：tracked Python **299 文件 / 66,894 行**（生产 289 / 66,476，`tests/rules` 8 / 190；`scripts/` 仅 2 文件 / 228 行）；`api/` **50**（tracked routers **25**）、shisi **84**、utils **33**、proactive 15、speaker 5、orchestrator 9、tools 13、my_character 12、persona_extractor 13、observability 8、voice 10、llm_provider 4、security 5、clone_training 2、multimodal 3、wechat_direct 6、plugins 2、cache 3、context 2。生产 openapi **165 路径 / 200 操作**。生产代码 @ `83f8217`（本批待部署）。以下 2026-11-14 的 671 文件 / 189,870 行 / 249 路由为历史快照，仅作追溯。
+> **✅ 2026-12-11 业务代码瘦身后口径**：tracked Python **299 文件 / 66,900 行**（生产 289 / 66,482，`tests/rules` 8 / 190；`scripts/` 仅 2 文件 / 228 行）；`api/` **50**（tracked routers **25**）、shisi **84**、utils **33**、proactive 15、speaker 5、orchestrator 9、tools 13、my_character 12、persona_extractor 13、observability 8、voice 10、llm_provider 4、security 5、clone_training 2、multimodal 3、wechat_direct 6、plugins 2、cache 3、context 2。生产 openapi **165 路径 / 200 操作**。生产代码 @ `d84860b`（已部署）。以下 2026-11-14 的 671 文件 / 189,870 行 / 249 路由为历史快照，仅作追溯。
 
 **最近更新:** 2026-11-14
 **Python 版本:** ≥3.10 | **总文件:** **673** 个 Python 文件（磁盘剔除 `frontend/` 与内嵌 `大创赛报名以及后期发展/`，2026-11-14 实测；git tracked **671**）

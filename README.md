@@ -14,7 +14,7 @@
 
 微信扫码就能聊，控制台调角色和语音。基于 LLM 的智能情感陪伴系统。
 
-> **当前状态（2026-12-11 代码减半 + 业务代码瘦身批）**：tracked Python **206,637 → 66,894 行（-139,743 / 67.63%）**，299 文件（生产 **289 / 66,476 行**，`tests/rules` 8 / 190 行、`scripts` 2 / 228 行）。其中生产代码从 95,383 行降到 66,476 行（**-28,907 / 30.31%**）：全仓删除空行/废话注释/docstring **29,192 行**，并删除零引用 `shisi/infrastructure` 仓储包、`shisi/core` 死契约、`vault.CollectLoop` 与若干死分支。`tests/` 与大部分 `scripts/` 已归档到 tag `archive-tests-scripts-20261211`（恢复命令见 `ARCHIVE.md`），现役 `tests/rules` 12 例 + 并行支付 11 例。生产业务功能未删，生产代码 @ `83f8217`（health/ready 200、Redis `backend=redis`、openapi 165 路径 / 200 操作）。批次详情见 `LOG.md`，当前状态见 `docs/HANDOFF_REPORT.md`。
+> **当前状态（2026-12-11 代码减半 + 业务代码瘦身批）**：tracked Python **206,637 → 66,900 行（-139,743 / 67.62%）**，299 文件（生产 **289 / 66,482 行**，`tests/rules` 8 / 190 行、`scripts` 2 / 228 行）。其中生产代码从 95,383 行降到 66,482 行（**-28,901 / 30.30%**）：全仓删除空行/废话注释/docstring **29,192 行**，并删除零引用 `shisi/infrastructure` 仓储包、`shisi/core` 死契约、`vault.CollectLoop` 与若干死分支。`tests/` 与大部分 `scripts/` 已归档到 tag `archive-tests-scripts-20261211`（恢复命令见 `ARCHIVE.md`），现役 `tests/rules` 12 例 + 并行支付 11 例。生产业务功能未删，生产代码 @ `d84860b`（health/ready 200、Redis `backend=redis`、openapi 165 路径 / 200 操作）。批次详情见 `LOG.md`，当前状态见 `docs/HANDOFF_REPORT.md`。
 >
 > **测试口径（2026-12-11）**：现役 `pytest tests -q` **23 passed**（`tests/rules` 12 例 + 并行支付窗口 11 例）；前端 **291 passed / 42 文件** + `tsc --noEmit` 0 错误；ruff 全仓 0 错。Python 全量 5,000+ 例已随 `tests/` 归档，需恢复时执行 `git checkout archive-tests-scripts-20261211 -- tests scripts`。⚠️ **基线随 `config/characters/` 卡数浮动**（该目录被 `.gitignore` 忽略、内容不随 git 复现；历史用例数 = 2 × 卡数 + 13）。
 
