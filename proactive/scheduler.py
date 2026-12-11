@@ -1794,6 +1794,38 @@ class ProactiveScheduler:
 
         return keys
 
+    def _proactive_tick_window(self) -> tuple[int, int] | None:
+        """解析主动 tick 收敛窗口；未配置或非法 → None（零行为变更）。
+
+        生产建议值 `PROACTIVE_TICK_WINDOW=09:00-22:00`。支持 `9-22` /
+        `09:00-22:00` 两种写法；允许跨午夜（start > end）。
+        """
+        raw = str(os.environ.get("PROACTIVE_TICK_WINDOW", "") or "").strip()
+        if not raw:
+            return None
+        try:
+            start_s, end_s = raw.split("-", 1)
+            start = int(start_s.strip().split(":", 1)[0])
+            end = int(end_s.strip().split(":", 1)[0])
+        except (ValueError, AttributeError):
+            logger.warning("PROACTIVE_TICK_WINDOW 非法（%r），按未配置处理", raw)
+            return None
+        if not (0 <= start <= 23 and 0 <= end <= 24):
+            logger.warning("PROACTIVE_TICK_WINDOW 越界（%r），按未配置处理", raw)
+            return None
+        return start, end
+
+    @staticmethod
+    def _in_proactive_tick_window(window: tuple[int, int], hour: int | None = None) -> bool:
+        start, end = int(window[0]), int(window[1])
+        h = _local_now().hour if hour is None else int(hour)
+        if start == end:
+            return False
+        if start < end:
+            return start <= h < end
+        # 跨午夜：22-6 表示 22,23,0..5
+        return h >= start or h < end
+
     def _check_ase(self) -> None:
         """ASE 主动消息检查（APScheduler同步任务）
 
@@ -1807,6 +1839,17 @@ class ProactiveScheduler:
             return
 
         self.reload_config()
+
+        # 2026-12-11：夜间 tick 收敛。默认关闭（空 env = 零行为变更，既有
+        # 测试/部署不受影响）；生产显式设 `PROACTIVE_TICK_WINDOW=09:00-22:00`。
+        # 静默时段只挡「发」，本闸连「每 5 分钟一次决策调用」一起挡掉。
+        window = self._proactive_tick_window()
+        if window is not None and not self._in_proactive_tick_window(window):
+            logger.debug(
+                "proactive tick 在收敛窗口外，跳过 hour=%s window=%s",
+                _local_now().hour, window,
+            )
+            return
 
         try:
             from proactive.ase_hub import ASEHub
@@ -2444,6 +2487,14 @@ class ProactiveScheduler:
         # D16（2026-10-12「谁扫码谁聊」）：节奏按**账号**聚合（`account_pacing_state`
         # 单一真源）——同 owner 前缀的多条通道取「最近一次投递」与「最近一次
         # 聊天」，消除同账号双通道各记各账、几分钟内连发（生产实证残留根因）。
+        # 2026-12-11 跨 worker 修复：决策前强制回灌一次磁盘闸位。聊天 worker
+        # 已在 on_chat 时立刻落盘 `unanswered_streak=0`；scheduler 若只看自己
+        # 30s 节流后的旧快照，会按 4 连击连续跳过（生产 13 次实证）。
+        if eng is not None:
+            refresher = getattr(eng, "refresh_interaction_from_disk", None)
+            if callable(refresher):
+                with contextlib.suppress(Exception):
+                    refresher(force=True)
         hours, last_proactive_at = account_pacing_state(hub, str(user_key), eng)
         # 节奏双闸（2026-10-12 因果连贯批，生产实证驱动）：①距上次主动投递不足
         # 60min（08:05→08:10 连发实证，模型自述「仅5分钟…还是发」）②用户最后

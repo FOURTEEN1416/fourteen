@@ -37,21 +37,21 @@
       "max_tokens": 8192,
       "temperature": 0.85,
       "stream_enabled": true,
-      "description": "nex-n2.6（OpenAI 兼容），链上第 2 位备选。Base URL 与 API Key 经环境变量 NEX_API_BASE / NEX_API_KEY 注入（或 config/llm_providers.local.json），缺失时自动跳过、不阻塞现有链；调整 fallback_chain 顺序即可改变其优先级。",
-      "enabled": true,
-      "sort_order": 2,
+      "description": "nex-n2.6（OpenAI 兼容）。2026-12-11 用户裁决移出供应商链：生产实测 118 次调用仅 13 次成功（11%），api.mosi.cn 欠费 402 共 109 次，继续留在链上只会增加无谓重试与降级。配置保留以便充值后手动恢复，默认 enabled=false。",
+      "enabled": false,
+      "sort_order": 90,
       "guide": {
         "apply_url": "",
         "free_quota": "以平台实际额度为准",
         "steps": [
           "获取 Nex 平台分配的 API Key 与 OpenAI 兼容 Base URL",
           "设置环境变量 NEX_API_KEY=<key>、NEX_API_BASE=<base_url>（须含版本路径，如 /v1），或写入 config/llm_providers.local.json",
-          "保存设置后，系统按链序在 Agnes 之后、智谱之前使用 nex-n2.6"
+          "保存设置后，系统才会在链序中使用 nex-n2.6（当前默认已移出链；充值后需同时把 enabled 改回 true 并加入 fallback_chain）"
         ],
         "tips": [
           "本供应商使用 OpenAI 兼容协议，Base URL 须包含版本路径（如 /v1）",
           "Base URL 或 API Key 任一缺失时，nex 自动跳过，不影响 Agnes / 智谱等其它供应商",
-          "想调整 nex 的优先级，改 fallback_chain 里的顺序即可（当前：agnes → nex → zhipu → xunfei → baidu）"
+          "想调整 nex 的优先级，改 fallback_chain 里的顺序即可（当前链：agnes → zhipu → xunfei → baidu → deepseek）"
         ],
         "warnings": [
           "git-tracked 配置里 api_key 恒为空；真实密钥只放 .env 或 config/llm_providers.local.json（均已 gitignore）"
@@ -262,7 +262,6 @@
   },
   "fallback_chain": [
     "agnes",
-    "nex",
     "zhipu",
     "xunfei",
     "baidu",

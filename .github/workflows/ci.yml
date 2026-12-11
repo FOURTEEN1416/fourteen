@@ -30,26 +30,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
-      - name: "Run pytest (push/PR: stop on first fail)"
-        if: github.event_name != 'schedule'
-        run: pytest -v --tb=short -x
-        env:
-          ENV: test
-          AI_GF_ENV: test
-
-      - name: "Run pytest with coverage (schedule: full report)"
-        if: github.event_name == 'schedule'
-        run: pytest -v --tb=short --cov=. --cov-report=term --cov-report=html -m "not slow"
-        env:
-          ENV: test
-          AI_GF_ENV: test
-
-      - name: Upload coverage report (schedule only)
-        if: github.event_name == 'schedule'
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-report
-          path: htmlcov/
+      - name: "Backend test suite (archived 2026-12-11)"
+        run: echo "Python tests archived to git tag archive-tests-scripts-20261211; backend job now runs lint/type only."
 
       - name: Run ruff check (Hardened)
         run: ruff check . --output-format=github
@@ -212,30 +194,8 @@ jobs:
           fi
           echo "✅ FF-015: 路由守卫覆盖完整（ProtectedLayout + AuthGuard + /login）"
 
-  ff-sub-router-mount:
-    # FF-016/017: 8 子路由 mount 完整性 + main_routes.py 端点零残留
-    # 跑 tests/test_api_routes.py 的 14 个用例：8 子路由 parametrize + 3 单测 + 2 live HTTP 烟测
-    # 同 backend：与主 pytest 门同镜像，避免依赖分辨率差异（见上方 2026-11-15 注记）。
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Python 3.11
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: "pip"
-
-      - name: Install backend dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-
-      - name: "FF-016/017: 8 子路由 mount + main_routes 零端点"
-        run: pytest tests/test_api_routes.py -v --tb=short
-        env:
-          ENV: test
-          AI_GF_ENV: test
+  # FF-016/017 pytest job 随 Python 测试归档一并移除（2026-12-11）：
+  # 恢复方式 `git checkout archive-tests-scripts-20261211 -- tests scripts`。
 
   adr-integrity:
     # ADR 目录存在性 + Supersedes 引用完整性

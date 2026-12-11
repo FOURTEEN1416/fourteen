@@ -282,6 +282,11 @@ class ASEHub:
         except TypeError:
             # 旧签名无 emotion_state/affinity_level
             eng.on_chat(user_message, reply)
+        # 2026-12-11：用户开口即清零未回复连击——必须**立刻落盘**。旧实现
+        # 只改聊天 worker 的内存，而主动决策在 scheduler worker 读自己的旧
+        # 引擎快照（生产实证：磁盘已 0，scheduler 仍按 4 连续跳过 13 次）。
+        # 这里只落盘单用户状态，低频事件；失败降级 debug，不影响聊天。
+        self.save_engine_state(eng)
 
     def tick(self, user_key: str, hours: float, dry_run: bool = False) -> Any:
         return self.get(user_key).tick(hours, dry_run=dry_run)

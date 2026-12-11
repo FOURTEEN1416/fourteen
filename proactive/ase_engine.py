@@ -761,6 +761,14 @@ _ACCUMULATION_RATE = 0.003        # 每 tick 累加量
 # `last_chat_time`）；其余字段（日配额、冷却、场景日期、频控账本）是本进程
 # 推进量，仍以写者为准——把合并扩到它们会让配额被陈旧写者长期压低。
 _INTERACTION_STATE_KEYS = ("last_user_message", "last_user_interaction", "response_rate")
+# 2026-12-11：跨 worker 共享的「闸位」字段。与交互三字段一起按版本新者胜，
+# 避免 scheduler 用旧内存覆盖聊天 worker 刚清掉的未回复连击。
+_SHARED_GATE_STATE_KEYS = (
+    "unanswered_streak",
+    "replied_since_proactive",
+    "last_delivery_time",
+    "last_sent_time",
+)
 
 
 def _parse_state_time(value: Any) -> datetime | None:
@@ -1890,7 +1898,7 @@ class ASEEngine:
                 if disk_ver is None or self_ver is None or disk_ver <= self_ver:
                     return state
                 merged = dict(state)
-                for key in _INTERACTION_STATE_KEYS:
+                for key in _INTERACTION_STATE_KEYS + _SHARED_GATE_STATE_KEYS:
                     if key in disk:
                         merged[key] = disk[key]
                 adopted.append(merged)
@@ -1901,6 +1909,7 @@ class ASEEngine:
                 # 本进程内存同样采纳（否则下一次 tick 还按陈旧值接地，
                 # 且下一轮落盘又要靠合并兜住）
                 self._apply_interaction_from_state(adopted[0])
+                self._apply_shared_gate_from_state(adopted[0])
                 logger.info(
                     "ASE 落盘时采纳更新盘 user=%s 互动=%s",
                     self._user_key or "-",
@@ -1918,6 +1927,25 @@ class ASEEngine:
             self._last_user_interaction = parsed
         with contextlib.suppress(TypeError, ValueError):
             self.response_rate = float(state.get("response_rate") or 0.0)
+
+    def _apply_shared_gate_from_state(self, state: dict) -> None:
+        """回灌跨 worker 的闸位字段（未回复连击 / 已回复标记 / 投递时间）。
+
+        只在磁盘交互版本更新时调用。时间字段取「新者胜」，避免把内存里更新的
+        投递时间回退；缺失字段保持内存值（旧状态文件无键 ≠ 清零）。
+        """
+        with contextlib.suppress(TypeError, ValueError):
+            self._unanswered_streak = max(0, int(state.get("unanswered_streak", self._unanswered_streak) or 0))
+        if "replied_since_proactive" in state:
+            self._replied_since_proactive = bool(state.get("replied_since_proactive"))
+        for key, attr in (("last_delivery_time", "_last_delivery_time"),
+                          ("last_sent_time", "_last_proactive_time")):
+            parsed = _parse_state_time(state.get(key))
+            if parsed is None:
+                continue
+            current = getattr(self, attr, None)
+            if current is None or parsed > current:
+                setattr(self, attr, parsed)
 
     def _memory_interaction_version(self) -> datetime | None:
         return _parse_state_time(self._last_user_interaction) or _parse_state_time(
@@ -1949,6 +1977,7 @@ class ASEEngine:
         if mem_ver is not None and mem_ver >= disk_ver:
             return False
         self._apply_interaction_from_state(state)
+        self._apply_shared_gate_from_state(state)
         return True
 
     def _load_state(self) -> None:

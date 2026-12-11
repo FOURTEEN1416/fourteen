@@ -47,7 +47,14 @@ npm run build
 log "[4/5] Applying time-caliber UTC migration (cold stop)..."
 systemctl stop ai-girlfriend || true
 cd "${APP_DIR}"
-python scripts/migrate_time_columns_to_utc.py --apply
+if [ -f scripts/migrate_time_columns_to_utc.py ]; then
+    python scripts/migrate_time_columns_to_utc.py --apply
+else
+    # 2026-12-11 代码减半批：迁移脚本已归档到 git tag
+    # `archive-tests-scripts-20261211`；生产已在该 tag 前完成迁移，
+    # 这里只做存在性守卫，避免部署因脚本缺席而失败。
+    log "UTC migration script archived; already applied marker is authoritative."
+fi
 
 log "[5/5] Restarting services..."
 systemctl restart ai-girlfriend

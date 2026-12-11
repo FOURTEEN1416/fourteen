@@ -20,6 +20,7 @@ import logging
 import re
 import time
 import warnings
+import xml.etree.ElementTree as ET
 from typing import Any
 from urllib.parse import quote, urlparse
 
@@ -79,7 +80,7 @@ def _clean_title(title: str, href: str) -> str:
 
 class SearchTool(BaseTool):
     name = "search"
-    description = "搜索网页信息（Bing 为主，DuckDuckGo 为辅）"
+    description = "搜索网页信息（Bing RSS 为主，Bing 网页与 DuckDuckGo 降级）"
     permission_level = "public"
     parameters_schema = {
         "type": "object",
@@ -115,8 +116,8 @@ class SearchTool(BaseTool):
         return {
             "available": available,
             "error": error,
-            "primary": "bing" if bing_ok else ("duckduckgo" if HAS_DDG else ""),
-            "backends": {"bing": bing_ok, "duckduckgo": HAS_DDG},
+            "primary": "bing_rss" if bing_ok else ("duckduckgo" if HAS_DDG else ""),
+            "backends": {"bing_rss": bing_ok, "bing": bing_ok, "duckduckgo": HAS_DDG},
         }
 
     def execute(self, query: str = "", max_results: int = 5, **kwargs) -> ToolResult:
@@ -124,6 +125,14 @@ class SearchTool(BaseTool):
             return ToolResult(False, error="query is required")
 
         errors: list[str] = []
+
+        # 2026-12-11：Bing RSS 作为第一后端。生产日志里 HTML 直抓多次返回
+        # None（反爬/地区跳转），而 RSS 在昆明与生产机均实测 200/10 条、
+        # 无需 API Key。RSS 失败再走原 HTML 直抓，最后 DuckDuckGo。
+        rss = self._bing_rss_search(query, max_results)
+        if rss.success:
+            return rss
+        errors.append(f"bing_rss({rss.error})")
 
         bing = self._bing_search(query, max_results)
         if bing.success:
@@ -137,6 +146,44 @@ class SearchTool(BaseTool):
             errors.append(f"duckduckgo({ddg.error})")
 
         return ToolResult(False, error="搜索暂不可用：" + "；".join(errors))
+
+    def _bing_rss_search(self, query: str, max_results: int = 5) -> ToolResult:
+        """Bing RSS（免费、免 Key、跟随 cn.bing.com 重定向）。"""
+        try:
+            import requests
+            from bs4 import BeautifulSoup
+        except ImportError as e:
+            return ToolResult(False, error=f"缺少依赖: {e}")
+
+        try:
+            resp = requests.get(
+                "https://www.bing.com/search",
+                params={"q": query, "format": "rss"},
+                timeout=10,
+                headers={"User-Agent": _BING_UA},
+                allow_redirects=True,
+            )
+            resp.raise_for_status()
+            root = ET.fromstring(resp.content)
+        except Exception as e:  # noqa: BLE001 - requests/XML 异常族
+            return ToolResult(False, error=f"请求或解析失败: {type(e).__name__}")
+
+        items: list[dict[str, str]] = []
+        for node in root.findall(".//item"):
+            if len(items) >= max_results:
+                break
+            title = (node.findtext("title") or "").strip()
+            href = (node.findtext("link") or "").strip()
+            raw_body = (node.findtext("description") or "").strip()
+            body = BeautifulSoup(raw_body, "html.parser").get_text(" ", strip=True) if raw_body else ""
+            title = _clean_title(title, href)
+            if not (title or body):
+                continue
+            items.append({"title": title, "body": body, "href": href})
+
+        if items:
+            return ToolResult(True, data=items)
+        return ToolResult(False, error="RSS 未解析到结果")
 
     def _bing_search(self, query: str, max_results: int = 5) -> ToolResult:
         """Bing 网页直抓（无需 API Key）。中国大陆可靠性最好：实测 5/5、0.6s、10 条。"""

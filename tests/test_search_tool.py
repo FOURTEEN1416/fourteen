@@ -19,11 +19,21 @@ from tools.builtin.search_tool import SearchTool, _clean_title
 class _FakeResp:
     def __init__(self, text: str, status_code: int = 200):
         self.text = text
+        self.content = text.encode("utf-8")
         self.status_code = status_code
 
     def raise_for_status(self):
         if self.status_code != 200:
             raise RuntimeError(f"HTTP {self.status_code}")
+
+
+_BING_RSS = """<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0"><channel><title>必应：云南警官学院</title>
+<item><title>云南警官学院官方网站</title><link>https://www.ynpc.edu.cn/</link>
+<description>云南警官学院官方门户，含招生、教学与校园新闻。</description></item>
+<item><title>云南警官学院_百度百科</title><link>https://baike.baidu.com/item/x</link>
+<description>云南警官学院是云南省属公安本科院校。</description></item>
+</channel></rss>"""
 
 
 # 真实结构复刻：面包屑 <a> 在 h2 之前
@@ -68,6 +78,27 @@ def test_clean_title_empty():
 
 
 # ─────────── _bing_search ───────────
+
+def test_bing_rss_parses_items_and_strips_html():
+    """2026-12-11：生产 HTML 直抓失稳，RSS 是免费免 Key 的第一后端。"""
+    with patch("requests.get", return_value=_FakeResp(_BING_RSS)):
+        r = SearchTool()._bing_rss_search("云南警官学院", max_results=5)
+    assert r.success
+    assert len(r.data) == 2
+    assert r.data[0]["title"] == "云南警官学院官方网站"
+    assert r.data[0]["href"] == "https://www.ynpc.edu.cn/"
+    assert "招生" in r.data[0]["body"]
+
+
+def test_execute_prefers_bing_rss():
+    tool = SearchTool()
+    with patch.object(tool, "_bing_rss_search", return_value=type("R", (), {"success": True, "data": [{"title": "rss"}]})()) as rss, \
+         patch.object(tool, "_bing_search") as html:
+        out = tool.execute("x", 5)
+    assert out.success and out.data[0]["title"] == "rss"
+    rss.assert_called_once()
+    html.assert_not_called()
+
 
 def test_bing_search_takes_title_from_h2_not_breadcrumb():
     with patch("requests.get", return_value=_FakeResp(_BING_HTML)):
@@ -118,7 +149,9 @@ def test_execute_requires_query():
 
 
 def test_execute_prefers_bing(monkeypatch):
-    """Bing 成功时不应再走 DuckDuckGo。"""
+    """HTML Bing 成功时不应再走 DuckDuckGo。"""
+    from tools.base_tool import ToolResult
+
     tool = SearchTool()
     called = {"ddg": False}
 
@@ -126,6 +159,7 @@ def test_execute_prefers_bing(monkeypatch):
         called["ddg"] = True
         return None
 
+    monkeypatch.setattr(tool, "_bing_rss_search", lambda q, n=5: ToolResult(False, error="rss down"))
     monkeypatch.setattr(tool, "_bing_search", lambda q, n=5: r_ok(q))
     monkeypatch.setattr(tool, "_ddg_search", _ddg)
     r = tool.execute(query="q")
@@ -137,6 +171,9 @@ def test_execute_falls_back_to_ddg(monkeypatch):
     from tools.base_tool import ToolResult
 
     tool = SearchTool()
+    monkeypatch.setattr(
+        tool, "_bing_rss_search", lambda q, n=5: ToolResult(False, error="rss down")
+    )
     monkeypatch.setattr(
         tool, "_bing_search", lambda q, n=5: ToolResult(False, error="bing down")
     )
@@ -153,6 +190,9 @@ def test_execute_reports_both_failures(monkeypatch):
     from tools.base_tool import ToolResult
 
     tool = SearchTool()
+    monkeypatch.setattr(
+        tool, "_bing_rss_search", lambda q, n=5: ToolResult(False, error="E0")
+    )
     monkeypatch.setattr(tool, "_bing_search", lambda q, n=5: ToolResult(False, error="E1"))
     monkeypatch.setattr(tool, "_ddg_search", lambda q, n=5: ToolResult(False, error="E2"))
     monkeypatch.setattr("tools.builtin.search_tool.HAS_DDG", True)
@@ -173,8 +213,8 @@ def test_health_check_self_consistent():
     h = SearchTool().health_check()
     assert {"available", "error", "primary", "backends"} <= set(h)
     assert isinstance(h["backends"], dict)
-    # primary 必须与 backends 自洽
-    assert h["backends"]["bing"] == (h["primary"] == "bing")
+    # primary 必须与 backends 自洽（2026-12-11 起 RSS 为第一后端）
+    assert h["backends"]["bing_rss"] == (h["primary"] == "bing_rss")
     # available 必须与 error 自洽（成功 ⇔ 无错误信息）
     assert h["available"] == (h["error"] == "")
 
