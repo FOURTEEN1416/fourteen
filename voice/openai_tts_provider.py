@@ -1,16 +1,3 @@
-"""OpenAI 兼容 TTS Provider（2026-12-10 多引擎接线批）。
-
-用户反馈「语音引擎也不一定是非要小米的模型」。此前 ``TTSManager`` 只构造
-``MiMoTTSProvider``，``engine`` 配置写死 ``mimo-tts``，等于把语音能力绑在
-单一供应商上。本 Provider 走广泛兼容的 OpenAI ``/audio/speech`` 协议：
-
-    POST {base_url}/audio/speech
-    {"model": "...", "input": "...", "voice": "...", "response_format": "mp3"}
-
-兼容 OpenAI、SiliconFlow、以及大量 OpenAI 兼容网关。它只负责「另一条可用
-的云端出口」，不替换 MiMo 的角色音色能力（角色克隆/设计仍由 MiMo 承担）。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -22,8 +9,6 @@ from .audio_result import SynthesizedAudio
 from .tts_provider_base import TTSProviderBase
 
 logger = logging.getLogger("voice.openai_tts")
-
-# 与 MiMo 一致的情绪 → 语速映射（只取三家通用参数 speed，不伪造音色）
 _EMOTION_SPEED: dict[str, float] = {
     "开心": 1.08,
     "撒娇": 0.95,
@@ -38,15 +23,10 @@ _EMOTION_SPEED: dict[str, float] = {
     "疲惫": 0.9,
     "平常": 1.0,
 }
-
-
 class OpenAITTSProvider(TTSProviderBase):
-    """OpenAI 兼容 ``/audio/speech`` 协议的通用 TTS 出口。"""
-
     DEFAULT_BASE_URL = "https://api.openai.com/v1"
     DEFAULT_MODEL = "gpt-4o-mini-tts"
     DEFAULT_VOICE = "alloy"
-
     def __init__(
         self,
         api_key: str,
@@ -66,15 +46,12 @@ class OpenAITTSProvider(TTSProviderBase):
         self._timeout = float(timeout or 30.0)
         self._extra_headers = dict(extra_headers or {})
         self._last_error: str | None = None
-
     @property
     def name(self) -> str:
         return "openai-tts"
-
     async def synthesize(self, text: str, **kwargs) -> SynthesizedAudio | None:
         if not text or not self._api_key:
             return None
-
         payload: dict[str, Any] = {
             "model": kwargs.get("model") or self._model,
             "input": text,
@@ -90,7 +67,6 @@ class OpenAITTSProvider(TTSProviderBase):
             speed_value = None
         if speed_value is not None:
             payload["speed"] = max(0.25, min(4.0, speed_value))
-
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
@@ -115,10 +91,8 @@ class OpenAITTSProvider(TTSProviderBase):
             self._last_error = str(exc)
             logger.warning("OpenAI TTS 请求异常: %s", exc)
             return None
-
         self._last_error = None
         return SynthesizedAudio(data=body, fmt=self._response_format)
-
     def health_check(self) -> dict:
         available = bool(self._api_key and self._base_url)
         return {

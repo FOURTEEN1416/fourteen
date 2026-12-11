@@ -1,5 +1,26 @@
 # Code Deletion Log
 
+## [2026-12-11] 业务代码瘦身批（空行/注释/docstring + 零引用架构包）
+
+### 依据
+- 用户批注「先删除这个！」指向全仓空行 12,915 / 纯注释 6,652 / docstring 11,813；并明确「功能不变不是不动业务代码，允许重构」。
+- 只删除无运行时消费者的 docstring/注释/空行、零引用架构包、不可达块与死参数；不改业务语义。
+
+### 删除对象
+- 全仓 304 个 tracked Python 文件：模块/类/函数 docstring、纯注释行、行尾注释、空行；保留 shebang/encoding/工具指令/多行字符串内容。共 **29,192 行**（94,251 → 65,059，含 tests/scripts）。
+- 文件：`shisi/core/models/character_id.py`（`CharacterId` 仅包导出，零消费）。
+- 包：`shisi/core/ports/`（`CharacterRepository` 零消费）、`shisi/infrastructure/`（`SQLiteCharacterRepository` 零实例化）。
+- 类：`shisi/vault/collect_loop.py::CollectLoop`（仅包导出，零外部调用）；保留 `VaultCollector`（3 处生产使用）。
+- 块：`proactive/scheduler.py::get_proactive_jitter_seconds` 中 `return 120.0` 后的 9 行不可达配置。
+- 参数：`_reap_expired.id_col`、`curate_facts_rule_based.dup_threshold`、`get_contacts.force_refresh`、`WebPersonaEnricher.firecrawl_api_key`、`BaseTool.dispatch.trace_id`（均全仓零传参）。
+- 导出：`shisi/core/__init__.py`、`shisi/core/models/__init__.py` 移除 `CharacterId`；`shisi/vault/__init__.py` 移除 `CollectLoop`。
+
+### 未删除
+- `shisi/vault/collect_loop.py::VaultCollector`；`shisi/core/conversation_turn.py`；`shisi/core/services/prompt_builder.py`；`api/app_factory.py`/`api/database.py` 的并行支付改动；并行支付未跟踪文件；`data/` 等用户数据。
+
+### 验证
+- `compileall` 通过；`ruff check .` 0；`pytest tests -q` 23 passed；`create_api_app()` 210 操作 / 175 路径（含 payment 11）。
+
 ## [2026-12-11] 全仓整理清洗批（死模块 / 死配置 / 死分支）
 
 ### 依据

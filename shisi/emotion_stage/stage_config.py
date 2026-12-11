@@ -1,5 +1,3 @@
-"""情感阶段配置加载 — 从shisi.yaml加载阶段定义。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -13,19 +11,15 @@ class StageDefinition:
     affinity_min: float
     affinity_max: float
     features: list[str] = field(default_factory=list)
-
-
 @dataclass
 class EmotionStageConfig:
     stages: list[StageDefinition] = field(default_factory=list)
     allow_backward: bool = False
-
     @classmethod
     def from_yaml(cls) -> EmotionStageConfig:
         raw = get_config("emotion_stage")
         if not raw:
             return cls.default()
-
         stages = []
         for s in raw.get("stages", []):
             stages.append(StageDefinition(
@@ -34,12 +28,10 @@ class EmotionStageConfig:
                 affinity_max=s.get("affinity_max", 100),
                 features=s.get("features", []),
             ))
-
         return cls(
             stages=stages,
             allow_backward=raw.get("allow_backward", False),
         )
-
     @classmethod
     def default(cls) -> EmotionStageConfig:
         return cls(stages=[

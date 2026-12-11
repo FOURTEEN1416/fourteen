@@ -1,35 +1,10 @@
-"""
-情绪信号筛查模块 — 关键词命中的相对信号，不是临床量表
-
-口径（与实现严格一致）:
-  - 单条文本按 ``_DEPRESSION_LEXICON`` / ``_ANXIETY_LEXICON`` 逐维度做子串命中，
-    维度分 = min(1.0, 命中词数 / 4)，``total_score`` = 各维度均值（0-1）。
-  - ``level`` 是按「最强维度命中词数」与「命中维度数」取大的证据档位
-    （1-2=mild, 3-5=moderate, ≥6=severe），用于同一用户前后的趋势比较。
-  - 维度划分参考抑郁/焦虑常见症状群的**概念**，但本模块 **未实现也未验证**
-    PHQ-9、GAD-7 等任何量表：题项、计分方式、时间窗（过去两周）、
-    临界值与中文常模全部不一致，输出不得当作量表得分或筛查结论。
-
-⚠️ 免责声明: 此模块仅为辅助分析工具，不能替代专业心理诊断。
-   高风险信号会自动提示用户寻求专业帮助；对话热路径的自伤拦截与热线文本
-   由 ``security/content_safety.py`` 承载，与本模块的统计信号相互独立。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# ═══════════════════════════════════════════════════════════
-# 抑郁维度词汇库
-# ═══════════════════════════════════════════════════════════
-
-# 维度名沿用 SIGECAPS 助记符（睡眠/兴趣/自责/精力/注意/食欲/精神运动/自伤），
-# 只借其症状群划分概念，不按任何量表题项或临界值计分。
 _DEPRESSION_ITEMS_TOTAL = 8
 _ANXIETY_ITEMS_TOTAL = 7
-# 维度分 = min(1.0, 命中词数 / HITS_FOR_FULL_SIGNAL)
 HITS_FOR_FULL_SIGNAL = 4
-# 证据档位：max(最强维度命中词数, 命中维度数)
 _BAND_THRESHOLDS = ((1, "mild"), (3, "moderate"), (6, "severe"))
 _DEPRESSION_LEXICON: dict[str, list[str]] = {
     "sleep": [
@@ -69,8 +44,6 @@ _DEPRESSION_LEXICON: dict[str, list[str]] = {
         "want to die", "don't want to live", "end it all",
     ],
 }
-
-# 焦虑维度词汇库（维度名沿用 GAD-7 条目概念，仅借概念不按量表计分）
 _ANXIETY_LEXICON: dict[str, list[str]] = {
     "nervousness": [
         "紧张", "焦虑", "不安", "心慌", "忐忑", "害怕", "恐惧",
@@ -101,8 +74,6 @@ _ANXIETY_LEXICON: dict[str, list[str]] = {
         "something awful", "catastrophe", "bad feeling",
     ],
 }
-
-# 创伤相关词汇
 _TRAUMA_LEXICON: dict[str, list[str]] = {
     "intrusion": [
         "闪回", "噩梦", "总是想起", "画面挥之不去",
@@ -117,14 +88,7 @@ _TRAUMA_LEXICON: dict[str, list[str]] = {
         "hypervigilant", "easily startled", "on guard",
     ],
 }
-
-# ═══════════════════════════════════════════════════════════
-# 数据模型
-# ═══════════════════════════════════════════════════════════
-
-
 def _signal_meta(items_hit: int, items_total: int, evidence: int) -> dict:
-    """自报量纲与方法：读数者不必猜这个 0-1 是从哪来的。"""
     return {
         "scale": "0-1",
         "max_score": 1.0,
@@ -138,11 +102,8 @@ def _signal_meta(items_hit: int, items_total: int, evidence: int) -> dict:
             "evidence=max(最强维度命中词数, 命中维度数); level 按 evidence 分档"
         ),
     }
-
-
 @dataclass
 class DepressionIndicators:
-    """抑郁维度信号（关键词命中，0-1；非量表得分）"""
     sleep: float = 0.0
     interest: float = 0.0
     guilt: float = 0.0
@@ -155,9 +116,8 @@ class DepressionIndicators:
     peak_score: float = 0.0
     evidence: int = 0
     items_hit: int = 0
-    level: str = "none"  # none / mild / moderate / severe / critical（信号档，非临床严重度）
+    level: str = "none"
     matched_keywords: list[str] = field(default_factory=list)
-
     def to_dict(self) -> dict:
         d = {
             name: round(getattr(self, name), 3)
@@ -169,11 +129,8 @@ class DepressionIndicators:
         d["matched"] = self.matched_keywords[:20]
         d.update(_signal_meta(self.items_hit, _DEPRESSION_ITEMS_TOTAL, self.evidence))
         return d
-
-
 @dataclass
 class AnxietyIndicators:
-    """焦虑维度信号（关键词命中，0-1；非量表得分）"""
     nervousness: float = 0.0
     uncontrollable_worry: float = 0.0
     worry_too_much: float = 0.0
@@ -187,7 +144,6 @@ class AnxietyIndicators:
     items_hit: int = 0
     level: str = "none"
     matched_keywords: list[str] = field(default_factory=list)
-
     def to_dict(self) -> dict:
         d = {
             name: round(getattr(self, name), 3)
@@ -199,19 +155,15 @@ class AnxietyIndicators:
         d["matched"] = self.matched_keywords[:20]
         d.update(_signal_meta(self.items_hit, _ANXIETY_ITEMS_TOTAL, self.evidence))
         return d
-
-
 @dataclass
 class MentalHealthSnapshot:
-    """单次情绪信号快照（关键词命中的相对信号）"""
     timestamp: str = ""
     depression: DepressionIndicators = field(default_factory=DepressionIndicators)
     anxiety: AnxietyIndicators = field(default_factory=AnxietyIndicators)
     trauma_signals: float = 0.0
     self_harm_risk: float = 0.0
-    overall_risk: str = "low"  # low / moderate / high / critical
-    method: str = "keyword_hit"  # keyword_hit / keyword_hit+llm_assessment
-
+    overall_risk: str = "low"
+    method: str = "keyword_hit"
     def to_dict(self) -> dict:
         return {
             "timestamp": self.timestamp,
@@ -226,27 +178,13 @@ class MentalHealthSnapshot:
                 "不能作为诊断或筛查结论使用"
             ),
         }
-
-
-# ═══════════════════════════════════════════════════════════
-# 筛查引擎
-# ═══════════════════════════════════════════════════════════
-
 def _band_level(evidence: int) -> str:
-    """按证据档位（max(最强维度命中词数, 命中维度数)）分档。
-
-    旧实现按「全维度均值」定档：单条文本只命中一个维度时总分别超过 1/n，
-    明显的焦虑表达也被判成 none —— 均值衡量的是词典覆盖广度，不是信号强度。
-    """
     level = "none"
     for min_evidence, name in _BAND_THRESHOLDS:
         if evidence >= min_evidence:
             level = name
     return level
-
-
 def _fill_indicators(target: object, lexicon: dict[str, list[str]], text_lower: str) -> None:
-    """把逐维度命中写入指标对象，并同步 total/peak/evidence/items_hit/level。"""
     matched: list[str] = []
     best_hits = 0
     scores: list[float] = []
@@ -264,58 +202,30 @@ def _fill_indicators(target: object, lexicon: dict[str, list[str]], text_lower: 
     target.items_hit = sum(1 for d in lexicon if getattr(target, d) > 0.0)  # type: ignore[attr-defined]
     target.evidence = max(best_hits, target.items_hit)  # type: ignore[attr-defined]
     target.level = _band_level(target.evidence)  # type: ignore[attr-defined]
-
-
-
 class MentalHealthScreener:
-    """心理健康筛查器
-
-    基于词典匹配 + LLM深度分析的混合方法:
-      - 第一阶段: 快速词典匹配 (零延迟, 隐私友好)
-      - 第二阶段: LLM 深度分析 (仅在词典命中时触发,
-        参考 MentalBERT/PsychBERT 思路但使用通用LLM)
-    """
-
     def __init__(self, llm_gateway=None):
         self._llm = llm_gateway
         self.screening_count = 0
         self.crisis_alerts = 0
         self.history: list[MentalHealthSnapshot] = []
-
     def quick_screen(self, text: str) -> MentalHealthSnapshot:
-        """快速词典筛查 (零成本)
-
-        逐维度统计词表命中，产出 0-1 相对信号与证据档位。
-        """
         from datetime import datetime, timezone
-
         text_lower = text.lower()
         snapshot = MentalHealthSnapshot(timestamp=datetime.now(tz=timezone.utc).isoformat())
-
-        # ── 抑郁维度信号 ──
         dep = DepressionIndicators()
         _fill_indicators(dep, _DEPRESSION_LEXICON, text_lower)
-        if dep.suicidal >= 0.5:  # 自伤维度命中 ≥2 词，独立于档位直接判 critical
+        if dep.suicidal >= 0.5:
             dep.level = "critical"
         snapshot.depression = dep
-
-        # ── 焦虑维度信号 ──
         anx = AnxietyIndicators()
         _fill_indicators(anx, _ANXIETY_LEXICON, text_lower)
         snapshot.anxiety = anx
-
         snapshot.anxiety = anx
-
-        # ── 创伤信号 ──
         trauma_hits = 0
         for keywords in _TRAUMA_LEXICON.values():
             trauma_hits += sum(1 for kw in keywords if kw in text_lower)
         snapshot.trauma_signals = min(1.0, trauma_hits * 0.2)
-
-        # ── 自伤风险评估 ──
         snapshot.self_harm_risk = dep.suicidal
-
-        # ── 总体风险评估 ──
         if snapshot.self_harm_risk >= 0.5:
             snapshot.overall_risk = "critical"
             self.crisis_alerts += 1
@@ -325,21 +235,12 @@ class MentalHealthScreener:
             snapshot.overall_risk = "moderate"
         else:
             snapshot.overall_risk = "low"
-
         self.history.append(snapshot)
         self.screening_count += 1
-
         return snapshot
-
     async def deep_screen(self, text: str, context: str = "") -> MentalHealthSnapshot:
-        """深度LLM分析 (参考 MentalBERT 思路但用通用LLM)
-
-        仅在 quick_screen 检测到中等以上风险时触发。
-        让模型按情绪信号维度描述文本证据；输出仍是信号档位，不是诊断。
-        """
         if not self._llm:
             return self.quick_screen(text)
-
         prompt = f"""你是文本情绪信号分析助手。请仅依据下列文本证据描述情绪信号强度，不要下诊断结论，不要扮演临床角色。
 
 【分析框架】
@@ -363,12 +264,10 @@ class MentalHealthScreener:
 }}
 
 ⚠️ 若检测到自伤风险，recommendation必须包含24小时心理援助热线（全国统一12356或北京24h线010-82951332）"""
-
         try:
             reply = await self._llm.chat(prompt, system_prompt="你是文本情绪信号分析助手，只描述信号强度与文本证据，不做诊断。")
             import json as _json
             result = _json.loads(reply) if isinstance(reply, str) else reply
-
             snapshot = MentalHealthSnapshot(method="llm_assessment")
             snapshot.depression.level = result.get("depression_level", "none")
             snapshot.anxiety.level = result.get("anxiety_level", "none")
@@ -382,20 +281,15 @@ class MentalHealthScreener:
             return snapshot
         except Exception:  # noqa: BLE001
             return self.quick_screen(text)
-
     def get_risk_summary(self) -> dict:
-        """获取历史风险摘要"""
         if not self.history:
             return {"total_screenings": 0, "crisis_alerts": 0, "trend": "insufficient_data"}
-
         recent = self.history[-10:]
         risk_scores = [1.0 if s.overall_risk == "critical" else
                         0.7 if s.overall_risk == "high" else
                         0.3 if s.overall_risk == "moderate" else 0.0
                         for s in recent]
-
         avg_risk = sum(risk_scores) / len(risk_scores) if risk_scores else 0
-
         return {
             "total_screenings": self.screening_count,
             "crisis_alerts": self.crisis_alerts,
@@ -407,14 +301,9 @@ class MentalHealthScreener:
             "depression_latest": recent[-1].depression.level if recent else "none",
             "anxiety_latest": recent[-1].anxiety.level if recent else "none",
         }
-
     def health_check(self) -> dict:
         return {
             "screening_count": self.screening_count,
             "crisis_alerts": self.crisis_alerts,
             "history_size": len(self.history),
         }
-
-
-# 危机干预文本统一由 security/content_safety.py 的 SELF_HARM_HOTLINE 承载
-# （对话热路径真实返回的拦截文本），此处不再重复定义。

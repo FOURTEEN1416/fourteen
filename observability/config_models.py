@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 
 class LLMConfig(BaseModel):
-    byok_required: bool = False  # BYOK 强制：非 admin 用户必须自带 API Key（开放运营的成本自担开关）
+    byok_required: bool = False
     provider: str = "deepseek"
     model: str = ""
     primary_model: str = "deepseek-chat"
@@ -25,8 +25,6 @@ class LLMConfig(BaseModel):
         {"name": "deepseek-chat", "priority": 1},
         {"name": "deepseek-reasoner", "priority": 2},
     ])
-
-
 class EmotionConfig(BaseModel):
     initial_emotion: str = "NEUTRAL"
     initial_energy: float = Field(default=1.0, ge=0.0, le=1.0)
@@ -38,22 +36,17 @@ class EmotionConfig(BaseModel):
     use_llm_classifier: bool = True
     llm_classifier_timeout_ms: int = 500
     continuity_blend_ratio: float = 0.4
-
-
 class MemoryConfig(BaseModel):
     working_memory_limit: int = 20
     episodic_archive_trigger_rounds: int = 20
     episodic_archive_trigger_minutes: int = 30
     importance_lambda_low: float = 0.1
     importance_lambda_high: float = 0.01
-    # 阈值覆盖 onnxruntime 模型冷启动 (~2-4s 首次加载) + 正常检索余量
     retrieval_timeout_seconds: float = 3.0
     fact_type_weights: dict[str, float] = Field(default_factory=lambda: {
         "health": 1.0, "relationship": 0.9, "preference": 0.8,
         "event": 0.7, "work": 0.6, "hobby": 0.5, "general": 0.3,
     })
-
-
 class ProactiveConfig(BaseModel):
     max_daily_messages: int = 8
     min_interval_minutes: int = 30
@@ -63,8 +56,6 @@ class ProactiveConfig(BaseModel):
     freq_normal_daily: int = 8
     freq_low_daily: int = 3
     freq_min_weekly: int = 1
-
-
 class SafetyConfig(BaseModel):
     input_filter_enabled: bool = True
     output_filter_enabled: bool = True
@@ -73,8 +64,6 @@ class SafetyConfig(BaseModel):
     encryption_key_env: str = "AI_GF_ENCRYPTION_KEY"
     prompt_injection_detection: bool = True
     self_harm_intervention: bool = True
-
-
 class ToolsConfig(BaseModel):
     enabled: bool = True
     execution_timeout_seconds: float = 10.0
@@ -87,8 +76,6 @@ class ToolsConfig(BaseModel):
     builtin_tools: list[str] = Field(default_factory=lambda: [
         "weather", "search", "calendar", "calculator", "reminder", "calendar_query",
     ])
-
-
 class APIConfig(BaseModel):
     host: str = "0.0.0.0"
     port: int = 8000
@@ -96,8 +83,6 @@ class APIConfig(BaseModel):
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000", "http://localhost:8000"])
     rate_limit_per_minute: int = 60
     api_key_enabled: bool = True
-
-
 class ObservabilityConfig(BaseModel):
     tracing_enabled: bool = True
     metrics_enabled: bool = True
@@ -106,21 +91,11 @@ class ObservabilityConfig(BaseModel):
     graceful_shutdown_timeout: float = 30.0
     log_level: str = "INFO"
     log_format: str = "json"
-
-
 class VoiceConfig(BaseModel):
-    """语音TTS配置 - 与voice/模块对接
-
-    2026-08-28 MiMo-only 收敛：Edge-TTS / GPT-SoVITS / Bert-VITS2 / CosyVoice
-    已从 voice/ 删除，故此处不再保留对应字段（保留会让人误以为仍可配置）。
-    """
     enabled: bool = False
     engine: str = "mimo-tts"
     mimo_tts: dict[str, Any] = Field(default_factory=dict, alias="mimo-tts")
-    # 2026-12-10 多引擎批：OpenAI 兼容 /audio/speech 出口（可替代或兜底 MiMo）
     openai_tts: dict[str, Any] = Field(default_factory=dict, alias="openai-tts")
-
-
 class SystemConfig(BaseModel):
     env: str = Field(default="dev", pattern=r"^(dev|prod|test)$")
     debug: bool = False

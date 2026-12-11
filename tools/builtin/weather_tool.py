@@ -7,14 +7,11 @@ from tools import tool_state
 from tools.base_tool import BaseTool, ToolResult
 
 logger = logging.getLogger("weather_tool")
-
 try:
     from plugins.weather import WeatherPlugin
     HAS_WEATHER = True
 except ImportError:
     HAS_WEATHER = False
-
-
 class WeatherTool(BaseTool):
     name = "weather"
     description = "获取当前天气信息，包括温度、天气状况等"
@@ -29,12 +26,9 @@ class WeatherTool(BaseTool):
         },
         "required": [],
     }
-
     def __init__(self, api_key: str = "", city: str = "Shanghai"):
         self._plugin = WeatherPlugin(api_key=api_key, city=city) if HAS_WEATHER else None
-
     def health_check(self) -> dict[str, Any]:
-        """反映配置状态：插件/key/模拟开关/降级通道，不做网络 IO。"""
         if not HAS_WEATHER or self._plugin is None:
             return {
                 "available": True,
@@ -60,24 +54,17 @@ class WeatherTool(BaseTool):
             "simulation_enabled": self._plugin.allow_simulation,
             "fallback": "wttr.in",
         }
-
     def execute(self, city: str = "", **kwargs) -> ToolResult:
         target_city = city or "Shanghai"
-        # W6 缺陷 F：插件开关的运行时消费者——停用即跳过 OpenWeatherMap 能力
         if self._plugin and tool_state.is_plugin_enabled("weather"):
             try:
                 weather = self._plugin.get_weather(target_city)
                 if weather:
-                    # 模拟数据只在显式开启时出现且带 source=simulation 标记，
-                    # 不再是无 key 时的静默假成功。
                     return ToolResult(True, data=weather)
-                # 插件无数据（无 key / API 失败）→ 落到下方 wttr.in 真实降级
             except Exception:
                 logger.exception("插件获取天气失败，尝试降级")
         return self._fetch_wttr(target_city)
-
     def _fetch_wttr(self, city: str) -> ToolResult:
-        """无插件数据时的公开天气降级（wttr.in）。失败即明确失败，不造假。"""
         try:
             import requests
             url = f"https://wttr.in/{city}?format=j1"

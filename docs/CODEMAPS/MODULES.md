@@ -1,6 +1,6 @@
 # 后端业务模块地图
 
-> **✅ 2026-12-11 全仓清洗后口径**：tracked Python **306 文件 / 95,556 行**（生产 298 / 95,383，`tests/rules` 8 / 173；`scripts/` 仅 2 文件 / 312 行）；`api/` **52**（tracked routers **25**）、shisi **91**、utils **33**、proactive 15、speaker 5、orchestrator 9、tools 13、my_character 12、persona_extractor 13、observability 8、voice 10、llm_provider 4、security 5、clone_training 2、multimodal 3、wechat_direct 6、plugins 2、cache 3、context 2。生产 openapi **165 路径 / 200 操作**。生产 @ `99dc4cd`。以下 2026-11-14 的 671 文件 / 189,870 行 / 249 路由为历史快照，仅作追溯。
+> **✅ 2026-12-11 业务代码瘦身后口径**：tracked Python **299 文件 / 66,894 行**（生产 289 / 66,476，`tests/rules` 8 / 190；`scripts/` 仅 2 文件 / 228 行）；`api/` **50**（tracked routers **25**）、shisi **84**、utils **33**、proactive 15、speaker 5、orchestrator 9、tools 13、my_character 12、persona_extractor 13、observability 8、voice 10、llm_provider 4、security 5、clone_training 2、multimodal 3、wechat_direct 6、plugins 2、cache 3、context 2。生产 openapi **165 路径 / 200 操作**。生产代码 @ `83f8217`（本批待部署）。以下 2026-11-14 的 671 文件 / 189,870 行 / 249 路由为历史快照，仅作追溯。
 
 **最近更新:** 2026-11-14
 **Python 版本:** ≥3.10 | **总文件:** **673** 个 Python 文件（磁盘剔除 `frontend/` 与内嵌 `大创赛报名以及后期发展/`，2026-11-14 实测；git tracked **671**）
@@ -11,20 +11,20 @@
 
 | 模块 | 文件数 | 路径 | 职责 | 状态 |
 |------|--------|------|------|------|
-| **shisi** | 91 | `shisi/` | DDD 核心域（角色/情感/记忆/故事线/知识库等，2026-12-11 清洗后口径） | ✅ 活跃 |
-| **api** | 52 | `api/` | FastAPI 路由层（**27 routers** +announcement_routes/character_settings_routes、app_factory/achievement_engine/audit/lifecycle/state 等） | ✅ 活跃 |
+| **shisi** | 84 | `shisi/` | DDD 核心域（角色/情感/记忆/故事线/知识库等；2026-12-11 删除 `core/ports`、`infrastructure` 零引用契约包后口径） | ✅ 活跃 |
+| **api** | 50 | `api/` | FastAPI 路由层（**25 tracked routers** + app_factory/audit/lifecycle/state 等；`payment_routes` 属并行窗口未跟踪） | ✅ 活跃 |
 | **my_character** | 12 | `my_character/` | 情感引擎 + 角色引擎（批6b 项10 + v1.35 死码清除：21→12，删 enhanced_prompt_engine/emotion_memory/persona_evaluator/style_enhancer_v2/style_enhancer/anchor_protection/constraint_validator/contextual_behavior/evolution_engine 8 模块） | ✅ 活跃 |
 | **persona_extractor** | 13 | `persona_extractor/` | 人格提取与注入（+web_enricher 网络画像增强） | ✅ 活跃 |
 | **utils** | 31 | `utils/` | 公共工具：`local_time`（墙钟真源）/`session_key`（会话键唯一解析）/`llm_bridge`（LLM→同步桥）/`json_state`（data/*.json 原子写+flock）/`inbound_context`（入站幂等）/`deletion_guard`（迟到写入丢弃）/`affinity_state`/`emotion_state`/`reply_mode`（`read_reply_mode(user_key, character_id)`：快照 → 全局默认 → immersive；`user_reply_mode` 读层 2026-11-08 退役）/`character_settings`（**「用户 × 角色」全量快照唯一 owner**，2026-11-08）/`character_overrides`（公开卡每人一份私人覆盖，v1.64）/`address_terms`（称呼白名单唯一真源，v1.50）/`stream_guard`（**主链增量出站守卫**，R4 真流式，owner=编排开发）/`topic_state`（**话题状态机三表六 API 唯一 owner**，v1.58）/`humanize_config`/`humanize_delivery`/`humanize_read_delay`/`humanize_typo`（拟人化声明式字段表+阅读延迟/typing/supersede/口误，v1.57）/`character_resolver`/`character_helpers`/`prompt_sanitize`/`fallback_lines`/`async_utils`/`important_dates`/`health_check`/`project_paths`/`bootstrap` | ✅ 活跃 |
 | **observability** | 8 | `observability/` | 可观测性（日志/指标/健康检查/sentry/优雅停机；tracing 于 v1.35 删——span/start_trace 全仓零调用） | ✅ 活跃 |
 | **tools** | 13 | `tools/` | 工具系统（17 个内置工具、默认注册 **14**=config/system.yaml `builtin_tools`（2026-10-21 R3 批 +memory，orchestrator/_init_mixin.py:370 按 name in enabled_tools 注册）；+`url_guard`（SSRF 守卫）/`tool_state`（工具开关库存）基础设施，W6——⚠️ 此二者在 `tools/` 不在 `utils/`，旧版误列 utils 已更正） | ✅ 活跃 |
 | **orchestrator** | 9 | `orchestrator/` | 编排器（主类/init/stream mixin/会话锁/语音检测/console_chat/**tool_gate**/**context_budget**；主类 3001 行，含 R4 真流式 + v1.58 话题状态机三接线） | ✅ 活跃 |
-| **voice** | 9 | `voice/` | 语音合成（MiMo 唯一引擎，08-28 收敛；+`voice_catalog.py` 音色持久化，W7；+`voice_script.py` v1.70 文本清洗唯一出口） | ✅ 活跃 |
+| **voice** | 10 | `voice/` | 语音合成（MiMo 唯一引擎，08-28 收敛；+`voice_catalog.py` 音色持久化，W7；+`voice_script.py` v1.70 文本清洗唯一出口） | ✅ 活跃 |
 | **llm_provider** | 4 | `llm_provider/` | LLM 多供应商网关 | ✅ 活跃 |
 | **security** | 5 | `security/` | 安全过滤与加密 | ✅ 活跃 |
 | **proactive** | 14 | `proactive/` | 主动消息推送（ase_engine/ase_hub/scheduler/frequency/**+`frequency.py` 内零 token 骰子闸 owner（4C，默认关闭+dry_run 默认开）**/reflection/reminder_delivery/runtime_plane/runtime_assembly/proactive_context（v1.49 统一上下文真源）/**proactive_hooks**（活材料钩子·近日热点）/llm_proactive（决策线，thread_plan 保存）/post_draft_judge（v1.57 主动 judge fail-closed）/**topic_recall**（v1.58 Q3 parked 复提三重闸候选侧） | ✅ 活跃 |
 | **speaker** | 5 | `speaker/` | **Speaker 统一出口（v1.71 新增，592 行）**：`speaker.py`（313 行，`Speaker` 唯一门面）/ `thread_state.py`（147 行，ThreadState 计划读写唯一入口）/ `capabilities.py`（62 行）/ `types.py`（50 行）/ `__init__.py`（20 行） | ✅ 活跃 |
-| **clone_training** | 4 | `clone_training/` | 风格提取（训练管线：数据清洗/数据提取/风格分析；目录名保留） | ✅ 活跃 |
+| **clone_training** | 2 | `clone_training/` | 风格提取（训练管线：数据清洗/数据提取/风格分析；目录名保留） | ✅ 活跃 |
 | **multimodal** | 3 | `multimodal/` | 多模态处理（image_attachment/multimodal_processor） | ✅ 活跃 |
 | **wechat_direct** | 6 | `wechat_direct/` | 微信直连（**每人独立通道·D16 谁扫码谁聊**：connector_registry/channel_paths/wechat_connector **3018 行**/binding_sync/media_upload） | ✅ 活跃 |
 | **plugins** | 2 | `plugins/` | 插件系统 | ✅ 活跃 |

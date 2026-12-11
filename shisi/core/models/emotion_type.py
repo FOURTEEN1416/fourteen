@@ -1,5 +1,3 @@
-"""情绪类型枚举"""
-
 from enum import IntEnum, auto
 
 

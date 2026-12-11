@@ -1,5 +1,3 @@
-"""API层 — FastAPI RESTful + WebSocket 接口"""
-
 from api.app_factory import create_api_app
 from api.main_routes import (
     ChatRequest,

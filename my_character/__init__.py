@@ -5,7 +5,6 @@ from .persona_engine import PersonaEngine, PersonaProfile
 from .tone_mimic import ToneMimic
 
 EmotionalState = CompoundEmotionalState
-
 __all__ = [
     "EmotionEngine", "Emotion", "CompoundEmotionalState", "EmotionalState",
     "ToneMimic",

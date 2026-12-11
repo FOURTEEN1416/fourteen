@@ -3,14 +3,9 @@ from __future__ import annotations
 import logging
 
 logger = logging.getLogger("health_check")
-
-# 懒加载字段：首次调用前为 False 是正常的，不应算 health check 失败
-# - card_loaded: 用户选过角色后才 True
 _HEALTH_OK_KEYS = {"evolution_count", "original_anchors",
                    "anchor_integrity", "chromadb",
                    "card_loaded", "card_name", "load_time", "last_error"}
-
-
 def _is_healthy(result) -> bool:
     if isinstance(result, bool):
         return result
@@ -27,8 +22,6 @@ def _is_healthy(result) -> bool:
             return False
         return not result.get("error")
     return True
-
-
 def health_check_all(components: dict) -> bool:
     all_ok = True
     print("\n[健康检查]")

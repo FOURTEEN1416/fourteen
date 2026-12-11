@@ -10,7 +10,6 @@ from collections.abc import Callable
 from typing import Any
 
 logger = logging.getLogger("reflection_engine")
-
 REFLECTION_PROMPT = """你是一位善于观察的陪伴者。请根据以下关于用户的事实和最近对话片段，生成1-3条更高层次的"反思"——即对用户性格、偏好、关系或潜在需求的洞察。
 
 要求：
@@ -27,14 +26,7 @@ REFLECTION_PROMPT = """你是一位善于观察的陪伴者。请根据以下关
 
 请输出 JSON 数组：
 [{{"insight": "用户其实更在意被理解，而不是被建议"}}]"""
-
-
 class ReflectionEngine:
-    """记忆反思引擎。
-
-    定期将零散事实/片段沉淀为更高层洞察，并在检索时注入上下文。
-    """
-
     def __init__(
         self,
         llm_func: Callable[..., str] | None = None,
@@ -48,8 +40,6 @@ class ReflectionEngine:
         self._reflection_interval = reflection_interval
         self._fact_count_since_reflection: dict[tuple[str, str], int] = {}
         self._lock = threading.Lock()
-        # 结构化查询已有索引；不缓存检索结果，消除跨用户读写缓存竞态。
-
     def maybe_reflect(
         self,
         facts: list[dict[str, Any]],
@@ -57,7 +47,6 @@ class ReflectionEngine:
         session_id: str = "",
         character_id: str = "",
     ) -> list[str]:
-        """根据当前会话、角色的事实数量触发反思。"""
         key = (session_id, character_id)
         with self._lock:
             count = self._fact_count_since_reflection.get(key, 0) + len(facts)
@@ -65,30 +54,24 @@ class ReflectionEngine:
             if count < self._reflection_interval:
                 return []
             self._fact_count_since_reflection.pop(key, None)
-
         insights = self.reflect(facts, episodes)
         if insights:
             self.store_insights(insights, session_id=session_id, character_id=character_id,
                                 source_fact_ids=[int(f["id"]) for f in facts if f.get("id")])
         return insights
-
     def reflect(
         self,
         facts: list[dict[str, Any]],
         episodes: list[dict[str, Any]] | None = None,
     ) -> list[str]:
-        """生成反思洞察。优先使用 LLM，失败时回退到规则模板。"""
         if not facts:
             return []
-
         if self._llm:
             try:
                 return self._reflect_with_llm(facts, episodes or [])
             except Exception as e:  # noqa: BLE001
                 logger.debug("LLM reflection failed, fallback to rules: %s", e)
-
         return self._reflect_with_rules(facts)
-
     def _reflect_with_llm(
         self,
         facts: list[dict[str, Any]],
@@ -102,13 +85,11 @@ class ReflectionEngine:
                 fact_lines.append(f"- [{cat}] {text}")
         if not fact_lines:
             return []
-
         episode_lines = []
         for ep in episodes[-5:]:
             content = ep.get("summary") or ep.get("content", "")
             if content:
                 episode_lines.append(f"- {content}")
-
         prompt = REFLECTION_PROMPT.format(
             facts="\n".join(fact_lines),
             episodes="\n".join(episode_lines) or "无",
@@ -118,34 +99,26 @@ class ReflectionEngine:
         result = self._llm(prompt)
         insights = self._parse_json(result)
         return [i.get("insight", "").strip() for i in insights if i.get("insight")]
-
     def _reflect_with_rules(self, facts: list[dict[str, Any]]) -> list[str]:
-        """规则化反思：根据事实类别组合生成简单洞察。"""
         insights = []
         categories: dict[str, list[str]] = {}
         for f in facts:
             cat = f.get("category", "general")
             text = f.get("fact") or f.get("content", "")
             categories.setdefault(cat, []).append(text)
-
         prefs = categories.get("preference", [])
         if prefs:
             insights.append(f"用户偏好线索（待验证）：{prefs[-1]}")
-
         habits = categories.get("habit", [])
         if habits:
             insights.append(f"用户习惯线索（待验证）：{habits[-1]}")
-
         emotions = [f for f in facts if f.get("category") in ("emotion", "mood")]
         if emotions:
             insights.append("用户近期提及情绪状态；不能仅凭这些事实断定情绪持续起伏。")
-
         events = categories.get("event", [])
         if events:
             insights.append(f"用户提及事件（重要程度待验证）：{events[-1]}")
-
         return insights[:3]
-
     def store_insights(
         self,
         insights: list[str],
@@ -176,7 +149,6 @@ class ReflectionEngine:
                 logger.info("Reflection stored: %s", text[:40])
             except Exception as e:  # noqa: BLE001
                 logger.warning("Failed to store reflection: %s", e)
-
     def get_insights(
         self,
         query: str = "",
@@ -184,9 +156,7 @@ class ReflectionEngine:
         session_id: str | None = None,
         character_id: str = "",
     ) -> list[str]:
-        """先按会话/角色过滤，再取 top_k；无共享结果缓存。"""
         from utils.prompt_sanitize import looks_like_dialogue
-
         if top_k <= 0:
             return []
         results: list[str] = []
@@ -212,7 +182,6 @@ class ReflectionEngine:
                         results.append(content)
             except Exception as e:  # noqa: BLE001
                 logger.debug("Vector reflection search failed: %s", e)
-
         if not results and self._sm:
             try:
                 rows = self._sm.get_reflections(
@@ -223,7 +192,6 @@ class ReflectionEngine:
             except Exception as e:  # noqa: BLE001
                 logger.debug("Structured reflection search failed: %s", e)
         return results[:top_k]
-
     @staticmethod
     def _parse_json(text: str) -> list[dict[str, Any]]:
         try:
@@ -241,7 +209,6 @@ class ReflectionEngine:
             except json.JSONDecodeError:
                 pass
         return []
-
     def health_check(self) -> dict[str, Any]:
         return {
             "llm_available": self._llm is not None,

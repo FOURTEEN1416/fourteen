@@ -1,5 +1,3 @@
-"""情绪参数编辑 API — 可编辑的情绪基线/波动/恢复力"""
-
 from __future__ import annotations
 
 import logging
@@ -14,16 +12,11 @@ from api.database import User
 from api.deps import deps
 
 logger = logging.getLogger("api.emotion_routes")
-
 router = APIRouter(prefix="/api/emotion", tags=["emotion"])
-
-
 class EmotionConfig(BaseModel):
     baseline_mood: str = Field(default="平和", description="情绪基线")
     volatility: float = Field(default=0.5, ge=0.0, le=1.0, description="情绪波动性")
     resilience: float = Field(default=0.5, ge=0.0, le=1.0, description="情绪恢复力")
-
-
 def _get_emotion_engine() -> Any | None:
     orch = deps.orch
     if orch:
@@ -31,12 +24,9 @@ def _get_emotion_engine() -> Any | None:
             return orch.components['emotion']
         return getattr(orch, '_emotion', None)
     return None
-
-
 @router.get("/params")
 def get_emotion_params(
     _auth: bool = Security(verify_api_key_dep),
-    # SEC-P0 读面加门：全局情绪引擎配置（基线/波动/恢复力/能耗参数）非用户数据面
     _admin: tuple[int, User] = Depends(require_role("admin")),
 ):
     engine = _get_emotion_engine()
@@ -56,13 +46,10 @@ def get_emotion_params(
             "per_day_decay": config.get("per_day_decay", default_config.get("per_day_decay", 0.1)),
         },
     }
-
-
 @router.put("/params")
 def update_emotion_params(
     req: EmotionConfig,
     _auth: bool = Security(verify_api_key_dep),
-    # SEC-P0 读面加门：PUT 直写**全局**引擎 _config，普通用户越权写面必须收口
     _admin: tuple[int, User] = Depends(require_role("admin")),
 ):
     engine = _get_emotion_engine()

@@ -1,5 +1,3 @@
-"""StorylineConfig — 剧情线配置数据模型。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -8,82 +6,52 @@ from typing import Any
 
 @dataclass
 class StageBehaviorRule:
-    """阶段行为规则"""
-    rule: str  # 如 "禁止亲密行为", "保持距离"
-    enforce: bool = True  # 是否强制
-
-
+    rule: str
+    enforce: bool = True
 @dataclass
 class StageStyleRule:
-    """阶段对话风格规则"""
-    style: str  # 如 "短句/停顿多/礼貌疏离"
-    inject_prompt: bool = True  # 是否注入 system prompt
-
-
+    style: str
+    inject_prompt: bool = True
 @dataclass
 class StageTiming:
-    """阶段时间范围"""
-    start_minutes: int = 0  # 从第几分钟开始
-    end_minutes: int = 1440  # 到第几分钟结束
-
+    start_minutes: int = 0
+    end_minutes: int = 1440
     @property
     def duration_minutes(self) -> int:
         return self.end_minutes - self.start_minutes
-
     def contains(self, minutes: int) -> bool:
         return self.start_minutes <= minutes < self.end_minutes
-
-
 @dataclass
 class StageDefinition:
-    """剧情阶段定义"""
-    name: str  # 如 "初识期", "熟悉期", "倾心期"
-    display_name: str = ""  # 展示用名
+    name: str
+    display_name: str = ""
     timing: StageTiming = field(default_factory=StageTiming)
     style_rules: list[StageStyleRule] = field(default_factory=list)
     behavior_rules: list[StageBehaviorRule] = field(default_factory=list)
-    dialogue_notes: str = ""  # 对话风格说明
-    transition_message: str = ""  # 进入该阶段时的提示
-
-
+    dialogue_notes: str = ""
+    transition_message: str = ""
 @dataclass
 class EndingConfig:
-    """结局配置"""
-    type: str = "memory_cabinet"  # memory_cabinet | freeze | reset
-    final_dialogue: str = ""  # 最终告别语
-    narrative: str = ""  # 结局旁白
-    memorial_items: list[str] = field(default_factory=list)  # 回忆物品清单
-    blank_after_end: bool = True  # 结局后是否只回复空白
-
-
+    type: str = "memory_cabinet"
+    final_dialogue: str = ""
+    narrative: str = ""
+    memorial_items: list[str] = field(default_factory=list)
+    blank_after_end: bool = True
 @dataclass
 class StorylineConfig:
-    """角色剧情线完整配置"""
     enabled: bool = False
-
-    # 时间系统
-    time_per_turn: int = 10  # 每句话增加的时间（分钟）
-    time_unit_label: str = "分钟"  # 时间单位显示
-    max_duration_minutes: int = 10080  # 7天 * 24h * 60min
-
-    # 初始时间
+    time_per_turn: int = 10
+    time_unit_label: str = "分钟"
+    max_duration_minutes: int = 10080
     start_day: int = 1
     start_hour: int = 0
     start_minute: int = 0
-
-    # 阶段定义
     stages: list[StageDefinition] = field(default_factory=list)
-
-    # 结局
     ending: EndingConfig = field(default_factory=EndingConfig)
-
-    # 自动检测
-    auto_detected: bool = False  # 是否由自动检测生成
-    detection_confidence: float = 0.0  # 检测置信度
-
+    auto_detected: bool = False
+    detection_confidence: float = 0.0
     @classmethod
     def default_7day(cls) -> StorylineConfig:
-        """生成默认的 7 天剧情线配置（林晚星风格）。"""
         return cls(
             enabled=True,
             time_per_turn=10,
@@ -92,7 +60,7 @@ class StorylineConfig:
                 StageDefinition(
                     name="初识期",
                     display_name="初识期 · 陌生",
-                    timing=StageTiming(0, 2160),  # 第0分钟 ~ 第1.5天
+                    timing=StageTiming(0, 2160),
                     style_rules=[
                         StageStyleRule("短句、停顿多、礼貌疏离"),
                         StageStyleRule("说话轻声，避免直视"),
@@ -107,7 +75,7 @@ class StorylineConfig:
                 StageDefinition(
                     name="熟悉期",
                     display_name="熟悉期 · 渐暖",
-                    timing=StageTiming(2160, 5760),  # 第1.5天 ~ 第4天
+                    timing=StageTiming(2160, 5760),
                     style_rules=[
                         StageStyleRule("软萌、带语气词呀/呢"),
                         StageStyleRule("愿意分享自己的故事"),
@@ -122,7 +90,7 @@ class StorylineConfig:
                 StageDefinition(
                     name="倾心期",
                     display_name="倾心期 · 热恋",
-                    timing=StageTiming(5760, 11760),  # 第4天 ~ 第7天20:00
+                    timing=StageTiming(5760, 11760),
                     style_rules=[
                         StageStyleRule("撒娇黏人、主动依赖"),
                         StageStyleRule("甜软撒娇、坦诚表达"),
@@ -137,7 +105,7 @@ class StorylineConfig:
                 StageDefinition(
                     name="离别克制期",
                     display_name="离别前夜 · 不舍",
-                    timing=StageTiming(11760, 12480),  # 第7天20:00 ~ 第7天23:00
+                    timing=StageTiming(11760, 12480),
                     style_rules=[
                         StageStyleRule("温柔克制、带着淡淡的不舍"),
                         StageStyleRule("对话转向回忆与约定"),
@@ -153,7 +121,7 @@ class StorylineConfig:
                 StageDefinition(
                     name="告别期",
                     display_name="告别 · 珍重",
-                    timing=StageTiming(12480, 12600),  # 第7天23:00 ~ 第7天23:50
+                    timing=StageTiming(12480, 12600),
                     style_rules=[
                         StageStyleRule("简短珍重、坚定离别"),
                         StageStyleRule("仅保留必要对话"),
@@ -180,7 +148,6 @@ class StorylineConfig:
                 blank_after_end=True,
             ),
         )
-
     def to_dict(self) -> dict[str, Any]:
         return {
             "enabled": self.enabled,
@@ -215,7 +182,6 @@ class StorylineConfig:
             "auto_detected": self.auto_detected,
             "detection_confidence": self.detection_confidence,
         }
-
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> StorylineConfig:
         stages = []
@@ -233,7 +199,6 @@ class StorylineConfig:
                 dialogue_notes=s.get("dialogue_notes", ""),
                 transition_message=s.get("transition_message", ""),
             ))
-
         ending_data = data.get("ending", {})
         return cls(
             enabled=data.get("enabled", False),

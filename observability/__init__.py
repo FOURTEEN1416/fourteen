@@ -1,5 +1,3 @@
-"""可观测性模块 — 日志、追踪、指标、配置、健康检查、优雅关闭"""
-
 from observability.config_manager import ConfigManager
 from observability.config_models import (
     APIConfig,
@@ -41,7 +39,6 @@ from observability.metrics import (
 )
 
 __all__ = [
-    # Logging
     "setup_logging",
     "get_logger",
     "set_trace_id",
@@ -53,7 +50,6 @@ __all__ = [
     "get_user_id",
     "RingBufferHandler",
     "ring_buffer",
-    # Config models
     "SystemConfig",
     "LLMConfig",
     "EmotionConfig",
@@ -64,9 +60,7 @@ __all__ = [
     "APIConfig",
     "ObservabilityConfig",
     "VoiceConfig",
-    # Config manager
     "ConfigManager",
-    # Metrics
     "setup_metrics",
     "record_chat_duration",
     "record_token_usage",
@@ -76,10 +70,8 @@ __all__ = [
     "record_proactive_message",
     "record_error",
     "set_active_sessions",
-    # Graceful shutdown
     "GracefulShutdown",
     "graceful_shutdown",
-    # Health check
     "HealthChecker",
     "health_checker",
 ]

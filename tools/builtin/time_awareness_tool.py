@@ -1,4 +1,3 @@
-"""时间感知工具 - 工作日/节假日/农历"""
 from __future__ import annotations
 
 import logging
@@ -9,19 +8,16 @@ from tools.base_tool import BaseTool, ToolResult
 from utils.local_time import now_local
 
 logger = logging.getLogger("time_awareness_tool")
-
 try:
     import chinese_calendar
     HAS_CHINESE_CALENDAR = True
 except ImportError:
     HAS_CHINESE_CALENDAR = False
-
 try:
     from lunarcalendar import Converter, Solar
     HAS_LUNAR = True
 except ImportError:
     HAS_LUNAR = False
-
 HOLIDAY_NAME_MAP = {
     "New Year's Day": "元旦",
     "Spring Festival": "春节",
@@ -32,12 +28,8 @@ HOLIDAY_NAME_MAP = {
     "Mid-autumn Festival": "中秋节",
     "Anti-Fascist 70th Day": "抗战胜利70周年",
 }
-
 WEEKDAY_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
-
-
 class TimeAwarenessTool(BaseTool):
-    """时间感知工具"""
     name = "time_awareness"
     description = "获取时间信息：工作日/节假日判断、农历转换"
     permission_level = "public"
@@ -56,7 +48,6 @@ class TimeAwarenessTool(BaseTool):
         },
         "required": ["action"],
     }
-
     def health_check(self) -> dict[str, Any]:
         return {
             "available": True,
@@ -68,15 +59,9 @@ class TimeAwarenessTool(BaseTool):
                 "workday": HAS_CHINESE_CALENDAR,
             },
         }
-
     def execute(self, **kwargs) -> ToolResult:
         action = kwargs.get("action", "")
         date_str = kwargs.get("date", "")
-        # 2026-09-22 块E：「今天」必须是**本地日**（Asia/Beijing），不能取
-        # 宿主墙钟的 `date.today()` —— 服务器 TZ 已设为 +0800 时两者巧合一致，
-        # 但一旦在容器/CI（TZ=UTC）里跑，UTC 的 00:00–08:00 段落日期比北京
-        # **早一天**：模型问"今天是不是节假日/今天农历几号"会拿到昨天的答案。
-        # 项目铁律：墙钟语义一律走 utils.local_time.now_local()。
         target = self._parse_date(date_str) if date_str else now_local().date()
         handlers = {
             "current": self._get_current,
@@ -92,9 +77,7 @@ class TimeAwarenessTool(BaseTool):
         except Exception as e:
             logger.exception("时间感知错误: %s", e)
             return ToolResult(False, error="time_awareness_failed")
-
     def _get_current(self) -> ToolResult:
-        # 墙钟语义走公共真源（与 ASE/提醒/日历工具共用北京时间口径）
         now = now_local()
         today = now.date()
         result: dict = {
@@ -112,7 +95,6 @@ class TimeAwarenessTool(BaseTool):
             lunar = Converter.Solar2Lunar(Solar(today.year, today.month, today.day))
             result["lunar"] = f"农历{lunar.month}月{lunar.day}"
         return ToolResult(True, data=result)
-
     def _check_holiday(self, d: date) -> ToolResult:
         if not HAS_CHINESE_CALENDAR:
             return ToolResult(False, error="请安装: pip install chinese-calendar")
@@ -124,7 +106,6 @@ class TimeAwarenessTool(BaseTool):
             "holiday_name": HOLIDAY_NAME_MAP.get(en_name, en_name) if on_holiday else None,
             "is_in_lieu": chinese_calendar.is_in_lieu(d),
         })
-
     def _check_workday(self, d: date) -> ToolResult:
         if not HAS_CHINESE_CALENDAR:
             return ToolResult(False, error="请安装: pip install chinese-calendar")
@@ -133,7 +114,6 @@ class TimeAwarenessTool(BaseTool):
             "is_workday": chinese_calendar.is_workday(d),
             "is_holiday": chinese_calendar.is_holiday(d),
         })
-
     def _convert_lunar(self, d: date) -> ToolResult:
         if not HAS_LUNAR:
             return ToolResult(False, error="请安装: pip install lunarcalendar")
@@ -143,7 +123,6 @@ class TimeAwarenessTool(BaseTool):
             "lunar_date": f"农历{lunar.year}年{lunar.month}月{lunar.day}日",
             "is_leap_month": lunar.isleap,
         })
-
     @staticmethod
     def _parse_date(date_str: str) -> date:
         y, m, d = map(int, date_str.split("-"))

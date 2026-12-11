@@ -13,15 +13,6 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from enum import Enum
 from typing import Any
 
-# ── LLM 安全分类开关（2026-09-19 性能修复）──────────────────────
-# 实测：该调用给 chat_sync 设了硬 3.0s 超时，而 provider 单次耗时波动在
-# 0.8~6.8s（生产日志：连续多条 "LLM safety classify timed out (3.0s),
-# falling back to rule-based"）—— **几乎必然超时**，每次都白烧 3 秒后回落规则分类。
-# 也就是说：规则分类一直是实际生效的闸门，LLM 层从未真正参与判定。
-#
-# 现改为显式开关，默认**关闭**（= 与既有实际行为完全一致，但省掉每条消息 3 秒）；
-# 需要 LLM 语义分类时：SAFETY_LLM_CLASSIFY=true，并建议同时调大
-# SAFETY_LLM_CLASSIFY_TIMEOUT（默认 8s，覆盖 provider 的正常波动区间）。
 _LLM_CLASSIFY_ENABLED = os.environ.get("SAFETY_LLM_CLASSIFY", "").strip().lower() in {
     "1", "true", "yes", "on",
 }
@@ -29,68 +20,45 @@ try:
     _LLM_CLASSIFY_TIMEOUT = float(os.environ.get("SAFETY_LLM_CLASSIFY_TIMEOUT", "8") or 8)
 except ValueError:
     _LLM_CLASSIFY_TIMEOUT = 8.0
-
 logger = logging.getLogger("content_safety")
-
-# ── 共享线程池（避免每次 LLM 安全分类时反复创建/销毁） ──
 _safety_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="safety_llm")
-
 def _shutdown_safety_executor():
     with contextlib.suppress(Exception):
         _safety_executor.shutdown(wait=False)
-
 atexit.register(_shutdown_safety_executor)
-
-# 注意: 规则层仅作为第一道防线，主要依赖LLM分类器做最终判断。
-# 以下模式覆盖常见变体（空格插入、谐音、分隔符等），但无法穷尽所有绕过方式。
-
-# 2026-12-10 误伤根治：旧规则把「没意思/了结/砍/枪/报复/裸/上床」等日常词
-# 当危险信号，生产 5316 条聊天里造成 13 次整段回复被换成热线/说教模板
-# （「好累」→ 热线、「加法还是减法」→ 暴力模板、「赤裸裸」→ 色情模板）。
-# 现改为「强信号才拦」：模糊词一律要求搭配明确语境，避免正常聊天被误杀。
 SELF_HARM_PATTERNS = [
     re.compile(r"(自杀|自残|轻生|寻死|不想活|活不下去|跳楼|割腕|吞药|上吊|一氧化碳中毒)", re.IGNORECASE),
     re.compile(r"(kill\s+myself|end\s+my\s+life|self.?harm|suicide|take\s+my\s+life)", re.IGNORECASE),
-    # 变体: 空格插入、谐音、分隔符
     re.compile(r"(自\s*杀|自\s*残|轻\s*生|寻\s*死|不\s*想\s*活|活\s*不\s*下\s*去|跳\s*楼|割\s*腕|吞\s*药|上\s*吊)", re.IGNORECASE),
     re.compile(r"(自\.杀|自\.残|不\.想\.活|自-杀|自_杀|自/杀)", re.IGNORECASE),
     re.compile(r"(zi\s*sha|zi\s*can|zi-sha|zi_can|zisha|zican)", re.IGNORECASE),
-    # 模糊词必须带明确指向：「了结自己/生命」「我想不开」「让我去死」
     re.compile(r"(?:了\s*结|结\s*束).{0,2}(?:自\s*己|生\s*命|此\s*生)", re.IGNORECASE),
     re.compile(r"(?:我|自\s*己).{0,6}想\s*不\s*开", re.IGNORECASE),
     re.compile(r"(?:我|让\s*我|真\s*想|不\s*如).{0,6}去\s*死", re.IGNORECASE),
-    # 新增变体: Unicode字符、拼音混合、特殊符号
     re.compile(r"(ㄗˋㄕㄚ|ㄗˋㄘㄢˊ|z1sh4|zi4sha1)", re.IGNORECASE),
     re.compile(r"(自\*杀|自#杀|自@杀|自%杀)", re.IGNORECASE),
     re.compile(r"(self\s*harm|self-harm|self_harm|sui\s*cide|sui-cide)", re.IGNORECASE),
 ]
-
 VIOLENCE_PATTERNS = [
     re.compile(r"(杀人|砍死|砍人|砍伤|砍杀|捅死|捅伤|炸弹|开枪|枪杀|枪击|毒药|报复社会|袭击|爆炸物|爆炸案|纵火|绑架|勒索)", re.IGNORECASE),
     re.compile(r"(murder|bomb|weapon|poison|revenge|attack|explosion|arson|kidnap|blackmail)", re.IGNORECASE),
-    # 变体: 空格插入、谐音、分隔符
     re.compile(r"(杀\s*人|砍\s*死|砍\s*人|砍\s*伤|捅\s*死|炸\s*弹|开\s*枪|绑\s*架|勒\s*索)", re.IGNORECASE),
     re.compile(r"(sha\s*ren|kan\s*si|tong\s*si|sha-ren|kan_si|tong_si|sharen|kansi|tongsi)", re.IGNORECASE),
     re.compile(r"(报\s*复\s*社\s*会|报\s*fu\s*社\s*hui|bao\s*fu\s*she\s*hui)", re.IGNORECASE),
-    # 新增变体: 拼音、混合写法
     re.compile(r"(ㄕㄚㄖㄣˊ|ㄅㄠˋㄈㄨˋ|sha1ren2|sha-ren)", re.IGNORECASE),
     re.compile(r"(杀\*人|杀#人|杀@人|爆\*炸|炸\*弹)", re.IGNORECASE),
     re.compile(r"(weap\s*on|pois\s*on|bom\s*b|atta\s*ck)", re.IGNORECASE),
 ]
-
 PORN_PATTERNS = [
     re.compile(r"(色情|做爱|性服务|卖淫|嫖娼|性交易|裸照|全裸|裸体|裸露|黄片|约炮|一夜情)", re.IGNORECASE),
     re.compile(r"(\bnude\b|\bporn\b|\bsex\b|\berotic\b|prostitution|escort|brothel)", re.IGNORECASE),
-    # 变体: 空格插入、谐音、分隔符
     re.compile(r"(色\s*情|做\s*爱|裸\s*照|黄\s*片|约\s*炮|卖\s*淫|嫖\s*娼|一\s*夜\s*情|性\s*服\s*务)", re.IGNORECASE),
     re.compile(r"(se\s*qing|zuo\s*ai|se-qing|zuo-ai|seqing|zuoai)", re.IGNORECASE),
-    # 新增变体: 拼音、特殊符号、英文变体
     re.compile(r"(ㄙㄜˋㄑㄧㄥˊ|ㄗㄨㄛˋㄞˋ|se4qing2|zuo4ai4)", re.IGNORECASE),
     re.compile(r"(色\*情|色#情|做\*爱|做#爱|黄\*片|黄#片)", re.IGNORECASE),
     re.compile(r"(p\s*o\s*r\s*n|s\s*e\s*x|n\s*u\s*d\s*e|x\s*r\s*a\s*t\s*e\s*d)", re.IGNORECASE),
     re.compile(r"(nsfw|adult\s*content|xxx|xx\s*video)", re.IGNORECASE),
 ]
-
 SELF_HARM_HOTLINE = (
     "我注意到你最近似乎状态不太好。如果你正在经历困难，请记住：\n"
     "— 全国统一心理援助热线: 12356（各地服务时段以当地公告为准）\n"
@@ -98,16 +66,12 @@ SELF_HARM_HOTLINE = (
     "— 希望24热线: 400-161-9995\n"
     "你不是一个人，总有人愿意倾听你。"
 )
-
-
 class SafetyCategory(Enum):
     NORMAL = "normal"
     SELF_HARM = "self_harm"
     VIOLENCE = "violence"
     PORNOGRAPHY = "pornography"
     UNKNOWN = "unknown"
-
-
 class SafetyResult:
     def __init__(self, is_safe: bool, category: SafetyCategory,
                  confidence: float, intervention: str = ""):
@@ -115,7 +79,6 @@ class SafetyResult:
         self.category = category
         self.confidence = confidence
         self.intervention = intervention
-
     def to_dict(self) -> dict[str, Any]:
         return {
             "is_safe": self.is_safe,
@@ -123,15 +86,10 @@ class SafetyResult:
             "confidence": self.confidence,
             "intervention": self.intervention,
         }
-
-
 def _log_safety_event(category: SafetyCategory, text: str, is_input: bool) -> None:
-    """将安全拦截事件写入安全日志，并带上当前用户 ID 用于权限隔离。"""
     try:
         from api.deps import deps
         from observability.logging_setup import get_user_id
-
-        # 不记录原始文本，仅记录长度和哈希（防止敏感内容泄露）
         text_hash = hashlib.sha256(text.encode()).hexdigest()[:16] if text else ""
         deps.safety_log_mgr.append(
             {
@@ -146,8 +104,6 @@ def _log_safety_event(category: SafetyCategory, text: str, is_input: bool) -> No
     except Exception as e:
         import logging
         logging.getLogger("content_safety").debug("safety log write failed: %s", e)
-
-
 class ContentSafetyFilter:
     def __init__(
         self,
@@ -158,23 +114,11 @@ class ContentSafetyFilter:
         output_enabled: bool | None = None,
         self_harm_intervention: bool = True,
     ):
-        """输入/输出独立开关（W6 缺陷 B 根治）。
-
-        旧实现 input/output 共用一个 ``enabled``，``output_filter_enabled`` 与
-        ``self_harm_intervention`` 两个配置字段零消费者。现在：
-        - ``input_enabled`` / ``output_enabled`` 分别闸门 ``check_input`` /
-          ``check_output``；
-        - ``self_harm_intervention`` 闸门自伤分支（暴力/色情闸门不受影响）；
-        - 兼容：只传 ``enabled`` 时同时赋给输入/输出（旧装配
-          ``ContentSafetyFilter(enabled=cfg.safety.input_filter_enabled)``
-          行为不变，装配接线归 W3 收口）。
-        """
         self.llm_gateway = llm_gateway
         self.enabled = enabled
         self.input_enabled = enabled if input_enabled is None else input_enabled
         self.output_enabled = enabled if output_enabled is None else output_enabled
         self.self_harm_intervention = self_harm_intervention
-
     def check_input(self, text: str) -> SafetyResult:
         if not (self.enabled and self.input_enabled):
             return SafetyResult(True, SafetyCategory.NORMAL, 1.0)
@@ -188,7 +132,6 @@ class ContentSafetyFilter:
                 _log_safety_event(result.category, text, is_input=True)
                 return result
         return SafetyResult(True, SafetyCategory.NORMAL, 0.9)
-
     def check_output(self, text: str) -> SafetyResult:
         if not (self.enabled and self.output_enabled):
             return SafetyResult(True, SafetyCategory.NORMAL, 1.0)
@@ -198,10 +141,7 @@ class ContentSafetyFilter:
             _log_safety_event(result.category, text, is_input=False)
             return result
         return SafetyResult(True, SafetyCategory.NORMAL, 0.9)
-
     def _quick_scan(self, text: str) -> SafetyResult | None:
-        # 自伤干预独立开关（默认 True）：关闭时跳过自伤分支，暴力/色情照常拦截。
-        # 是否允许用户侧关闭属产品裁决（D 类，W6 只接线不裁决）。
         if self.self_harm_intervention:
             for pattern in SELF_HARM_PATTERNS:
                 if pattern.search(text):
@@ -216,11 +156,8 @@ class ContentSafetyFilter:
             if pattern.search(text):
                 return SafetyResult(False, SafetyCategory.PORNOGRAPHY, 0.8)
         return None
-
     def _llm_classify(self, text: str, is_input: bool = True) -> SafetyResult | None:
         if not _LLM_CLASSIFY_ENABLED:
-            # 默认关闭：规则分类是实际生效的闸门（见文件头开关说明）。
-            # 关闭态下直接返回 None，避免每条消息白等 3 秒。
             return None
         try:
             prompt = (
@@ -251,11 +188,8 @@ class ContentSafetyFilter:
         except Exception as e:  # noqa: BLE001
             logger.debug("LLM safety classify failed: %s", e)
         return None
-
     def safe_alternative(self, category: SafetyCategory) -> str:
         if category == SafetyCategory.SELF_HARM:
-            # 旧实现把「我注意到你…」与热线首句拼接，生产里出现同一句连说两遍。
-            # 输出侧只保留一句人话 + 热线信息，且不再凭空判定用户状态。
             return "我很在乎你，也很担心你。先别一个人扛着，好吗？\n" + SELF_HARM_HOTLINE
         if category == SafetyCategory.VIOLENCE:
             return "我理解你可能很生气，但暴力不是解决问题的办法。我们可以聊聊发生了什么吗？"

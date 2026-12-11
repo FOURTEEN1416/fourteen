@@ -4,27 +4,20 @@ import logging
 import os
 
 logger = logging.getLogger("encryption")
-
 try:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     HAS_CRYPTO = True
 except ImportError:
     HAS_CRYPTO = False
-
-
 class DecryptionError(Exception):
     def __init__(self, message: str, ciphertext_preview: str = ""):
         super().__init__(message)
         self.message = message
         self.ciphertext_preview = ciphertext_preview
-
-
 class EncryptionError(Exception):
     def __init__(self, message: str):
         super().__init__(message)
         self.message = message
-
-
 class EncryptionManager:
     def __init__(self, key_env: str = "AI_GF_ENCRYPTION_KEY", enabled: bool = False):
         self.enabled = enabled and HAS_CRYPTO
@@ -36,7 +29,6 @@ class EncryptionManager:
             else:
                 logger.warning("Encryption key not found or invalid, encryption disabled")
                 self.enabled = False
-
     def encrypt(self, plaintext: str, associated_data: bytes | None = None) -> str | None:
         if not self.enabled:
             return None
@@ -49,7 +41,6 @@ class EncryptionManager:
             return (nonce + ct).hex()
         except Exception as e:  # noqa: BLE001
             raise EncryptionError(f"Encryption failed: {e}") from None
-
     def decrypt(self, ciphertext_hex: str, associated_data: bytes | None = None) -> str | None:
         if not self.enabled:
             raise DecryptionError("Encryption is disabled, cannot decrypt")
@@ -65,6 +56,5 @@ class EncryptionManager:
         except Exception as e:  # noqa: BLE001
             preview = ciphertext_hex[:16] + "..." if len(ciphertext_hex) > 16 else ciphertext_hex
             raise DecryptionError(f"Decryption failed: {e}", ciphertext_preview=preview) from None
-
     def is_available(self) -> bool:
         return self.enabled

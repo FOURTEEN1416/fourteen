@@ -1,25 +1,16 @@
-"""十四模块数据库迁移 — 建表SQL与迁移执行器。"""
-
 import sqlite3
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 _DB_DEFAULT = Path(__file__).resolve().parent.parent / "data" / "sqlite.db"
-
-# 迁移条目：纯 SQL 字符串（须自身幂等，如 CREATE ... IF NOT EXISTS），或
-# 接收连接的 callable（用于无法用单条 SQL 幂等表达的变更——如条件 ALTER、
-# 数据清理；callable 内部自行保证幂等）。
 Migration = str | Callable[[sqlite3.Connection], None]
-
-
 def _migrate_user_persona_dimensions(conn: sqlite3.Connection) -> None:
     from persona_extractor.persona_bank import (
         CREATE_USER_PERSONA_TABLE,
         CREATE_USER_SNAPSHOT_TABLE,
         PERSONA_DIMENSION_COLUMNS,
     )
-
     conn.execute(CREATE_USER_PERSONA_TABLE)
     conn.execute(CREATE_USER_SNAPSHOT_TABLE)
     existing = {row[1] for row in conn.execute("PRAGMA table_info(user_persona)")}
@@ -30,19 +21,14 @@ def _migrate_user_persona_dimensions(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_snapshots_user_time "
         "ON user_persona_snapshots (user_id, timestamp DESC)"
     )
-
-
 def _privatize_persona_trigger_messages(conn: sqlite3.Connection) -> None:
     from persona_extractor.persona_bank import CREATE_USER_SNAPSHOT_TABLE
-
     conn.execute(CREATE_USER_SNAPSHOT_TABLE)
     conn.execute(
         "UPDATE user_persona_snapshots SET trigger_message = '' "
         "WHERE trigger_message != '' "
         "AND trigger_message NOT LIKE 'sha256:%'"
     )
-
-
 _MIGRATIONS: list[Migration] = [
     """CREATE TABLE IF NOT EXISTS characters (
         character_id TEXT PRIMARY KEY,
@@ -106,8 +92,6 @@ _MIGRATIONS: list[Migration] = [
         favorited_at TEXT NOT NULL DEFAULT (datetime('now')),
         UNIQUE(character_id, memory_id)
     )""",
-    # 批6b 项8：转发历史落库。旧 ForwardManager 只存进程内 list，
-    # 重启即丢（前端「转发收藏」端点的历史记录随之蒸发）。
     """CREATE TABLE IF NOT EXISTS memory_forwards (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         from_character TEXT NOT NULL,
@@ -153,16 +137,9 @@ _MIGRATIONS: list[Migration] = [
     """CREATE INDEX IF NOT EXISTS idx_chars_v2_active ON characters_v2(is_active)""",
     """CREATE INDEX IF NOT EXISTS idx_chars_v2_updated ON characters_v2(updated_at DESC)""",
     """CREATE INDEX IF NOT EXISTS idx_chars_v2_name ON characters_v2(name)""",
-    # W13 · D11：user_persona 五维度列（hexaco/dark_triad/mental_health/liwc/
-    # cognitive）。persona_bank 的自治建表对新库直接建全列；本迁移负责存量旧
-    # 结构库的幂等补列。DDL 与列名真源复用 persona_bank 常量防同构漂移。
     _migrate_user_persona_dimensions,
-    # W13 · D11：清空快照表存量原话（trigger_message 曾存用户原话前 200 字、
-    # 无 TTL）。只清非 sha256: 格式行 ⇒ 幂等，且不伤隐私化后的新写入。
     _privatize_persona_trigger_messages,
 ]
-
-
 def get_table_names() -> list[str]:
     return [
         "characters", "affinity_records", "affinity_unlocks", "affinity_audit",
@@ -171,16 +148,7 @@ def get_table_names() -> list[str]:
         "shisi_schema_version", "characters_v2",
         "user_persona", "user_persona_snapshots",
     ]
-
-
 def _enable_wal(conn: sqlite3.Connection) -> None:
-    """PRAGMA journal_mode=WAL 遇其他连接持锁会立即返回 busy（不走 busy
-    handler、且禁在事务内执行），并发首启时有限重试。
-
-    2026-12-10 补充：并发切换 WAL 的瞬间，后到连接可能拿到
-    `attempt to write a readonly database`（SQLITE_READONLY）——同样是
-    瞬态、同样靠重试收敛，一并纳入重试条件（全量跑批实测过一次）。
-    """
     last_error: Exception | None = None
     for _ in range(60):
         try:
@@ -193,19 +161,13 @@ def _enable_wal(conn: sqlite3.Connection) -> None:
             last_error = e
             time.sleep(0.1)
     raise last_error  # pragma: no cover - 6s 持续占用属外部故障
-
-
 def run_migrations(db_path: Path | str | None = None) -> Sequence[str]:
     path = Path(db_path) if db_path else _DB_DEFAULT
     path.parent.mkdir(parents=True, exist_ok=True)
-
     conn = sqlite3.connect(str(path), timeout=30.0, isolation_level=None)
     try:
         _enable_wal(conn)
         conn.execute("PRAGMA foreign_keys=ON")
-        # 整段迁移包单一写事务：多 worker 并发启动时后到者排队（busy 30s），
-        # 且事务内 PRAGMA 读到一致 schema——根治 2026-09-28 生产实锤的
-        # duplicate column / database is locked 竞态。
         conn.execute("BEGIN IMMEDIATE")
         try:
             applied: list[str] = []
@@ -215,7 +177,6 @@ def run_migrations(db_path: Path | str | None = None) -> Sequence[str]:
                 else:
                     conn.execute(migration)
                 applied.append(f"migration_{i:03d}")
-
             conn.execute(
                 "INSERT OR REPLACE INTO shisi_schema_version VALUES (?, ?)",
                 ("version", "1.0"),
@@ -231,8 +192,6 @@ def run_migrations(db_path: Path | str | None = None) -> Sequence[str]:
         return applied
     finally:
         conn.close()
-
-
 def verify_tables(db_path: Path | str | None = None) -> dict[str, bool]:
     path = Path(db_path) if db_path else _DB_DEFAULT
     conn = sqlite3.connect(str(path))

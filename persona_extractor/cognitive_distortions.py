@@ -1,26 +1,3 @@
-"""
-认知扭曲检测 (Cognitive Distortions)
-
-参考文献:
-  - Beck, A.T. (1976). Cognitive Therapy and the Emotional Disorders.
-  - Burns, D.D. (1980). Feeling Good: The New Mood Therapy.
-  - Yurica & DiTomasso (2005). Cognitive Distortions Scale.
-
-10种常见认知扭曲 (Burns, 1980):
-  1. All-or-Nothing (全或无思维)
-  2. Overgeneralization (过度概括)
-  3. Mental Filter (心理过滤)
-  4. Disqualifying the Positive (否定正面)
-  5. Jumping to Conclusions (妄下结论)
-     a. Mind Reading (读心术)
-     b. Fortune Telling (算命)
-  6. Magnification/Minimization (夸大/缩小)
-  7. Emotional Reasoning (情绪推理)
-  8. Should Statements (应该陈述)
-  9. Labeling (贴标签)
-  10. Personalization (个人化)
-"""
-
 from __future__ import annotations
 
 import re
@@ -29,21 +6,16 @@ from dataclasses import dataclass, field
 
 @dataclass
 class CognitiveDistortionHit:
-    """单次认知扭曲匹配"""
     type: str = ""
     subtype: str = ""
     matched_text: str = ""
     confidence: float = 0.0
-
-
 @dataclass
 class CognitiveDistortionResult:
-    """认知扭曲检测结果"""
     hits: list[CognitiveDistortionHit] = field(default_factory=list)
     total_count: int = 0
     dominant_pattern: str = "none"
-    severity: str = "none"  # none / mild / moderate / frequent
-
+    severity: str = "none"
     def to_dict(self) -> dict:
         by_type: dict[str, int] = {}
         for h in self.hits:
@@ -56,9 +28,6 @@ class CognitiveDistortionResult:
             "recent": [{"type": h.type, "subtype": h.subtype,
                          "matched": h.matched_text[:50]} for h in self.hits[-10:]],
         }
-
-
-# 10种认知扭曲的匹配模式
 _DISTORTION_PATTERNS: dict[str, list[tuple]] = {
     "all_or_nothing": [
         (re.compile(r"(从来.{0,3}(不|没|都|总是|一直))"), 0.7, "全或无"),
@@ -113,23 +82,12 @@ _DISTORTION_PATTERNS: dict[str, list[tuple]] = {
         (re.compile(r"(如果.{0,5}(不是|没有).{0,3}我.{0,5}(就不会|就不会这样))"), 0.7, "个人化"),
     ],
 }
-
-
 class CognitiveDistortionDetector:
-    """认知扭曲检测器
-
-    基于 Burns(1980) 的 10 种认知扭曲框架。
-    使用正则匹配 + 可选的 LLM 深度分析。
-    """
-
     def __init__(self, llm_gateway=None):
         self._llm = llm_gateway
         self.total_detections = 0
-
     def detect(self, text: str) -> CognitiveDistortionResult:
-        """检测文本中的认知扭曲"""
         result = CognitiveDistortionResult()
-
         for distortion_type, patterns in _DISTORTION_PATTERNS.items():
             for pattern, confidence, subtype in patterns:
                 match = pattern.search(text)
@@ -141,17 +99,12 @@ class CognitiveDistortionDetector:
                         confidence=confidence,
                     )
                     result.hits.append(hit)
-
         result.total_count = len(result.hits)
-
-        # 找主导模式
         if result.hits:
             type_counts: dict[str, int] = {}
             for h in result.hits:
                 type_counts[h.type] = type_counts.get(h.type, 0) + 1
             result.dominant_pattern = max(type_counts, key=lambda k: type_counts[k])
-
-        # 严重度
         if result.total_count >= 5:
             result.severity = "frequent"
         elif result.total_count >= 3:
@@ -160,15 +113,11 @@ class CognitiveDistortionDetector:
             result.severity = "mild"
         else:
             result.severity = "none"
-
         self.total_detections += result.total_count
         return result
-
     def to_prompt_enhancement(self, result: CognitiveDistortionResult) -> str:
-        """生成用于LLM提示词的认知扭曲缓解建议"""
         if result.severity == "none":
             return ""
-
         type_cn = {
             "all_or_nothing": "全或无思维",
             "overgeneralization": "过度概括",
@@ -181,7 +130,6 @@ class CognitiveDistortionDetector:
             "labeling": "贴标签",
             "personalization": "个人化",
         }
-
         lines = ["[认知扭曲提示]"]
         lines.append(f"- 用户表现出{type_cn.get(result.dominant_pattern, result.dominant_pattern)}的思维模式")
         lines.append("- 回应时避免强化这些认知扭曲，温和地提供替代视角")

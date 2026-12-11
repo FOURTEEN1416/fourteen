@@ -1,8 +1,3 @@
-"""智能体式画像/记忆工具 — 写权威=EventLedger，profile 表仅投影。
-
-用户裁决 2026-09-21：写全走 ledger；对话后 profile_sync_agent；L1 可直接调工具。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -13,20 +8,12 @@ from typing import Any
 from tools.base_tool import BaseTool, ToolResult
 
 logger = logging.getLogger("profile_agent")
-
-
 def _profile_store():
     from shisi.memory.legacy.user_profile import default_store
-
     return default_store()
-
-
 def _runtime():
     from shisi.agent_plane import runtime as apruntime
-
     return apruntime
-
-
 def _sm_from_kwargs(kwargs: dict) -> Any:
     sm = kwargs.get("structured_memory")
     if sm is not None:
@@ -36,7 +23,6 @@ def _sm_from_kwargs(kwargs: dict) -> Any:
         return getattr(m, "structured_memory", None) or getattr(m, "_sm", None)
     try:
         from api.deps import deps
-
         orch = getattr(deps, "orch", None)
         mem = getattr(orch, "components", None)
         if isinstance(mem, dict):
@@ -45,26 +31,16 @@ def _sm_from_kwargs(kwargs: dict) -> Any:
     except Exception:  # noqa: BLE001
         pass
     return None
-
-
 def _looks_like_memory_service(obj: Any) -> bool:
     return obj is not None and all(
         callable(getattr(obj, n, None)) for n in ("record_fact", "forget_fact")
     )
-
-
 def _memory_service_from_kwargs(kwargs: dict) -> Any:
-    """事实写统一入口解析（W4 缺陷 B）。
-
-    只接受服务端注入/进程内真源；LLM 参数只能给出字符串，鸭子类型校验
-    （record_fact/forget_fact 可调用）挡住之，归属不可由模型指定。
-    """
     svc = kwargs.get("memory_service")
     if _looks_like_memory_service(svc):
         return svc
     try:
         from api.deps import deps
-
         orch = getattr(deps, "orch", None)
         mem = getattr(orch, "components", None)
         if isinstance(mem, dict):
@@ -74,11 +50,7 @@ def _memory_service_from_kwargs(kwargs: dict) -> Any:
     except Exception:  # noqa: BLE001
         pass
     return None
-
-
 class UpdateUserProfileTool(BaseTool):
-    """LLM 编辑用户画像 — 写走 EventLedger，返回投影。"""
-
     name = "update_user_profile"
     description = (
         "更新当前用户的画像。只写用户明确说过或明确更正的信息；"
@@ -132,11 +104,8 @@ class UpdateUserProfileTool(BaseTool):
         },
         "required": [],
     }
-
     def execute(self, **kwargs) -> ToolResult:
         meta = kwargs.pop("_meta", None) if isinstance(kwargs.get("_meta"), dict) else None
-        # session_key 只信服务端注入的 _meta；kwargs["session_key"] 是 LLM 可自填
-        # 的参数，回落过去等于让模型指定"写谁的画像"（跨用户注入向量）→ 拒绝执行
         session_key = str((meta or {}).get("session_key") or "")
         if not session_key:
             return ToolResult(False, error="missing_session_key")
@@ -196,11 +165,7 @@ class UpdateUserProfileTool(BaseTool):
             "source": "event_ledger",
             "reason": reason,
         })
-
-
 class RememberFactsTool(BaseTool):
-    """LLM 写入/强化用户事实（memory 真源 + ledger 事件）。"""
-
     name = "remember_facts"
     description = (
         "把用户明确说过的新事实写入长期记忆。只写用户原话可支撑的信息；"
@@ -237,11 +202,8 @@ class RememberFactsTool(BaseTool):
         },
         "required": ["facts"],
     }
-
     def execute(self, **kwargs) -> ToolResult:
         meta = kwargs.pop("_meta", None) if isinstance(kwargs.get("_meta"), dict) else None
-        # session_key 只信服务端注入的 _meta；kwargs["session_key"] 是 LLM 可自填
-        # 的参数，回落过去等于让模型指定"写谁的画像"（跨用户注入向量）→ 拒绝执行
         session_key = str((meta or {}).get("session_key") or "")
         if not session_key:
             return ToolResult(False, error="missing_session_key")
@@ -251,10 +213,8 @@ class RememberFactsTool(BaseTool):
         if sm is None and svc is None:
             return ToolResult(False, error="memory_unavailable")
         from shisi.memory.legacy.structured_memory import StructuredMemory
-
         user_key = StructuredMemory.user_key_from_session(session_key)
         from utils.prompt_sanitize import is_injectable_fact
-
         written = []
         skipped = []
         failed = []
@@ -268,7 +228,6 @@ class RememberFactsTool(BaseTool):
             topics = item.get("topics") or []
             try:
                 if svc is not None:
-                    # W4 统一写入口：结构化行 + 向量派生 + 来源水位 + ledger 一次完成
                     receipt = svc.record_fact(
                         fact,
                         session_key=session_key,
@@ -289,7 +248,6 @@ class RememberFactsTool(BaseTool):
                     if action in ("inserted", "reinforced"):
                         written.append(entry)
                     elif action == "skipped_deleted_source":
-                        # 迟到旧来源被删除水位挡住——不是失败也不是写入
                         skipped.append({
                             "fact": fact, "category": cat,
                             "reason": "deleted_source",
@@ -307,10 +265,6 @@ class RememberFactsTool(BaseTool):
                     topics=topics if isinstance(topics, list) else None,
                     **_fallback_source_kw(sm, session_key, turn_id),
                 )
-                # 2026-09-24：失败可见性——SemanticMemory.add_fact 失败返回
-                # False（bool 契约）、StructuredMemory 空事实返回 -1。旧实现
-                # 把 falsy 返回值当 fid 塞进 written → ToolResult(True) 假成功
-                # （FTS 虚表残缺期间「记住」一直假报成功）。
                 if fid == -2:
                     skipped.append({
                         "fact": fact, "category": cat, "reason": "deleted_source",
@@ -325,7 +279,6 @@ class RememberFactsTool(BaseTool):
                 failed.append({"fact": fact, "category": cat})
         if not written:
             if skipped and not failed:
-                # 全部被水位跳过：没有写入，但也不是写失败——如实返回
                 return ToolResult(True, data={
                     "written": [], "skipped": skipped, "user_key": user_key,
                 })
@@ -337,23 +290,16 @@ class RememberFactsTool(BaseTool):
         if skipped:
             data["skipped"] = skipped
         if failed:
-            # 部分失败必须随结果透出，供模型与调用方感知（不许静默吞）
             data["failed"] = failed
         if svc is None:
-            # 回退路径（无服务注入的维护/测试形态）：ledger 仍由本工具补记；
-            # 走服务时已在 record_fact 内记账，不得双计。
             import contextlib
-
             with contextlib.suppress(Exception):
                 _runtime().append_memory_write_event(
                     session_key=user_key, facts=written, action="write"
                 )
         logger.info("[profile_agent] remember user=%s n=%d", user_key, len(written))
         return ToolResult(True, data=data)
-
-
 def _fallback_source_kw(sm: Any, session_key: str, turn_id: str) -> dict:
-    """回退直写路径的来源水位参数：迟到重放同样不得复活已删事实（缺陷 B）。"""
     sid = 0
     try:
         fn = getattr(sm, "chat_turn_last_id", None)
@@ -366,8 +312,6 @@ def _fallback_source_kw(sm: Any, session_key: str, turn_id: str) -> dict:
     except Exception:  # noqa: BLE001
         return {}
     return {"source_last_id": sid} if sid else {}
-
-
 class ForgetFactsTool(BaseTool):
     name = "forget_facts"
     description = "删除错误/用户否认的事实（进回收站，可恢复）。"
@@ -386,18 +330,14 @@ class ForgetFactsTool(BaseTool):
         },
         "required": [],
     }
-
     def execute(self, **kwargs) -> ToolResult:
         meta = kwargs.pop("_meta", None) if isinstance(kwargs.get("_meta"), dict) else None
-        # session_key 只信服务端注入的 _meta；kwargs["session_key"] 是 LLM 可自填
-        # 的参数，回落过去等于让模型指定"写谁的画像"（跨用户注入向量）→ 拒绝执行
         session_key = str((meta or {}).get("session_key") or "")
         svc = _memory_service_from_kwargs(kwargs)
         sm = _sm_from_kwargs(kwargs)
         if (sm is None and svc is None) or not session_key:
             return ToolResult(False, error="memory_unavailable")
         from shisi.memory.legacy.structured_memory import StructuredMemory
-
         user_key = StructuredMemory.user_key_from_session(session_key)
         removed: list[int] = []
         not_found: list[int] = []
@@ -419,8 +359,6 @@ class ForgetFactsTool(BaseTool):
         texts = [str(t or "").strip() for t in kwargs.get("fact_texts") or []]
         if texts:
             if svc is not None:
-                # 仅精确同文可删（子串匹配会被一句话删光本人全部事实）；
-                # 判据唯一 owner = forget_facts_by_text
                 removed.extend(svc.forget_facts_by_text(texts, session_key=session_key))
             else:
                 try:
@@ -434,22 +372,16 @@ class ForgetFactsTool(BaseTool):
                     logger.warning("forget by text failed: %s", e)
         data: dict = {"removed": removed, "user_key": user_key}
         if not_found:
-            # 删不掉的 id 必须可见（模型幻觉 fact_id / 跨用户越权被拒），不得静默成功
             data["not_found"] = not_found
         return ToolResult(True, data=data)
-
-
 class QueryProfileTool(BaseTool):
     name = "query_profile"
     description = "查询当前用户画像与相关事实，用于决定是否更新/如何称呼用户。"
     permission_level = "public"
     wants_call_context = True
     parameters_schema = {"type": "object", "properties": {}, "required": []}
-
     def execute(self, **kwargs) -> ToolResult:
         meta = kwargs.pop("_meta", None) if isinstance(kwargs.get("_meta"), dict) else None
-        # session_key 只信服务端注入的 _meta；kwargs["session_key"] 是 LLM 可自填
-        # 的参数，回落过去等于让模型指定"写谁的画像"（跨用户注入向量）→ 拒绝执行
         session_key = str((meta or {}).get("session_key") or "")
         if not session_key:
             return ToolResult(False, error="missing_session_key")
@@ -462,7 +394,6 @@ class QueryProfileTool(BaseTool):
         sm = _sm_from_kwargs(kwargs)
         if sm is not None:
             from shisi.memory.legacy.structured_memory import StructuredMemory
-
             uk = StructuredMemory.user_key_from_session(session_key)
             try:
                 for row in sm.get_facts(user_key=uk, min_confidence=0.3, limit=15):
@@ -478,10 +409,6 @@ class QueryProfileTool(BaseTool):
             "facts": facts,
             "source": "event_ledger_projection",
         })
-
-
-# ── 对话后智能体同步（替代正则主路径）─────────────────────
-
 PROFILE_SYNC_SYSTEM = """你是用户伴侣的**记忆管理员**（不可见角色）。
 根据「本轮用户消息 + 角色回复」判断是否需要更新用户画像或长期记忆。
 
@@ -496,8 +423,6 @@ PROFILE_SYNC_SYSTEM = """你是用户伴侣的**记忆管理员**（不可见角
    mes_example/creator_notes 里的「叫你X」都是角色自称，禁止写进 nickname。
    用户否认称呼 → `clear_nickname` 或 `clear_user_calls_ai`，不要写空串硬凑。
 """
-
-
 def profile_sync_tool_schemas() -> list[dict]:
     return [
         UpdateUserProfileTool().to_openai_fc_schema(),
@@ -505,17 +430,11 @@ def profile_sync_tool_schemas() -> list[dict]:
         ForgetFactsTool().to_openai_fc_schema(),
         QueryProfileTool().to_openai_fc_schema(),
     ]
-
-
 _PROFILE_SYNC_DISP: Any = None
-
-
 def _profile_sync_dispatcher() -> Any:
-    """画像同步专用调度器（模块级单例，限速状态跨调用累积）。"""
     global _PROFILE_SYNC_DISP
     if _PROFILE_SYNC_DISP is None:
         from tools.base_tool import ToolDispatcher, ToolRegistry
-
         reg = ToolRegistry()
         reg.register(UpdateUserProfileTool())
         reg.register(RememberFactsTool())
@@ -523,19 +442,9 @@ def _profile_sync_dispatcher() -> Any:
         reg.register(QueryProfileTool())
         _PROFILE_SYNC_DISP = ToolDispatcher(reg, rate_limit_per_minute=30)
     return _PROFILE_SYNC_DISP
-
-
 def apply_profile_sync_calls(session_key: str, tool_calls: list[dict], sm: Any = None,
                              *, character_id: str = "", turn_id: str = "") -> list[dict]:
-    """执行智能体同步产生的 tool_calls（服务端注入 session_key）。
-
-    2026-11-21 可观测性批：本函数是绕开 orchestrator 的直连 dispatch 路径，
-    旧实现只执行不记 event_ledger，导致画像同步执行过的工具在因果账本里
-    完全没有记录。现在逐调用写 call + result 两条事件，``call_id`` 原样
-    透传（缺失时生成短 uuid），成功/失败与错误文本都保留。
-    """
     import json
-
     disp = _profile_sync_dispatcher()
     out = []
     for tc in tool_calls or []:
@@ -562,11 +471,8 @@ def apply_profile_sync_calls(session_key: str, tool_calls: list[dict], sm: Any =
         success = bool(rd.get("success", True)) and not rd.get("error")
         error = str(rd.get("error") or "")
         out.append({"name": name, "result": rd})
-        # 逐调用双账：call 与 result 必须成对，provider 标记来源便于回放区分。
-        # 两段各自 try：call 落账失败不得连带吞掉 result。
         try:
             from shisi.agent_plane.runtime import append_tool_call_event
-
             append_tool_call_event(
                 session_key=str(session_key or ""),
                 tool_name=name,
@@ -582,7 +488,6 @@ def apply_profile_sync_calls(session_key: str, tool_calls: list[dict], sm: Any =
             logger.debug("profile sync tool call ledger failed: %s", e)
         try:
             from shisi.agent_plane.runtime import append_tool_result_event
-
             append_tool_result_event(
                 session_key=str(session_key or ""),
                 tool_name=name,
@@ -598,8 +503,6 @@ def apply_profile_sync_calls(session_key: str, tool_calls: list[dict], sm: Any =
         except Exception as e:  # noqa: BLE001
             logger.debug("profile sync tool result ledger failed: %s", e)
     return out
-
-
 async def run_profile_sync_agent(
     llm: Any,
     session_key: str,
@@ -608,12 +511,10 @@ async def run_profile_sync_agent(
     sm: Any = None,
     *, character_id: str = "", turn_id: str = "",
 ) -> list[dict]:
-    """对话后调用 LLM 工具链同步画像/记忆；无新信息则不调工具。"""
     if not llm or not callable(getattr(llm, "chat_with_tools", None)) or not session_key or not str(user_msg or "").strip():
         return []
     import asyncio
     import json
-
     context_rows = []
     if sm is not None and hasattr(sm, "get_chats_by_session_limit"):
         source_id = sm.chat_turn_last_id(session_key, turn_id) if hasattr(sm, "chat_turn_last_id") else 0
@@ -650,7 +551,6 @@ async def run_profile_sync_agent(
         calls = resp.get("tool_calls") or []
         if not calls:
             return []
-        # 限额：同步最多 3 次调用
         calls = calls[:3]
         results = await __import__("asyncio").to_thread(
             apply_profile_sync_calls, session_key, calls, sm,

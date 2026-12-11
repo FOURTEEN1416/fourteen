@@ -1,5 +1,3 @@
-"""chara_card_v2解析器 — 支持标准V2/V3 + 十四APP prompts格式 + SillyTavern格式。"""
-
 from __future__ import annotations
 
 import json
@@ -18,11 +16,7 @@ from .models import (
 )
 
 logger = logging.getLogger("shisi.character.character_card_v2")
-
-
 class CharaCardV2Parser:
-    """标准chara_card_v2/V3解析器"""
-
     @staticmethod
     def parse(data: dict[str, Any]) -> CharaCardV2:
         if "spec" in data:
@@ -30,14 +24,12 @@ class CharaCardV2Parser:
         if "data" in data and "prompts" in data.get("data", {}):
             return AiyuPromptsParser.parse(data)
         return CharaCardV2Parser._from_v1(data)
-
     @staticmethod
     def parse_file(path: Path | str) -> CharaCardV2:
         p = Path(path)
         with open(p, encoding="utf-8") as f:
             data = json.load(f)
         return CharaCardV2Parser.parse(data)
-
     @classmethod
     def _from_standard(cls, data: dict[str, Any]) -> CharaCardV2:
         char_data = data.get("data", {})
@@ -62,13 +54,9 @@ class CharaCardV2Parser:
                 extensions=cls._parse_extensions(char_data.get("extensions", {})),
             ),
         )
-
-    # 中英性格特质映射表 — 确保 personality dict 的 key 都能正确翻译为中文
     _TRAIT_MAP: dict[str, str] = {
-        # 中文 → 中文（保留原样）
         "身份": "身份", "性格": "性格", "背景": "背景", "特点": "特点",
         "习惯": "习惯", "喜好": "喜好", "口头禅": "口头禅",
-        # 英文 → 中文
         "identity": "身份", "personality": "性格", "background": "背景",
         "traits": "特点", "habit": "习惯", "hobby": "喜好",
         "catchphrase": "口头禅", "likes": "喜好", "dislikes": "厌恶",
@@ -81,10 +69,8 @@ class CharaCardV2Parser:
         "empathy": "同理心", "ambition": "野心", "curiosity": "好奇心",
         "independence": "独立", "temper": "脾气",
     }
-
     @staticmethod
     def _safe_personality(personality: Any) -> str:
-        """将 personality 统一转为字符串（支持 dict/None/str）。"""
         if isinstance(personality, dict):
             parts = []
             for k, v in personality.items():
@@ -104,7 +90,6 @@ class CharaCardV2Parser:
         if personality is None:
             return ""
         return str(personality)
-
     @classmethod
     def _from_v1(cls, data: dict[str, Any]) -> CharaCardV2:
         return CharaCardV2(
@@ -126,7 +111,6 @@ class CharaCardV2Parser:
                 ),
             ),
         )
-
     @staticmethod
     def _parse_world_info(wb: Any) -> WorldInfoBook | None:
         if not wb or not isinstance(wb, dict):
@@ -154,7 +138,6 @@ class CharaCardV2Parser:
             entries=entries,
             extensions=wb.get("extensions", {}),
         )
-
     @staticmethod
     def _parse_extensions(ext: dict[str, Any]) -> CharacterExtensions:
         return CharacterExtensions(
@@ -164,23 +147,16 @@ class CharaCardV2Parser:
             depth_prompt=ext.get("depth_prompt"),
             regex_scripts=ext.get("regex_scripts", []),
         )
-
-
 class AiyuPromptsParser:
-    """十四APP prompts格式解析器 — 将十四导出的prompts结构转为标准CharaCardV2"""
-
     @staticmethod
     def parse(data: dict[str, Any]) -> CharaCardV2:
         cards = AiyuPromptsParser.parse_all(data)
         return cards[0]
-
     @staticmethod
     def parse_all(data: dict[str, Any]) -> list[CharaCardV2]:
-        """解析所有角色，返回列表（支持多角色 prompts）。"""
         prompts = data.get("data", {}).get("prompts", {})
         if not prompts:
             raise ValueError("十四prompts格式中无prompts数据")
-
         cards: list[CharaCardV2] = []
         for pid in prompts:
             prompt_data = prompts[pid].get("data", {})
@@ -188,23 +164,18 @@ class AiyuPromptsParser:
                 continue
             cards.append(AiyuPromptsParser._parse_one(prompt_data))
         if not cards:
-            # fallback: 取第一个
             pid = next(iter(prompts))
             cards.append(AiyuPromptsParser._parse_one(prompts[pid].get("data", {})))
         return cards
-
     @staticmethod
     def _parse_one(prompt_data: dict[str, Any]) -> CharaCardV2:
-
         name = prompt_data.get("name", "")
         description = prompt_data.get("description", "")
         personality = prompt_data.get("personality", "")
         scenario = prompt_data.get("scenario", "")
         creator_notes = prompt_data.get("creator_notes", "")
-
         first_mes = AiyuPromptsParser._extract_first_mes(creator_notes)
         tags = AiyuPromptsParser._extract_tags(creator_notes)
-
         return CharaCardV2(
             spec="chara_card_v2",
             spec_version="2.0",
@@ -219,7 +190,6 @@ class AiyuPromptsParser:
                 creator="shisi_app",
             ),
         )
-
     @staticmethod
     def _extract_first_mes(creator_notes: str) -> str:
         patterns = [
@@ -232,7 +202,6 @@ class AiyuPromptsParser:
             if m:
                 return m.group(1).strip()
         return ""
-
     @staticmethod
     def _extract_tags(creator_notes: str) -> list[str]:
         tags: list[str] = []
@@ -246,30 +215,20 @@ class AiyuPromptsParser:
             if kw in text_lower:
                 tags.append(tag)
         return tags
-
-
 class SillyTavernParser:
-    """SillyTavern格式解析器 — 委托给现有character_card模块"""
-
     @staticmethod
     def parse(data: dict[str, Any]) -> CharaCardV2:
         return CharaCardV2Parser.parse(data)
-
-
 class ParserDispatcher:
-    """策略模式分发 — 自动检测格式并选择对应解析器"""
-
     _parsers: list[tuple[type, str]] = [
         (AiyuPromptsParser, "shisi_prompts"),
         (CharaCardV2Parser, "chara_card_v2"),
     ]
-
     @classmethod
     def parse(cls, data: dict[str, Any]) -> tuple[CharaCardV2, CardFormat]:
         if "data" in data and "prompts" in data.get("data", {}):
             card = AiyuPromptsParser.parse(data)
             return card, CardFormat.AIYU_PROMPTS
-
         if "spec" in data:
             spec = data["spec"]
             if "v3" in spec:
@@ -277,20 +236,15 @@ class ParserDispatcher:
                 return card, CardFormat.CHARA_CARD_V3
             card = CharaCardV2Parser.parse(data)
             return card, CardFormat.CHARA_CARD_V2
-
         card = CharaCardV2Parser.parse(data)
         return card, CardFormat.CHARA_CARD_V2
-
     @classmethod
     def parse_file(cls, path: Path | str) -> tuple[CharaCardV2, CardFormat]:
         p = Path(path)
         with open(p, encoding="utf-8") as f:
             data = json.load(f)
         return cls.parse(data)
-
-
 def to_persona_config(card: CharaCardV2) -> dict[str, Any]:
-    """将CharaCardV2转为PersonaEngine兼容配置"""
     return {
         "name": card.data.name,
         "description": card.data.description,

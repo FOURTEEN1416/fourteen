@@ -1,4 +1,3 @@
-"""补充工具 — 补齐前端仪表盘展示的工具名称"""
 from __future__ import annotations
 
 import logging
@@ -9,32 +8,22 @@ from typing import Any
 from tools.base_tool import BaseTool, ToolResult
 
 logger = logging.getLogger("extra_tools")
-
-
 try:
     import requests
     from bs4 import BeautifulSoup
     HAS_REQUESTS = True
 except ImportError:
     HAS_REQUESTS = False
-
 try:
     import httpx
     HAS_HTTPX = True
 except ImportError:
     HAS_HTTPX = False
-
-
 _MAX_CONTENT_LEN = 5000
-
-
 class MemoryTool(BaseTool):
-    """长期记忆查询"""
     name = "memory"
     description = "查询与用户相关的长期记忆事实"
     permission_level = "public"
-    # 会话归属只信编排器服务端注入的 _meta；kwargs 里的 user_key/session_id
-    # 是 LLM 可自填参数，旧实现直接采用 → 指定他人键即可跨用户读事实
     wants_call_context = True
     parameters_schema = {
         "type": "object",
@@ -50,13 +39,10 @@ class MemoryTool(BaseTool):
         },
         "required": ["query"],
     }
-
     def __init__(self, structured_memory=None):
         self._sm = structured_memory
-
     def health_check(self) -> dict[str, Any]:
         return {"available": bool(self._sm), "error": "" if self._sm else "Memory system not available"}
-
     def execute(self, query: str = "", limit: int = 5, **kwargs) -> ToolResult:
         if not query:
             return ToolResult(False, error="query is required")
@@ -65,7 +51,6 @@ class MemoryTool(BaseTool):
         meta = kwargs.pop("_meta", None) if isinstance(kwargs.get("_meta"), dict) else None
         session_key = str((meta or {}).get("session_key") or "")
         if not session_key:
-            # 无归属即拒绝：回落全库检索等于跨用户读记忆
             return ToolResult(False, error="missing_session_key")
         try:
             if hasattr(self._sm, "user_key_from_session"):
@@ -79,14 +64,13 @@ class MemoryTool(BaseTool):
                     facts = self._sm.search_facts(query, user_key=user_key)
                     searched = True
                 except TypeError:
-                    searched = False  # 实现不支持 user_key 形参，不得走无过滤检索
+                    searched = False
             if not searched and hasattr(self._sm, "get_facts"):
                 try:
                     facts = self._sm.get_facts(
                         category=None, limit=limit, user_key=user_key
                     )
                 except TypeError:
-                    # 无用户维度的旧实现：返回结果也必须按键过滤
                     facts = [
                         f for f in (self._sm.get_facts(category=None, limit=200) or [])
                         if isinstance(f, dict) and f.get("user_key") == user_key
@@ -104,10 +88,7 @@ class MemoryTool(BaseTool):
         except Exception:
             logger.exception("记忆查询失败")
             return ToolResult(False, error="memory_query_failed")
-
-
 class WebSummaryTool(BaseTool):
-    """URL 内容摘要"""
     name = "web_summary"
     description = "抓取指定 URL 的网页内容并返回摘要文本"
     permission_level = "public"
@@ -121,22 +102,17 @@ class WebSummaryTool(BaseTool):
         },
         "required": ["url"],
     }
-
     def health_check(self) -> dict[str, Any]:
         if not HAS_REQUESTS:
             return {"available": False, "error": "缺少依赖: pip install requests beautifulsoup4"}
         return {"available": True, "error": ""}
-
     def execute(self, url: str = "", **kwargs) -> ToolResult:
         if not url:
             return ToolResult(False, error="url is required")
         if not HAS_REQUESTS:
             return ToolResult(False, error="缺少依赖: pip install requests beautifulsoup4")
         from tools.url_guard import UrlBlockedError, fetch_guarded
-
         try:
-            # fetch_guarded：每跳发请求前一刻重校验（含重定向目标），
-            # 手动逐跳，禁止库层自动跟随
             resp = fetch_guarded(
                 requests,
                 url,
@@ -165,10 +141,7 @@ class WebSummaryTool(BaseTool):
         except Exception as e:
             logger.exception("网页摘要失败")
             return ToolResult(False, error=f"web_summary_failed: {e}")
-
-
 class ImageGenTool(BaseTool):
-    """AI 图片创作：支持 Agnes-AI 等 OpenAI 兼容图像接口。"""
     name = "image_gen"
     description = "根据提示词生成图片"
     permission_level = "public"
@@ -186,7 +159,6 @@ class ImageGenTool(BaseTool):
         },
         "required": ["prompt"],
     }
-
     _DEFAULT_CONFIG: dict[str, dict[str, str]] = {
         "agnes": {
             "base_url": "https://apihub.agnes-ai.com/v1",
@@ -194,13 +166,11 @@ class ImageGenTool(BaseTool):
             "size": "1024x1024",
         },
     }
-
     def _get_config(self) -> dict[str, str] | None:
         provider = os.environ.get("IMAGE_GEN_PROVIDER", "").strip().lower()
         api_key = os.environ.get("IMAGE_GEN_API_KEY", "").strip()
         if not provider or not api_key:
             return None
-
         defaults = self._DEFAULT_CONFIG.get(provider, {})
         base_url = os.environ.get("IMAGE_GEN_API_BASE", defaults.get("base_url", "")).rstrip("/")
         model = os.environ.get("IMAGE_GEN_MODEL", defaults.get("model", ""))
@@ -214,7 +184,6 @@ class ImageGenTool(BaseTool):
             "model": model,
             "size": size,
         }
-
     def health_check(self) -> dict[str, Any]:
         cfg = self._get_config()
         if not cfg:
@@ -229,7 +198,6 @@ class ImageGenTool(BaseTool):
             "provider": cfg["provider"],
             "model": cfg["model"],
         }
-
     def execute(self, prompt: str = "", size: str = "", **kwargs) -> ToolResult:
         if not prompt:
             return ToolResult(False, error="prompt is required")
@@ -241,7 +209,6 @@ class ImageGenTool(BaseTool):
             )
         if not HAS_HTTPX:
             return ToolResult(False, error="缺少依赖: pip install httpx")
-
         target_size = size or cfg["size"]
         url = f"{cfg['base_url']}/images/generations"
         payload = {
@@ -277,16 +244,10 @@ class ImageGenTool(BaseTool):
         except Exception as e:
             logger.exception("图片生成失败")
             return ToolResult(False, error=f"image_gen_failed: {e}")
-
-
 class SchedulerTool(BaseTool):
-    """定时提醒与调度"""
     name = "scheduler"
     description = "设置一次性提醒或日程安排"
-    # 2026-09-21：与 set_reminder 对齐，托付类工具不设亲密度门槛
     permission_level = "public"
-    # 归属由编排器服务端注入（_meta）。旧实现不带 session_key 落库 →
-    # 无投递目标，轮询永远不会发它（静默丢提醒）
     wants_call_context = True
     parameters_schema = {
         "type": "object",
@@ -302,13 +263,10 @@ class SchedulerTool(BaseTool):
         },
         "required": ["content"],
     }
-
     def __init__(self, structured_memory=None):
         self._sm = structured_memory
-
     def health_check(self) -> dict[str, Any]:
         return {"available": bool(self._sm), "error": "" if self._sm else "Memory system not available"}
-
     def execute(self, content: str = "", trigger_time: str | None = None, **kwargs) -> ToolResult:
         if not content:
             return ToolResult(False, error="content is required")

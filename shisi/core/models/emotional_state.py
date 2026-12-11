@@ -1,5 +1,3 @@
-"""情感状态值对象"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -19,12 +17,10 @@ class EmotionalState:
     affinity_level: AffinityLevel = AffinityLevel.STRANGER
     affection_points: float = 0.0
     updated_at: datetime = field(default_factory=now_utc_naive)
-
     def __post_init__(self):
         self.intensity = max(0.0, min(1.0, self.intensity))
         self.energy = max(0.0, min(1.0, self.energy))
         self.affection_points = max(0.0, self.affection_points)
-
     def to_dict(self) -> dict:
         return {
             "primary_emotion": self.primary_emotion.name,

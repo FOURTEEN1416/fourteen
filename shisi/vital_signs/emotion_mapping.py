@@ -1,5 +1,3 @@
-"""情感→生理指标映射表。"""
-
 from __future__ import annotations
 
 EMOTION_VITAL_MAP: dict[str, dict[str, float]] = {

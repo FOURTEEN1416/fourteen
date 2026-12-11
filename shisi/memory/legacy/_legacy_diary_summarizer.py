@@ -1,9 +1,3 @@
-"""
-日记摘要器 — 每日对话总结和情绪趋势分析（memory_pipeline 内联版本）
-
-支持 LLM 和模板两种摘要模式，持久化到 SQLite。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -13,24 +7,18 @@ from typing import Any
 from utils.local_time import now_utc_naive
 
 logger = logging.getLogger("diary_summarizer")
-
-
 class DiarySummarizer:
-    """日记摘要器 — 每日对话总结 + 情绪趋势分析"""
-
     def __init__(self, llm_func: Callable | None = None,
                  structured_memory=None):
         self.llm_func = llm_func
         self._daily_summaries: dict[str, str] = {}
-        self._structured_memory = structured_memory  # 用于持久化摘要到 SQLite
-
+        self._structured_memory = structured_memory
     def summarize_day(self, chats: list[dict[str, Any]]) -> str:
         if not chats:
             return "今天没有聊天记录。"
         if self.llm_func:
             return self._summarize_with_llm(chats)
         return self._summarize_with_template(chats)
-
     def summarize_week(self, daily_summaries: list[str]) -> str:
         if not daily_summaries:
             return "本周没有记录。"
@@ -56,7 +44,6 @@ class DiarySummarizer:
             except Exception as e:  # noqa: BLE001
                 logger.warning("Weekly LLM summary failed: %s", e)
         return "\n".join(daily_summaries)
-
     def detect_mood_trend(self, daily_summaries: dict[str, str]) -> dict[str, Any]:
         if not daily_summaries:
             return {"trend": "无数据", "avg_mood": "未知", "notable_days": []}
@@ -96,7 +83,6 @@ class DiarySummarizer:
             avg_mood = "未知"
         notable = [d for d, s in mood_scores.items() if abs(s) >= 2]
         return {"trend": trend, "avg_mood": avg_mood, "notable_days": notable}
-
     def _ensure_table(self, conn) -> None:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS daily_summaries (
@@ -105,7 +91,6 @@ class DiarySummarizer:
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
-
     def save_summary(self, date_str: str, summary: str) -> None:
         if self._structured_memory:
             try:
@@ -117,8 +102,6 @@ class DiarySummarizer:
                         (
                             date_str,
                             summary,
-                            # 2026-11-21 时间口径统一批：created_at 显式写 UTC；
-                            # date 仍是本地日标签（由 daily_maintenance 生成）。
                             now_utc_naive().strftime("%Y-%m-%d %H:%M:%S"),
                         ),
                     )
@@ -128,7 +111,6 @@ class DiarySummarizer:
                 raise
         self._daily_summaries[date_str] = summary
         logger.info("Diary summary saved for %s", date_str)
-
     def load_summaries_from_db(self) -> None:
         if not self._structured_memory:
             return
@@ -147,19 +129,10 @@ class DiarySummarizer:
                     logger.info("Loaded %d diary summaries from DB", len(rows))
         except Exception as e:  # noqa: BLE001
             logger.warning("Failed to load diary summaries from DB: %s", e)
-
     def get_summary(self, date_str: str) -> str | None:
-        # 缺陷 H：跨 worker 读 SQLite 真源；进程缓存仅作无库回落
         all_s = self.get_all_summaries()
         return all_s.get(date_str)
-
     def get_all_summaries(self) -> dict[str, str]:
-        """优先读 `daily_summaries` 表（跨 worker 一致），不是只读本实例启动缓存。
-
-        旧实现只 `return dict(self._daily_summaries)` —— 缓存仅在
-        `load_summaries_from_db()`（唯一生产调用=MemoryPipeline 构造）时灌一次，
-        另一 worker `save_summary` 落库后本进程 API 仍读旧视图（缺陷 H）。
-        """
         if self._structured_memory:
             try:
                 with self._structured_memory.get_connection() as conn:
@@ -178,13 +151,10 @@ class DiarySummarizer:
             except Exception as e:  # noqa: BLE001
                 logger.warning("Read diary summaries from DB failed: %s", e)
         return dict(self._daily_summaries)
-
     def _summarize_with_llm(self, chats: list[dict[str, Any]]) -> str:
         import json
 
         from .conversation_summarizer import ConversationSummarizer
-
-        # 分段覆盖全部来源，不能仅保留一天的最后30条。
         if len(chats) > 30:
             return "\n".join(self._summarize_with_llm(chats[i:i + 30]) for i in range(0, len(chats), 30))
         chat_text = json.dumps(ConversationSummarizer._source_rows(chats, 1200), ensure_ascii=False)
@@ -207,7 +177,6 @@ class DiarySummarizer:
         except Exception as e:  # noqa: BLE001
             logger.warning("LLM summary failed: %s", e)
             return self._summarize_with_template(chats)
-
     def _summarize_with_template(self, chats: list[dict[str, Any]]) -> str:
         user_msgs = [c for c in chats if c.get("role") == "user"]
         assistant_msgs = [c for c in chats if c.get("role") == "assistant"]
@@ -231,7 +200,6 @@ class DiarySummarizer:
         if emotion_summary != "未记录":
             summary += f" 情绪状态：{emotion_summary}。"
         return summary
-
     def health_check(self) -> dict:
         return {
             "llm_available": self.llm_func is not None,

@@ -7,6 +7,16 @@
 
 ---
 
+## 2026-12-11 — 业务代码瘦身批：空行/废话注释/docstring 全仓清理 + 零引用架构包删除（待部署）
+
+- **触发**：用户在“空行 12,915 / 纯注释 6,652 / docstring 11,813”统计上批注「先删除这个！」，并明确「功能不变不是不动业务代码，允许重构」。本批不再只删测试/脚本，直接改生产代码。
+- **执行方式**：一次性 AST + tokenize 脚本处理 `git ls-files '*.py'` 的 306 个 tracked 文件；跳过 `api/app_factory.py`、`api/database.py`（并行支付窗口未提交改动，避免夹带）。删除模块/类/函数 docstring（函数体只剩 docstring 时补 `pass`）、纯注释行与行尾注释、空行；保留 shebang、encoding、`# noqa`/`# type:`/`# pyright:`/`# pragma:`/`# fmt:`/`# isort:`/`# ruff:`/`# pylint:`/`# nosec`/`# coverage:`/`# TODO|FIXME|XXX`；多行字符串内部不误删。干跑与实跑一致：`files=306 skipped=2 changed=304 before=94251 after=65059 removed=29192 failed=0`。
+- **业务死代码**：删除零引用 `shisi/core/models/character_id.py`、`shisi/core/ports/`（2 文件）、`shisi/infrastructure/`（4 文件）；删除 `shisi/vault/collect_loop.py::CollectLoop`、`proactive/scheduler.py::get_proactive_jitter_seconds` 的 9 行不可达块；去掉 `_reap_expired.id_col`、`curate_facts_rule_based.dup_threshold`、`get_contacts.force_refresh`、`WebPersonaEnricher.firecrawl_api_key`、`BaseTool.dispatch.trace_id` 五个死参数。同步收敛 `shisi/core/__init__.py`、`models/__init__.py`、`vault/__init__.py` 导出。
+- **规模**：tracked Python **206,637 → 66,894 行（-139,743 / 67.63%）**，**299 文件**；生产 **289 / 66,476 行**（95,383 → 66,476，**-28,907 / 30.31%**）；`tests/rules` 8 / 190，`scripts` 2 / 228。这是“全仓去注释/空行/docstring 29,192 行 + 零引用模块”口径，**不是生产业务逻辑腰斩**；业务语义未重写。
+- **验证**：`compileall` 通过；`ruff check .` 0（批量清理产生的 316 个 I001 已用 `ruff --select I001 --fix` 恢复导入块空行）；`pytest tests -q` **23 passed**（规则 12 + 并行支付 11）；`create_api_app()` 本地 **210 操作 / 175 路径**（含未跟踪 payment 11；生产应为 200/165）。前端本轮未改，沿用 `83f8217` 的 `tsc 0` / `vitest 291 passed / 42 文件`。
+- **风险与未决**：FastAPI 路由函数 docstring 被删后，`/openapi.json` 的 description/summary 可能为空，**端点数不变**；全仓无 `__doc__`/`inspect.getdoc` 运行时读取，未发现逻辑依赖。`shisi/core/ports`、`shisi/infrastructure` 属 DDD 契约但生产零消费，按死代码删除；若恢复六边形架构需从 git 历史取回。本批**未提交、未推送、未部署**，生产仍 `83f8217`。
+- **文档**：README / HANDOFF / CODE_GRAPH / CODEMAPS / LOG 已改到 66,894 / 66,476 口径；`docs/reports/2026-12-11-systematic-refactor.md` 等前序报告保留当时 95,556 历史数字，不回改。
+
 ## 2026-12-11 — 全仓整理清洗批（缓存/空包/死引用/错误口径）
 
 - **盘点与删除**：清理全仓 `__pycache__`、`.pytest_cache`、`.ruff_cache`、根 `playwright-report`、`frontend/test-results`；删除归档后遗留空目录 `tests/api`、`tests/core`、`tests/golden`。未动 `data/`、`marketing/`、`.browser_profile`、`.zcode`、`backups/`、用户参赛材料等私有/运行数据。

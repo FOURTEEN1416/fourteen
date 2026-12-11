@@ -9,8 +9,6 @@ from tools.base_tool import BaseTool, ToolResult
 from utils.local_time import now_local
 
 logger = logging.getLogger("calendar_tool")
-
-# 安全的数学运算符映射
 _SAFE_OPS = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -22,14 +20,9 @@ _SAFE_OPS = {
     ast.USub: operator.neg,
     ast.UAdd: operator.pos,
 }
-
-
 def _safe_eval_expr(expr: str) -> Any:
-    """安全地计算数学表达式，不使用 eval()"""
     tree = ast.parse(expr, mode="eval")
     return _eval_node(tree.body)
-
-
 def _eval_node(node: ast.AST) -> Any:
     if isinstance(node, ast.Constant):
         return node.value
@@ -38,13 +31,10 @@ def _eval_node(node: ast.AST) -> Any:
     if isinstance(node, ast.BinOp) and type(node.op) in _SAFE_OPS:
         left = _eval_node(node.left)
         right = _eval_node(node.right)
-        # 零除检查：Div, FloorDiv, Mod 都需要检查
         if isinstance(node.op, (ast.Div, ast.FloorDiv, ast.Mod)) and right == 0:
             raise ZeroDivisionError("division by zero")
         return _SAFE_OPS[type(node.op)](left, right)  # type: ignore[operator]
     raise ValueError(f"Unsupported expression: {ast.dump(node)}")
-
-
 class CalendarTool(BaseTool):
     name = "calendar"
     description = "获取当前日期和时间"
@@ -54,10 +44,7 @@ class CalendarTool(BaseTool):
         "properties": {},
         "required": [],
     }
-
     def execute(self, **kwargs) -> ToolResult:
-        # 墙钟语义（用户问「现在几点」）必须走北京时间公共真源；
-        # UTC 主机上裸 datetime.now() 会把凌晨报成前一天傍晚。
         now = now_local()
         weekdays = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
         return ToolResult(True, data={
@@ -66,8 +53,6 @@ class CalendarTool(BaseTool):
             "weekday": weekdays[now.weekday()],
             "timestamp": now.isoformat(),
         })
-
-
 class CalculatorTool(BaseTool):
     name = "calculator"
     description = "计算数学表达式"
@@ -82,7 +67,6 @@ class CalculatorTool(BaseTool):
         },
         "required": ["expression"],
     }
-
     def execute(self, expression: str = "", **kwargs) -> ToolResult:
         if not expression:
             return ToolResult(False, error="expression is required")

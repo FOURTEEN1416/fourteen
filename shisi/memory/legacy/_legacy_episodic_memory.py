@@ -1,9 +1,3 @@
-"""
-情景记忆 — 对话片段归档（memory_pipeline 内联版本）
-
-基于向量检索 + 摘要压缩 + 分层存储的对话片段归档。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -14,17 +8,12 @@ import time
 from typing import Any
 
 logger = logging.getLogger("episodic_memory")
-
-
 class EpisodicMemory:
-    """情景记忆 — 对话片段归档（向量检索 + 摘要压缩 + 分层存储）"""
-
     def __init__(self, vector_memory, structured_memory):
         self._vm = vector_memory
         self._sm = structured_memory
         self._cache: dict[str, Any] = {}
         self._cache_lock = threading.Lock()
-
     def store_episode(self, messages: list[dict], summary: str = "",
                       importance: float = 0.5, session_id: str = "", character_id: str = "") -> str:
         if not messages:
@@ -51,8 +40,6 @@ class EpisodicMemory:
         try:
             if self._vm is None or not self._vm.store_text_sync(content, metadata):
                 return ""
-            # 2026-09-21：StructuredMemory 无 add_episode 时跳过结构化旁路，
-            # 避免生产日志刷 "Failed to store episode"；向量侧已带 session_id meta。
             if hasattr(self._sm, "add_episode"):
                 self._sm.add_episode(episode_id, summary, importance, metadata)
             logger.debug("Episode stored: %s session=%s", episode_id, session_id)
@@ -60,10 +47,8 @@ class EpisodicMemory:
         except Exception as e:  # noqa: BLE001
             logger.warning("Failed to store episode: %s", e)
             return ""
-
     def search(self, query: str, top_k: int = 5,
                session_id: str | None = None, character_id: str = "") -> list[dict]:
-        """归属和类型过滤下推到向量查询，在 top_k 截断之前执行。"""
         filters = {"type": "episode"}
         if session_id is not None:
             filters["session_id"] = str(session_id)
@@ -76,9 +61,7 @@ class EpisodicMemory:
             return []
         return [r for r in raw if all((r.get("metadata") or {}).get(k) == v
                                      for k, v in filters.items())][:top_k]
-
     def _generate_summary(self, messages: list[dict]) -> str:
         from .conversation_summarizer import ConversationSummarizer
-
         rows = ConversationSummarizer._source_rows(messages[-2:], 70)
         return "；".join(f"{row['speaker']}曾说「{row['content']}」" for row in rows)

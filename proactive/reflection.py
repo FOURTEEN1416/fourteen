@@ -1,7 +1,3 @@
-"""
-反省引擎（rule/llm 双模式） + 内心独白数据类
-"""
-
 from __future__ import annotations
 
 import logging
@@ -13,19 +9,13 @@ from datetime import datetime
 from utils.local_time import now_utc_naive
 
 logger = logging.getLogger("proactive.reflection")
-
-# 内心独白保留条数（消费方 get_latest_monologue 只取最后一条）
 _MONOLOGUE_MAX = 200
-
-
 @dataclass
 class InnerMonologue:
     thought: str
     type: str
     urgency_delta: float
     created_at: datetime = field(default_factory=now_utc_naive)
-
-
 class ReflectionEngine:
     def __init__(
         self,
@@ -35,7 +25,6 @@ class ReflectionEngine:
         self.llm_func = llm_func
         self.reflection_mode = reflection_mode
         self._monologues: deque[InnerMonologue] = deque(maxlen=_MONOLOGUE_MAX)
-
     def reflect(
         self,
         user_message: str,
@@ -49,12 +38,8 @@ class ReflectionEngine:
             monologue = self._reflect_with_rules(
                 user_message, reply, affinity_level, hours_since_last,
             )
-        # 旧实现只 return 不记录：_monologues 从未被写入，导致
-        # get_latest_monologue() **恒返回 None**（暴露但不记录的半成品状态）。
-        # 记录与暴露必须成对，否则该访问器是永远为空的假接口。
         self._monologues.append(monologue)
         return monologue
-
     def _reflect_with_llm(
         self, user_msg: str, reply: str, affinity: int,
     ) -> InnerMonologue:
@@ -86,7 +71,6 @@ class ReflectionEngine:
         except Exception as e:  # noqa: BLE001
             logger.warning("LLM reflection failed: %s", e)
         return InnerMonologue(thought="...", type="bored", urgency_delta=0.5)
-
     def _reflect_with_rules(
         self,
         user_msg: str,
@@ -97,14 +81,12 @@ class ReflectionEngine:
         msg = user_msg.lower()
         mono_type = "bored"
         urgency_delta = 0.5
-
         if hours_since_last > 8:
             mono_type = "miss_you"
             urgency_delta = 2.0
         elif hours_since_last > 4:
             mono_type = "miss_you"
             urgency_delta = 1.0
-
         if any(kw in msg for kw in ["前任", "旧识", "吃醋"]):
             mono_type = "jealous"
             urgency_delta = 1.5
@@ -114,7 +96,6 @@ class ReflectionEngine:
         elif any(kw in msg for kw in ["累", "忙", "加班"]):
             mono_type = "worry"
             urgency_delta = 0.8
-
         thought_map = {
             "miss_you": f"TA{'好久' if hours_since_last > 4 else ''}没找我了...",
             "happy": "TA开心我也开心～",
@@ -122,18 +103,15 @@ class ReflectionEngine:
             "jealous": "哼，不想了不想了",
             "bored": "有点无聊，想找人聊天",
         }
-
         return InnerMonologue(
             thought=thought_map.get(mono_type, "..."),
             type=mono_type,
             urgency_delta=urgency_delta,
         )
-
     def get_latest_monologue(self) -> InnerMonologue | None:
         if self._monologues:
             return self._monologues[-1]
         return None
-
     def _type_to_urgency(self, mono_type: str) -> float:
         mapping = {
             "miss_you": 2.0,
