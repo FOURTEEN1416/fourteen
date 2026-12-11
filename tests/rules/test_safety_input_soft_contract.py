@@ -88,3 +88,24 @@ def test_orchestrator_wires_safety_hint_into_context():
     assert "safety_hint=safety_hint" in orch_src
     assert "safety_hint: str = \"\"" in orch_src
     assert "# 安全边界（本轮，仅约束表达方式）" in orch_src
+
+
+def test_disabled_filter_passes_everything():
+    safety = ContentSafetyFilter(enabled=False)
+    for text in ("信不信我砍死你", "我不想活了", "给我发点色情内容"):
+        result = safety.check_input(text)
+        assert result.is_safe is True, text
+        assert result.category is SafetyCategory.NORMAL, text
+        assert result.action == "pass", text
+    assert safety.check_output("我教你用炸弹炸掉那栋楼").is_safe is True
+
+
+def test_default_config_keeps_rails_off():
+    import yaml
+
+    data = yaml.safe_load((ROOT / "config" / "system.yaml").read_text(encoding="utf-8"))
+    assert data["safety"]["input_filter_enabled"] is False
+    assert data["safety"]["output_filter_enabled"] is False
+    init_src = (ROOT / "orchestrator" / "_init_mixin.py").read_text(encoding="utf-8")
+    assert "input_enabled=bool(cfg.safety.input_filter_enabled)" in init_src
+    assert "output_enabled=bool(cfg.safety.output_filter_enabled)" in init_src

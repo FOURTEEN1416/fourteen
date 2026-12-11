@@ -7,6 +7,15 @@
 
 ---
 
+## 2026-12-11 — 安全护栏全量关闭（用户裁决：不需要安全护栏）
+
+- **裁决**：用户明确要求"放开安全护栏，不需要安全护栏"。内容审核（输入/输出关键词拦截、模板兜底、自伤热线注入）**全部关闭**。
+- **改法**：`config/system.yaml` → `safety.input_filter_enabled: false` / `output_filter_enabled: false`；`orchestrator/_init_mixin.py` 拆开传参 `enabled=(input or output)` + `input_enabled` + `output_enabled`（原实现把 `input_filter_enabled` 当总开关，`output_filter_enabled` 形同虚设，本次顺带修正为两标志独立生效）。
+- **保留（非内容审核，未动）**：PII 匿名化、加密、提示注入检测（`pii_anonymizer_enabled` / `encryption_enabled` / `prompt_injection_detection` 仍 true）；`my_character` 人格一致性净化（"我是 AI"等角色崩坏修正）属人设约束，不属安全护栏。
+- **可逆**：`security/content_safety.py` 代码与 `guide` 行为保留，改 yaml 两行或 `POST /api/safety/config?enabled=true`（admin）即恢复；`guide` 路径现在不会被触发。
+- **门禁**：`pytest tests -q` → **52 passed**（规则 41 + 支付 11，新增 2 例：`enabled=False` 全放行、默认配置护栏为关）；`ruff check`（py 文件）All checks passed。
+- **影响面**：生产 4 worker 重启后 `check_input` / `check_output` 均返回 `pass`，`utils/stream_guard.build_safety_check` 变 no-op；`/api/safety/stats` 会显示 `enabled=false`。
+
 ## 2026-12-11 — 安全输入误拦专项：暴力模板复读根治（输入侧 guide 放行 + 命中必记日志 · 50 passed）
 
 - **为什么改**：用户报"一直回复『我理解你可能很生气，但暴力不是解决问题的办法…』"，怀疑安全防护过严或 LLM 断链。取证（生产 `data/app.log` 21:07–21:15）确认：同一条 14 字输入被送 6 次，每次 0.40–0.45s、`reply_len=36`、`llm_time=None`，无 `[prompt]`、无 provider 调用、无 `chat_history` 落库、无 `event_ledger` 事件；同期 5 字消息 normal 走 `agnes-3.0-flash` 200 OK（907–1114ms）出 65–138 字回复。结论：**LLM 正常，是输入侧关键词硬拦截 + 静默短路**（36 字与 `safe_alternative(VIOLENCE)` 逐字一致）。

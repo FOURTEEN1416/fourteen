@@ -70,7 +70,11 @@ class _InitPhasesMixin:
         self.components["health"] = health_checker
         cfg = self.components["config"].config
         self.components["safety"] = ContentSafetyFilter(
-            enabled=cfg.safety.input_filter_enabled
+            enabled=bool(
+                cfg.safety.input_filter_enabled or cfg.safety.output_filter_enabled
+            ),
+            input_enabled=bool(cfg.safety.input_filter_enabled),
+            output_enabled=bool(cfg.safety.output_filter_enabled),
         )
         self.components["pii"] = PIIAnonymizer(
             enabled=cfg.safety.pii_anonymizer_enabled

@@ -103,3 +103,19 @@
 - 今晚那 6 次的**原文未被任何存储保留**（拦截早于落库/事件/ASE 状态），只能确认是 14 字输入；部署后同一句再发一次即可从 `matched=` 字段确认具体命中词。
 - `SafetyLogManager` 仍是进程内内存，跨 worker 不可聚合；本次先靠 `app.log` 兜住可观测，落盘留作后续。
 - 出站自伤模板仍可能由模型自行生成"我注意到你可能正在经历一些困难……"式段落（12-10 03:23 观测到一次），与本批输入侧问题不同源。
+
+---
+
+## 6. 后续裁决（2026-12-11 21:40）：安全护栏全量关闭
+
+用户裁决"不需要安全护栏"，本报告第 3 节的 `guide` 方案随之停用：
+
+| 项 | 状态 |
+|----|------|
+| `config/system.yaml` | `input_filter_enabled: false`、`output_filter_enabled: false` |
+| `orchestrator/_init_mixin.py` | 拆开传 `enabled=(input or output)` + `input_enabled` + `output_enabled`（原实现 output 标志形同虚设，本次修正） |
+| 输入/输出内容审核 | **全关**（`check_input` / `check_output` 恒 `pass`，`build_safety_check` no-op） |
+| PII 匿名 / 加密 / 提示注入检测 | 仍开启（非内容审核） |
+| 恢复方式 | 改 yaml 两行或 `POST /api/safety/config?enabled=true`（admin），代码路径保留 |
+
+门禁：`pytest tests -q` 52 passed（新增 2 例钉死"关闭态全放行"与"默认配置护栏为关"）。
