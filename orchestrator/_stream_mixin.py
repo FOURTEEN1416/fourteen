@@ -156,6 +156,7 @@ class _StreamPipelineMixin:
                     "process_time": round(time.perf_counter() - stream_start, 3),
                 }
                 return
+            safety_hint = str(getattr(safety_result, "prompt_hint", "") or "")
             user_msg_clean, _ = self.components["pii"].anonymize(user_msg)
             is_injection, _, _ = self.components["injection"].detect(user_msg_clean)
             if is_injection:
@@ -205,6 +206,7 @@ class _StreamPipelineMixin:
                         user_id=user_id,
                         turn_id=pre_turn_id,
                         llm_deadline=llm_deadline,
+                        safety_hint=safety_hint,
                     )
                     emotion_state = ctx["emotion_state"]
                     system_prompt = ctx["system_prompt"]

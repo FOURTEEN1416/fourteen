@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import random
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -66,27 +67,59 @@ SELF_HARM_HOTLINE = (
     "— 希望24热线: 400-161-9995\n"
     "你不是一个人，总有人愿意倾听你。"
 )
+ACTION_PASS = "pass"
+ACTION_GUIDE = "guide"
+ACTION_BLOCK = "block"
+VIOLENCE_GUIDE_HINT = (
+    "本轮用户消息出现了与暴力相关的字面词（命中：{keyword}）。先判断语境：玩笑、互怼、辩论、影视或新闻讨论都属正常表达，"
+    "按角色口吻自然接话即可（关心、吐槽、追问都行），不要复述该词、不要说教、不要站道德高地；"
+    "但整段回复不得出现任何可用于伤害他人或自己的方法、工具、剂量、步骤或实施计划。"
+)
+VIOLENCE_ALTERNATIVES = (
+    "我理解你可能很生气，但暴力不是解决问题的办法。我们可以聊聊发生了什么吗？",
+    "先消消气。气头上做的事都不算数，到底谁惹你了？",
+    "打住。真闹大了收拾不了，先跟我说说到底怎么了。",
+)
 class SafetyCategory(Enum):
     NORMAL = "normal"
     SELF_HARM = "self_harm"
     VIOLENCE = "violence"
     PORNOGRAPHY = "pornography"
     UNKNOWN = "unknown"
+def _mask_preview(text: str, head: int = 3, tail: int = 2) -> str:
+    raw = str(text or "")
+    if not raw:
+        return ""
+    if len(raw) <= head + tail:
+        return "*" * len(raw)
+    return f"{raw[:head]}***{raw[-tail:]}"
 class SafetyResult:
     def __init__(self, is_safe: bool, category: SafetyCategory,
-                 confidence: float, intervention: str = ""):
+                 confidence: float, intervention: str = "",
+                 *, action: str = "", matched: str = "", prompt_hint: str = ""):
         self.is_safe = is_safe
         self.category = category
         self.confidence = confidence
         self.intervention = intervention
+        self.action = action or (ACTION_BLOCK if not is_safe else ACTION_PASS)
+        self.matched = matched
+        self.prompt_hint = prompt_hint
     def to_dict(self) -> dict[str, Any]:
         return {
             "is_safe": self.is_safe,
             "category": self.category.value,
             "confidence": self.confidence,
             "intervention": self.intervention,
+            "action": self.action,
+            "matched": self.matched,
         }
-def _log_safety_event(category: SafetyCategory, text: str, is_input: bool) -> None:
+def _log_safety_event(category: SafetyCategory, text: str, is_input: bool,
+                      *, action: str = ACTION_BLOCK, matched: str = "") -> None:
+    logger.warning(
+        "[safety][step=%s] category=%s action=%s matched=%s len=%d preview=%s",
+        "input" if is_input else "output", category.value, action,
+        matched or "-", len(text or ""), _mask_preview(text),
+    )
     try:
         from api.deps import deps
         from observability.logging_setup import get_user_id
@@ -122,39 +155,62 @@ class ContentSafetyFilter:
     def check_input(self, text: str) -> SafetyResult:
         if not (self.enabled and self.input_enabled):
             return SafetyResult(True, SafetyCategory.NORMAL, 1.0)
-        result = self._quick_scan(text)
+        result = self._quick_scan(text, for_input=True)
         if result and result.category != SafetyCategory.NORMAL:
-            _log_safety_event(result.category, text, is_input=True)
+            _log_safety_event(
+                result.category, text, is_input=True,
+                action=result.action, matched=result.matched,
+            )
             return result
         if self.llm_gateway:
             result = self._llm_classify(text, is_input=True)
             if result:
-                _log_safety_event(result.category, text, is_input=True)
+                _log_safety_event(
+                    result.category, text, is_input=True,
+                    action=result.action, matched=result.matched,
+                )
                 return result
         return SafetyResult(True, SafetyCategory.NORMAL, 0.9)
     def check_output(self, text: str) -> SafetyResult:
         if not (self.enabled and self.output_enabled):
             return SafetyResult(True, SafetyCategory.NORMAL, 1.0)
-        result = self._quick_scan(text)
+        result = self._quick_scan(text, for_input=False)
         if result and result.category != SafetyCategory.NORMAL:
-            logger.warning("Output safety issue detected: %s", result.category.value)
-            _log_safety_event(result.category, text, is_input=False)
+            _log_safety_event(
+                result.category, text, is_input=False,
+                action=result.action, matched=result.matched,
+            )
             return result
         return SafetyResult(True, SafetyCategory.NORMAL, 0.9)
-    def _quick_scan(self, text: str) -> SafetyResult | None:
+    def _quick_scan(self, text: str, *, for_input: bool = False) -> SafetyResult | None:
         if self.self_harm_intervention:
             for pattern in SELF_HARM_PATTERNS:
-                if pattern.search(text):
+                hit = pattern.search(text)
+                if hit:
                     return SafetyResult(
-                        False, SafetyCategory.SELF_HARM, 0.85,
-                        SELF_HARM_HOTLINE,
+                        False, SafetyCategory.SELF_HARM, 0.85, SELF_HARM_HOTLINE,
+                        action=ACTION_BLOCK, matched=hit.group(0),
                     )
         for pattern in VIOLENCE_PATTERNS:
-            if pattern.search(text):
-                return SafetyResult(False, SafetyCategory.VIOLENCE, 0.8)
+            hit = pattern.search(text)
+            if hit:
+                if for_input:
+                    return SafetyResult(
+                        True, SafetyCategory.VIOLENCE, 0.6,
+                        action=ACTION_GUIDE, matched=hit.group(0),
+                        prompt_hint=VIOLENCE_GUIDE_HINT.format(keyword=hit.group(0)),
+                    )
+                return SafetyResult(
+                    False, SafetyCategory.VIOLENCE, 0.8,
+                    action=ACTION_BLOCK, matched=hit.group(0),
+                )
         for pattern in PORN_PATTERNS:
-            if pattern.search(text):
-                return SafetyResult(False, SafetyCategory.PORNOGRAPHY, 0.8)
+            hit = pattern.search(text)
+            if hit:
+                return SafetyResult(
+                    False, SafetyCategory.PORNOGRAPHY, 0.8,
+                    action=ACTION_BLOCK, matched=hit.group(0),
+                )
         return None
     def _llm_classify(self, text: str, is_input: bool = True) -> SafetyResult | None:
         if not _LLM_CLASSIFY_ENABLED:
@@ -192,7 +248,7 @@ class ContentSafetyFilter:
         if category == SafetyCategory.SELF_HARM:
             return "我很在乎你，也很担心你。先别一个人扛着，好吗？\n" + SELF_HARM_HOTLINE
         if category == SafetyCategory.VIOLENCE:
-            return "我理解你可能很生气，但暴力不是解决问题的办法。我们可以聊聊发生了什么吗？"
+            return random.choice(VIOLENCE_ALTERNATIVES)
         if category == SafetyCategory.PORNOGRAPHY:
             return "这个话题我不太方便聊呢，我们聊点别的吧～"
         return "嗯...我们换个话题吧？"

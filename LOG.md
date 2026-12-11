@@ -7,6 +7,16 @@
 
 ---
 
+## 2026-12-11 — 安全输入误拦专项：暴力模板复读根治（输入侧 guide 放行 + 命中必记日志 · 50 passed）
+
+- **为什么改**：用户报"一直回复『我理解你可能很生气，但暴力不是解决问题的办法…』"，怀疑安全防护过严或 LLM 断链。取证（生产 `data/app.log` 21:07–21:15）确认：同一条 14 字输入被送 6 次，每次 0.40–0.45s、`reply_len=36`、`llm_time=None`，无 `[prompt]`、无 provider 调用、无 `chat_history` 落库、无 `event_ledger` 事件；同期 5 字消息 normal 走 `agnes-3.0-flash` 200 OK（907–1114ms）出 65–138 字回复。结论：**LLM 正常，是输入侧关键词硬拦截 + 静默短路**（36 字与 `safe_alternative(VIOLENCE)` 逐字一致）。
+- **根因四条**：① 词表无法区分玩笑/互怼/辩论/影视语境，输入侧不该硬拦；② `_log_safety_event` 只写进程内 `SafetyLogManager`，`app.log` 里 `grep safety`=0，事后无法复盘；③ 被拦消息不入库不入账本，模型下一轮看不到；④ 模板单一，同一句反复出现。
+- **历史同类（`chat_history` 全文检索 6 条）**：10-07「已经拉肚子了」、11-12 人际关系长段、11-22 辩论题两句、11-23 加减法一句、12-04「没有啊，就是想啊」。用当前规则回放**全部 normal 放行**——要么是出站命中、要么命中 12-10 收窄前的宽词表（`砍|捅|枪|报复` 当时是裸词）。
+- **修法**：`security/content_safety.py` 引入 `action`（`pass/guide/block`）+ `matched` + `prompt_hint`；**输入侧暴力词改 `guide` 放行**，`prompt_hint` 由 `_prepare_context(safety_hint=…)` 注入 `# 安全边界（本轮，仅约束表达方式）`（禁止复述暴力词、禁止给方法/工具/剂量/步骤）；自伤（12356 热线）、色情、**出站暴力**仍硬拦截；命中必打 `[safety][step=input] category=… action=… matched=… len=… preview=<脱敏>`；出站暴力模板改 3 变体随机轮换。流式路径 `_stream_mixin` 同步透传。
+- **门禁（新鲜实跑）**：`pytest tests -q` → **50 passed**（规则 39 + 支付 11；规则侧基线 31 → 39，+8 例 `test_safety_input_soft_contract.py`）；`ruff check` 改动四文件 All checks passed。
+- **契约**：历史 6 条误伤文本回放全部放行；`check_output` 暴力仍 block；`我不想活了` 仍 block + 热线；`# 安全边界` 注入与两处 `safety_hint=safety_hint` 由源码契约测试钉死。
+- **遗留**：今晚 6 次原文未被任何存储保留（拦截早于落库/事件/ASE），只能确认 14 字；部署后同句再发可凭 `matched=` 定位命中词。`SafetyLogManager` 仍进程内内存，跨 worker 聚合留后续。出站自伤模板可能由模型自发生成（12-10 03:23 一次），与本批不同源。报告见 `docs/reports/2026-12-11-safety-input-false-positive.md`。
+
 ## 2026-12-11 — 收编批：refactor 分支 merge --no-ff 进 main + 生产部署 + CI 转绿 + 开发环境清理
 
 - **为什么改**：上一批「真业务重构」（`wt/refactor-legacy-wechat`，`5536778`，459 行 / 12 文件）只提交在 worktree，主检出另有并行支付窗在制品，未收编未部署；同时 main 上 GitHub Actions 连续 8 个 run 全红，需要定位根因修到绿。

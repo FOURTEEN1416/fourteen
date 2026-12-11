@@ -954,6 +954,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         turn_id: str = "",
         llm_deadline: float | None = None,
         reply_mode: str | None = None,
+        safety_hint: str = "",
     ) -> dict[str, Any]:
         pe = self.components.get("persona_extractor")
         from persona_extractor.fusion import profile_scope
@@ -1333,6 +1334,8 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         )
         if persona_enhancement:
             system_prompt = f"{system_prompt}\n\n{persona_enhancement}"
+        if safety_hint:
+            system_prompt = f"{system_prompt}\n\n# 安全边界（本轮，仅约束表达方式）\n{safety_hint}"
         affinity_level = self._get_affinity_level(emotion_state)
         llm = current_llm(self.components.get("llm"))
         voice_decision: dict[str, Any] = {}
@@ -1813,6 +1816,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                         "reply": await publish(self.components["safety"].safe_alternative(safety_result.category)),
                         "safety_triggered": True,
                     }
+                safety_hint = str(getattr(safety_result, "prompt_hint", "") or "")
                 user_msg_clean, _ = self.components["pii"].anonymize(user_msg)
                 is_injection, _, _ = self.components["injection"].detect(user_msg_clean)
                 if is_injection:
@@ -1824,6 +1828,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                     emotion_engine=emotion_engine,
                     user_id=user_id,
                     llm_deadline=llm_deadline,
+                    safety_hint=safety_hint,
                 )
                 emotion_state = ctx["emotion_state"]
                 system_prompt = ctx["system_prompt"]
