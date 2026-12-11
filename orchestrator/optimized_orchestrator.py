@@ -268,6 +268,11 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
     @property
     def _llm(self):
         return self.components.get("llm")
+    def _tavern_mode_enabled(self) -> bool:
+        config_mgr = self.components.get("config")
+        cfg = getattr(config_mgr, "config", None)
+        roleplay = getattr(cfg, "roleplay", None)
+        return True if roleplay is None else bool(getattr(roleplay, "tavern_mode", True))
     @property
     @staticmethod
     def _run_async(coro) -> Any:
@@ -1354,13 +1359,14 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             context_lengths["tool"] = len(str(tool_results))
         try:
             from utils.reply_mode import reply_mode_instruction
-            from utils.tavern_mode import TAVERN_RULE
             system_prompt = (
                 f"{system_prompt}\n\n"
                 "# 输出格式（本节优先于角色卡中任何与之冲突的格式要求）\n"
                 f"{reply_mode_instruction(turn_reply_mode)}"
-                f"\n\n{TAVERN_RULE}"
             )
+            if self._tavern_mode_enabled():
+                from utils.tavern_mode import TAVERN_RULE
+                system_prompt = f"{system_prompt}\n\n{TAVERN_RULE}"
             from shisi.vital_signs.vital_prompt import novel_vital_prompt_section
             vital_section = novel_vital_prompt_section(
                 session_id, str(character_id or ""), mode=turn_reply_mode,

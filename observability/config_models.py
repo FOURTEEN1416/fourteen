@@ -56,6 +56,8 @@ class ProactiveConfig(BaseModel):
     freq_normal_daily: int = 8
     freq_low_daily: int = 3
     freq_min_weekly: int = 1
+class RoleplayConfig(BaseModel):
+    tavern_mode: bool = True
 class SafetyConfig(BaseModel):
     pii_anonymizer_enabled: bool = True
     encryption_enabled: bool = False
@@ -101,6 +103,7 @@ class SystemConfig(BaseModel):
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     proactive: ProactiveConfig = Field(default_factory=ProactiveConfig)
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
+    roleplay: RoleplayConfig = Field(default_factory=RoleplayConfig)
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
     api: APIConfig = Field(default_factory=APIConfig)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)

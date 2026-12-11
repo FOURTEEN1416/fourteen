@@ -51,7 +51,7 @@ export function buildGlobalNavGroups(isAdmin: boolean, activeRoleId?: string): N
         { to: '/settings/llm', icon: Sparkles, label: 'LLM 配置', desc: '自带 API Key（BYOK）、测试连接' },
         { to: '/settings/voice', icon: Mic, label: '语音引擎', desc: '给角色选音色、克隆声音' },
         { to: '/settings/tools', icon: Wrench, label: '工具仪表盘', desc: '天气/提醒/搜索等能力状态' },
-        { to: '/settings/security', icon: Shield, label: '安全', desc: '登录会话管理' },
+        { to: '/settings/security', icon: Shield, label: '角色扮演', desc: '酒馆模式与尺度开关' },
         { to: '/settings/logs', icon: FileText, label: '日志', desc: '运行日志（普通用户仅见本人请求）' },
         { to: '/help', icon: Compass, label: '使用帮助', desc: '全部功能教学与导览重放' },
       ],

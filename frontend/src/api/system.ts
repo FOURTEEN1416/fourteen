@@ -184,6 +184,13 @@ export function psychLiwc(characterId?: string) {
   return client.get('/psych/liwc', { params: { character_id: characterId } })
 }
 
+// ── Roleplay（酒馆模式）──
+
+export function roleplayConfig() { return client.get('/roleplay/config') }
+export function saveRoleplayConfig(tavernMode: boolean) {
+  return client.post('/roleplay/config', { tavern_mode: tavernMode })
+}
+
 // ── RAG Knowledge Base ──
 
 export function ragStats() { return client.get('/rag/stats') }

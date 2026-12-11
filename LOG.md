@@ -7,6 +7,14 @@
 
 ---
 
+## 2026-12-11 — 酒馆模式改为控制台可切开关（用户裁决：功能存在即可，前端可切）
+
+- **裁决**：用户要求"这个只需要存在这个功能就行了，能够在前端控制台进行切换即可"。酒馆模式从"无条件注入"改为**配置驱动 + 控制台开关**。
+- **后端**：`observability/config_models.py` 新增 `RoleplayConfig{tavern_mode: bool = True}` 并挂到 `SystemConfig.roleplay`；`config/system.yaml` 增 `roleplay.tavern_mode: true`；`orchestrator/optimized_orchestrator.py` 新增 `_tavern_mode_enabled()`（读 `components["config"].config.roleplay`，缺省视为开启），`_prepare_context` 仅在开启时拼 `TAVERN_RULE`；新增 `GET /api/roleplay/config`（任意登录用户可读）与 `POST /api/roleplay/config`（admin，走 `save_with_receipt({"roleplay": {"tavern_mode": …}})` 即时生效，无需重启）；`_CAPABILITY_DECLARATION` 增 `roleplay.tavern_mode: live`。
+- **前端**：`/settings/security` 从静态说明页改为「角色扮演 · 酒馆模式」开关（含当前状态与失败回滚提示），`api/system.ts` 增 `roleplayConfig()` / `saveRoleplayConfig()`；侧栏与帮助页文案同步（`navGroups.tsx` label 改「角色扮演」）。开关对 viewer 只读可看、点击保存返回 403（admin-only）。
+- **门禁（新鲜实跑）**：`pytest tests -q` → **47 passed**（`test_tavern_prompt_contract.py` 3 → 5：新增 yaml/模型/端点契约 + `_tavern_mode_enabled` 三态单测）；`ruff check` 五文件 All checks passed；`tsc --noEmit` 通过；`vitest run SettingsSecurity.test.tsx` **3 passed**（读取态、点击翻转、保存失败不翻转）；改动文件 `eslint` 0。
+- **e2e**：`w11_journey.spec.ts` 三处旧「内容安全面板」断言（早已失配）改写为酒馆开关存在性断言，`/api/safety/config` 404 用例保留。
+
 ## 2026-12-11 — 安全护栏整段删除 + 酒馆模式（用户裁决：彻底清除，只留 AI 自述防护）
 
 - **裁决**：用户要求"彻底清除安全护栏，只留 AI 自述这种防护，AI 伴侣要像酒馆一样、面向成人化"。上一批的"配置关闭"升级为**代码级删除**。

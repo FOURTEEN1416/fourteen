@@ -88,8 +88,8 @@ const GUIDE_ITEMS: GuideItem[] = [
   },
   {
     to: '/settings/security',
-    title: '安全 · 内容安全',
-    desc: '内容安全面板的运行状态、累计拦截与最近安全事件。',
+    title: '角色扮演 · 酒馆模式',
+    desc: '酒馆模式开关：沉浸扮演、成人向尺度、不出戏不说教；关闭后回到基础扮演。',
   },
   {
     to: '/settings/logs',

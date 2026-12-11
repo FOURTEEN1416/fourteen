@@ -363,6 +363,41 @@ def _sanitize_llm_config(cfg: dict | None) -> dict | None:
     if not cfg:
         return None
     return _sanitize_config(cfg)
+class RoleplayConfigRequest(BaseModel):
+    tavern_mode: bool
+@router.get("/api/roleplay/config")
+async def get_roleplay_config(
+    _auth: bool = Security(verify_api_key_dep),
+    _user: int = Security(get_current_user_id),
+):
+    cfg = deps.config
+    enabled = True
+    if cfg is not None:
+        roleplay = getattr(getattr(cfg, "config", None), "roleplay", None)
+        if roleplay is not None:
+            enabled = bool(getattr(roleplay, "tavern_mode", True))
+    return {"tavern_mode": enabled}
+@router.post("/api/roleplay/config")
+async def save_roleplay_config(
+    req: RoleplayConfigRequest,
+    _auth: bool = Security(verify_api_key_dep),
+    _admin: tuple[int, User] = Depends(require_role("admin")),
+):
+    cfg = deps.config
+    if not cfg:
+        raise HTTPException(503, "Config manager not initialized")
+    enabled = bool(req.tavern_mode)
+    try:
+        receipt = cfg.save_with_receipt({"roleplay": {"tavern_mode": enabled}})
+    except (ValueError, TypeError, KeyError, AttributeError):
+        logger.exception("Roleplay config save failed")
+        raise HTTPException(400, "Invalid config") from None
+    return {
+        "status": "ok",
+        "tavern_mode": enabled,
+        "persisted_version": receipt.get("persisted_version"),
+        "in_sync": receipt.get("in_sync"),
+    }
 @router.get("/api/user/llm-config")
 async def get_user_llm_config(
     _auth: bool = Security(verify_api_key_dep),

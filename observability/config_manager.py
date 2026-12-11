@@ -255,6 +255,7 @@ class ConfigManager:
         return receipt
     _CAPABILITY_DECLARATION: dict[str, dict[str, str]] = {
         "llm": {"status": "live", "reason": "reconfigure_llm 重建请求级网关"},
+        "roleplay.tavern_mode": {"status": "live", "reason": "每轮 _prepare_context 读取"},
         "safety.pii_anonymizer_enabled": {"status": "live"},
         "safety.prompt_injection_detection": {"status": "live"},
         "safety.encryption_enabled": {

@@ -86,6 +86,10 @@ safety:
   encryption_enabled: true
   prompt_injection_detection: true
 
+# 角色扮演尺度：酒馆模式（沉浸扮演 + 允许成人向亲密，不出戏不说教）
+roleplay:
+  tavern_mode: true
+
 tools:
   enabled: true
   execution_timeout_seconds: 10.0

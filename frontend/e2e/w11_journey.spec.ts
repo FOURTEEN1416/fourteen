@@ -104,14 +104,14 @@ async function deleteRoleAs(request: APIRequestContext, token: string, id: strin
   expect(res.ok(), '清理临时角色应成功').toBeTruthy()
 }
 
-// ── D1：安全面板已移除（2026-12-11 用户裁决），页面只保留静态说明 ──
+// ── D1：内容安全面板已移除（2026-12-11 用户裁决），页面改为「酒馆模式」开关 ──
 
-test.describe.serial('W11 · 安全页（D1 · 已移除）', () => {
-  test('viewer：/settings/security 显示「内容安全模块已移除」，无开关无统计', async ({ page }) => {
+test.describe.serial('W11 · 角色扮演页（D1 · 酒馆模式）', () => {
+  test('viewer：/settings/security 显示酒馆模式开关，无内容安全面板', async ({ page }) => {
     await uiLogin(page, VIEWER)
     await page.goto('/settings/security')
 
-    await expect(page.getByText(/内容安全模块已移除/)).toBeVisible()
+    await expect(page.getByRole('switch', { name: '酒馆模式开关' })).toBeVisible()
     await expect(page.getByText('内容安全过滤器')).toHaveCount(0)
     await expect(page.getByText('累计拦截')).toHaveCount(0)
   })
@@ -281,7 +281,7 @@ test.describe.serial('W11 · 账号维度', () => {
     // 2) 换号登录 viewer —— 视图必须按新账号渲染（无 admin-only 面）
     await uiLogin(page, VIEWER)
     await page.goto('/settings/security')
-    await expect(page.getByText('累计拦截')).toBeVisible()
+    await expect(page.getByRole('switch', { name: '酒馆模式开关' })).toBeVisible()
     await expect(page.getByText('内容安全过滤器')).toHaveCount(0)
 
     // 3) 清理：新账号登录过程会落一张默认角色卡（应用侧行为），e2e 收尾删净，
@@ -308,7 +308,7 @@ test.describe.serial('W11 · 账号维度', () => {
   test('admin 视图与 viewer 视图互不串（同一浏览器上下文）', async ({ page }) => {
     await uiLogin(page, ADMIN)
     await page.goto('/settings/security')
-    await expect(page.getByText('内容安全过滤器')).toBeVisible()
+    await expect(page.getByRole('switch', { name: '酒馆模式开关' })).toBeVisible()
 
     // 2026-10-29 NEW-2：控制台顶栏新增「退出登录」入口（此前唯一登出路径是协议门），
     // 此处改为走真实登出入口，兼作该入口的 e2e 回归。
@@ -317,8 +317,7 @@ test.describe.serial('W11 · 账号维度', () => {
     await uiLogin(page, VIEWER)
     await page.goto('/settings/security')
 
-    await expect(page.getByText('累计拦截')).toBeVisible()
+    await expect(page.getByRole('switch', { name: '酒馆模式开关' })).toBeVisible()
     await expect(page.getByText('内容安全过滤器')).toHaveCount(0)
-    await expect(page.getByText('已暂停')).toHaveCount(0)
   })
 })

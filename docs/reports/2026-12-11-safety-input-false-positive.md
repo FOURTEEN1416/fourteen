@@ -138,3 +138,19 @@
 | 新增 | `utils/tavern_mode.py::TAVERN_RULE` 注入 system prompt：角色第一人称、不出戏、角色卡唯一真源、允许成人向亲密、不回避不说教、连续记忆、不替对方写 |
 
 门禁：`pytest tests -q` **42 passed**（−10 安全契约）；ruff 全绿；前端 `tsc --noEmit` 通过；`vitest SettingsSecurity` 1 passed。
+
+---
+
+## 8. 最终形态（2026-12-11 22:0x）：酒馆模式可前端切换
+
+用户收口："这个只需要存在这个功能就行了，能够在前端控制台进行切换即可。"
+
+| 层 | 落点 |
+|----|------|
+| 配置 | `RoleplayConfig.tavern_mode`（`SystemConfig.roleplay`，`config/system.yaml` 默认 true） |
+| 注入 | `_prepare_context` 判 `_tavern_mode_enabled()`，关闭时**不拼** `TAVERN_RULE`（回复模式指令与 AI 自述净化不受影响） |
+| 接口 | `GET /api/roleplay/config`（登录用户）/ `POST /api/roleplay/config`（admin，`save_with_receipt` 即时生效、无重启） |
+| 控制台 | `/settings/security` → 侧栏「角色扮演」页的「酒馆模式」开关；关闭后回到基础扮演，仍无内容审核 |
+| 门禁 | `pytest` 47 passed / `ruff` 全绿 / `tsc` 通过 / `vitest` 3 passed / eslint 0 |
+
+**边界说明**：开关只控制"酒馆规则是否注入"，不恢复任何内容拦截——即关掉也只是少了成人向授权与"不说教"约束，输入输出仍无审核。
