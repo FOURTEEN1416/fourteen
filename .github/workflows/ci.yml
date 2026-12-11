@@ -197,7 +197,6 @@ jobs:
       - ff-stores-no-api-imports
       - ff-auth-endpoints
       - ff-route-guard
-      - ff-sub-router-mount
       - adr-integrity
     # ⚠️ 仅主干失败才通知（2026-09-18 实测修正）：此前不限分支，导致 arch/* 等
     # 实验分支失败时也开出一条标题为「主干 CI 失败」的 Issue —— 标题与实际分支不符，
@@ -245,7 +244,6 @@ jobs:
       - ff-stores-no-api-imports
       - ff-auth-endpoints
       - ff-route-guard
-      - ff-sub-router-mount
       - adr-integrity
     # 与 notify 对称限定主干：否则分支 CI 成功会误关主干的真实失败 Issue。
     if: success() && github.ref == 'refs/heads/main'
