@@ -1,5 +1,34 @@
 # Code Deletion Log
 
+## [2026-12-15] 生产 + 本地测试账号清除（@example.com / @test.local / @e.com）
+
+### 依据
+- 用户指令：「连接一下云服务器和本地，把这些测试账号全部清除」，并附生产控制台 ID 33–60 的账号清单（27 个 `@example.com`）。
+- 执行前复核生产 `data/users.db`：ID 32/37/61 已于 22:19–22:26 由控制台删除（日志实锤均为 `@example.com`），本批处理剩余 33–60（37 已无）及执行期间新注册的 62。
+
+### 删除口径
+- 生产：走产品自带 `DELETE /api/admin/users/{id}` → `api.lifecycle.delete_account_everywhere()` 15 步跨存储清除（冻结/会话、角色卡、记忆库、向量、事件账本、话题、亲和、微信通道、runtime、调度节流、用户表），逐账号核验 `verify_residual=0`。
+- 本地：本地服务未运行，直接调用同一 `delete_account_everywhere()`，同口径核验。
+- **App BFF 独立库补充清理**：`data/app_v1/app_v1.sqlite3` 不在 lifecycle 15 步内（发现缺口），按已删测试 ID 逐表 `DELETE` 并二次核验 0 残留。
+
+### 删除对象
+- 生产 `data/users.db`：28 个测试账号（ID 62 + 33–60 除 37），全部 `@example.com`，角色均 viewer；真实用户 28 个（QQ/163/gmail/sjtu 等）原样保留。
+- 生产 `data/app_v1/app_v1.sqlite3`：user_id ∈ [32,62] 的行，共 device 5 / idempotency 68 / settings 3 / group_meta 67 / moments 102 / likes 1 / module_actions 1 / thread 149 / message_meta 58 / profile 17 / comments 4。
+- 本地 `data/users.db`：10 个测试账号（`w10-metrics@test.local`、`ci-admin@test.local`、`w11-fresh-…@test.local`、`w10-admin@test.local`、`uxsmoke1122@example.com`、`preview_app@example.com`、`x1/c1/p1/q1@e.com`），清后 users=0。
+- 本地 `data/app_v1/app_v1.sqlite3`：user_id ∈ [2,13] 的行，共 device 83 / idempotency 90 / group_meta 2 / call 1 / moments 6 / likes 1 / module_actions 1（实际仅 user 9 有数据）。
+
+### 备份（可回滚）
+- 生产：`/root/backups/ai-gf-testacct-purge-20261215T143415Z/`（users/sqlite/agent_plane/runtime_plane/chat_history/memory 六库 + app_v1.sqlite3 + chroma/knowledge/lifecycle_jobs tar + SHA256SUMS）；逐账号回执 `/root/backups/agf_purge_results.json`。
+- 本地：`D:\Desktop\ai-girlfriend\backups\testacct-purge-20261215T144036Z\`（users/sqlite/agent_plane/runtime_plane + app_v1.sqlite3 + lifecycle_jobs/）；回执 `backups/local_purge_results.json`。
+
+### 验证（独立复核，不信自报）
+- 生产：`/api/health` 200；admin `GET /api/admin/users` total=28、`@example.com`=0；users.db 会话/绑定/偏好/同意/活跃角色对 33–62 全 0；sqlite.db / agent_plane.db / runtime_plane.db 按 `user_id|owner_user_id|uid|session_key` 扫描无残留；app_v1 对 32–62 无残留；`config/characters/` 无测试 ID 卡片；lifecycle_jobs 对 32–62 全部 completed。
+- 本地：users=0；三个主库同口径扫描无残留；app_v1 对 2–13 无残留；lifecycle_jobs 全部 completed。
+
+### 发现（待后续批）
+- `api.lifecycle` 未包含 App BFF 存储（`data/app_v1/*`），账号删除后该库会留孤儿行；建议补一个 owner step（表：app_device / app_idempotency / app_settings / app_group_meta / app_call / app_moments / app_moment_likes / app_moment_comments / module_actions / app_thread / app_message_meta / app_user_profile / app_style_profile / app_unread / app_prefs_local）。
+- 本地清后无 admin；需要时从归档 tag 取回 `scripts/bootstrap_admin.py`（`git show archive-tests-scripts-20261211:scripts/bootstrap_admin.py`）重建。
+
 ## [2026-12-11] 真业务重构批（行为契约驱动的零调用符号删除 · shisi/memory/legacy + wechat_direct）
 
 ### 依据
