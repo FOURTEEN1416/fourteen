@@ -4,6 +4,7 @@ import {
   dayLabel,
   minutesLabel,
   moodColor,
+  placeLabel,
   NEED_LABEL,
 } from '../src/features/world/format';
 
@@ -100,5 +101,19 @@ describe('NEED_LABEL', () => {
   it('固定四格顺序：休息 / 社交 / 吃饭 / 独处', () => {
     expect(NEED_LABEL.map((x) => x.key)).toEqual(['rest', 'social', 'eat', 'solitude']);
     expect(NEED_LABEL.map((x) => x.label)).toEqual(['休息', '社交', '吃饭', '独处']);
+  });
+});
+
+describe('world/format placeLabel', () => {
+  it('已知地点 id 转中文名', () => {
+    expect(placeLabel('home')).toBe('出租屋');
+    expect(placeLabel('cafe')).toBe('咖啡馆');
+    expect(placeLabel('transit')).toBe('路上');
+  });
+
+  it('未知地点原样保留，空值兜底出租屋', () => {
+    expect(placeLabel('library')).toBe('library');
+    expect(placeLabel('')).toBe('出租屋');
+    expect(placeLabel('  ')).toBe('出租屋');
   });
 });

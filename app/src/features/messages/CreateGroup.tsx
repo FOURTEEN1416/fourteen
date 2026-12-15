@@ -52,6 +52,9 @@ export default function CreateGroup({
     setError(null);
     try {
       const room = await createGroup(name.trim() || '她们', selected);
+      // 先刷新 bootstrap，再进群聊：否则 GroupChatRoute 在旧 boot.groups 里查不到新房，
+      // 标题会显示「未命名 / 0 人」。
+      await refresh();
       onCreated(room.room_id, room.name);
     } catch (err) {
       setError(err instanceof Error ? err.message : '没拉成，再试一次');

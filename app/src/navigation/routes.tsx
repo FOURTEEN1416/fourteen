@@ -66,7 +66,7 @@ export type RootStackParamList = {
   // /chat/:cid
   Chat: { cid: string };
   // /group/:roomId
-  Group: { roomId: string };
+  Group: { roomId: string; name?: string };
   // /group/new
   CreateGroup: undefined;
   // /call/:cid
@@ -117,7 +117,7 @@ function MainTabs() {
     <Tabs.Navigator
       screenOptions={{
         headerShown: false,
-        lazy: false,
+        lazy: true,
         tabBarActiveTintColor: theme.brand,
         tabBarInactiveTintColor: theme.text3,
         tabBarHideOnKeyboard: true,
@@ -224,14 +224,20 @@ function GroupChatRoute({
   const boot = useApp((s) => s.boot);
   const { roomId } = route.params;
   const room = boot?.groups.find((g) => g.room_id === roomId);
-  return <GroupChat room={roomId} title={room?.name ?? ''} onBack={() => navigation.goBack()} />;
+  return (
+    <GroupChat
+      room={roomId}
+      title={room?.name ?? route.params.name ?? ''}
+      onBack={() => navigation.goBack()}
+    />
+  );
 }
 
 function CreateGroupRoute({ navigation }: { navigation: CreateGroupNav }) {
   return (
     <CreateGroup
       onBack={() => navigation.goBack()}
-      onCreated={(roomId) => navigation.replace('Group', { roomId })}
+      onCreated={(roomId, name) => navigation.replace('Group', { roomId, name })}
     />
   );
 }

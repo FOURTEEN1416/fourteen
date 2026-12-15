@@ -195,10 +195,7 @@ def visible_character_ids(user: User) -> list[str]:
     import json
     import os
 
-    from api.routers.character_routes import (
-        _get_characters_dir,
-        card_owner_key,
-    )
+    from api.routers.character_routes import _get_characters_dir
     from utils.character_resolver import BUILTIN_CHARACTER_ID
 
     owner = str(user.id)
@@ -223,8 +220,11 @@ def visible_character_ids(user: User) -> list[str]:
         except (json.JSONDecodeError, OSError):
             continue
         cid = str(card.get("id") or card.get("character_id") or f.stem)
-        # 只保留系统班底与当前账号自己创建的角色。
-        if str(card_owner_key(card) or "") not in {owner, "system"}:
+        # 只保留系统班底（user_id=system）与当前账号自己创建的角色。
+        # 注意不能直接用 card_owner_key：它把 system 归一成空串（权限口径），
+        # 会把阿岚/小满这类种子卡误过滤掉（APP_CAST_ONLY 一撤就露馅）。
+        raw_owner = str(card.get("user_id") or "").strip()
+        if raw_owner not in {owner, "system"}:
             continue
         out.append(cid)
     return list(dict.fromkeys(out))

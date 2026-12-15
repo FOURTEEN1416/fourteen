@@ -106,12 +106,15 @@ def _to_app_message(
     recalled_at = int(info.get("recalled_at") or 0)
     text = str(row.get("content") or "")
     reply_to = str(info.get("reply_to") or "") or None
+    reply_text = str(info.get("reply_text") or "")
+    reply_sender = str(info.get("reply_sender") or "")
     reply_snippet = None
-    if reply_to:
+    # 历史里可能残留旧版写下的空引用快照（text/sender 皆空），不把它当引用块下发。
+    if reply_to and (reply_text or reply_sender):
         reply_snippet = {
             "message_id": reply_to,
-            "text": str(info.get("reply_text") or ""),
-            "sender": str(info.get("reply_sender") or ""),
+            "text": reply_text,
+            "sender": reply_sender,
         }
     return {
         "message_id": str(row.get("id") or ""),
@@ -179,31 +182,36 @@ def _sse(payload: dict[str, Any]) -> str:
 def _resolve_quote(user_id: int, cid: str, reply_to: str, card_name: str) -> dict[str, str]:
     """把 `reply_to` 解析成引用快照 {text, sender}。
 
-    接受两种 id：
+    接受三种 id：
     * 历史行 id（纯数字）—— 从同源 chat_history 读，校验角色与归属；
-    * `client_msg_id` / `m_xxx` —— 从 app_message_meta 读（刚发出、还没回读的消息）。
+    * 用户消息的 `client_msg_id` —— 经 app_message_meta 映射回历史行再取正文；
+    * 她刚回复的 `m_xxx` —— 生成完成后也绑到真实历史行（见 `_bind_reply_id`）。
 
-    引用不到 / 跨线程 → `APP_INVALID_INPUT`（4xx），不静默丢弃。
+    meta 里存的 `reply_text/reply_sender` 是「那条消息自己引用了谁」，不是它的正文，
+    所以这里一律回查被引消息的历史行；引用不到 / 已撤回 / 跨线程 → 4xx，不静默丢弃。
     """
     target = str(reply_to or "").strip()
     if not target:
         return {}
     meta = threads.by_client_id(user_id, target)
+    row: dict[str, Any] | None = None
     if meta is not None:
         meta_thread = str(meta.get("thread_id") or "")
         if meta_thread and meta_thread != _thread_id(cid):
             raise deps.app_error(ERR_INPUT, "引用的消息不在这段对话里", retryable=False)
         if int(meta.get("recalled_at") or 0):
             raise deps.app_error(ERR_INPUT, "这条消息已经撤回了", retryable=False)
-    if meta and (meta.get("reply_text") or meta.get("thread_id")):
-        return {
-            "text": str(meta.get("reply_text") or ""),
-            "sender": str(meta.get("reply_sender") or ""),
-        }
-    if target.isdigit():
+        row_id = str(meta.get("message_id") or "")
+        if row_id.isdigit():
+            row = _fetch_row_sync(user_id, cid, int(row_id))
+    elif target.isdigit():
+        row_meta = threads.meta_of(user_id, [target]).get(target)
+        if row_meta is not None and int(row_meta.get("recalled_at") or 0):
+            raise deps.app_error(ERR_INPUT, "这条消息已经撤回了", retryable=False)
         row = _fetch_row_sync(user_id, cid, int(target))
-        if row is not None:
-            role = str(row.get("role") or "")
+    if row is not None:
+        role = str(row.get("role") or "")
+        if role in ("user", "assistant"):
             return {
                 "text": str(row.get("content") or "")[:200],
                 "sender": "我" if role == "user" else card_name,
@@ -233,8 +241,10 @@ def _fetch_row_sync(user_id: int, cid: str, row_id: int) -> dict[str, Any] | Non
     return dict(row)
 
 
-def _latest_user_row_id(user_id: int, cid: str, session_id: str) -> str:
-    """本轮刚写入的用户行 id：用于把 client_msg_id 绑到真实历史行（撤回/引用用）。"""
+def _latest_row_id(user_id: int, cid: str, session_id: str, role: str) -> str:
+    """本轮刚写入的历史行 id（按角色取）：把 App 侧消息 id 绑到真实历史行。"""
+    if not session_id or role not in ("user", "assistant"):
+        return ""
     try:
         orch = deps.orchestrator()
         sm = _structured_memory(orch)
@@ -243,15 +253,40 @@ def _latest_user_row_id(user_id: int, cid: str, session_id: str) -> str:
         with sm.get_connection() as conn:
             row = conn.execute(
                 "SELECT id, session_id FROM chat_history "
-                "WHERE character_id=? AND role='user' AND session_id=? "
+                "WHERE character_id=? AND role=? AND session_id=? "
                 "ORDER BY id DESC LIMIT 1",
-                (cid, session_id),
+                (cid, role, session_id),
             ).fetchone()
     except Exception:  # noqa: BLE001
         return ""
     if row is None:
         return ""
+    if owner_of(str(row["session_id"] or "")) != user_id:
+        return ""
     return str(row["id"])
+
+
+def _latest_user_row_id(user_id: int, cid: str, session_id: str) -> str:
+    """本轮刚写入的用户行 id：用于把 client_msg_id 绑到真实历史行（撤回/引用用）。"""
+    return _latest_row_id(user_id, cid, session_id, "user")
+
+
+def _bind_reply_id(user_id: int, cid: str, session_id: str, reply_id: str) -> None:
+    """把她这次的回复 id（m_xxx）绑到真实历史行：引用她的回复与撤回校验都靠它。"""
+    if not reply_id or not session_id:
+        return
+    try:
+        row_id = _latest_row_id(user_id, cid, session_id, "assistant")
+        if not row_id:
+            return
+        threads.put_meta(
+            user_id,
+            row_id,
+            client_msg_id=reply_id,
+            thread=_thread_id(cid),
+        )
+    except Exception:  # noqa: BLE001 —— 绑定失败不影响回复本身
+        logger.debug("绑定回复 id 失败（忽略）", exc_info=True)
 
 
 # ── 端点 ──────────────────────────────────────────────
@@ -337,15 +372,8 @@ async def send_message(
     bubbles = style.plan_bubbles(raw_reply)
     reply_text = "\n".join(bubbles) if bubbles else raw_reply
     reply_id = _new_id("m")
-    if quote:
-        threads.put_meta(
-            user_id,
-            reply_id,
-            thread=f"chat:{cid}",
-            reply_to=str(body.reply_to),
-            reply_text=quote.get("text", ""),
-            reply_sender=quote.get("sender", ""),
-        )
+    # 回复 id 绑到真实历史行：刚发出的回复立刻可被引用，撤回校验也能认出它不是用户消息。
+    _bind_reply_id(user_id, cid, session_id, reply_id)
     payload: dict[str, Any] = {
         "message_id": reply_id,
         "session_id": session_id,
@@ -410,21 +438,31 @@ async def recall_message(
     if not target:
         raise deps.app_error(ERR_INPUT, "没找到这条消息", retryable=False)
 
+    # 墓碑必须打在真实历史行上（历史回包按行 id 查 meta），所以先把
+    # client_msg_id / 回复 id 还原成行 id；同时按角色校验，只能撤自己发的。
     mine = False
+    canonical = target
     meta = threads.by_client_id(user_id, target)
     if meta is not None:
         meta_thread = str(meta.get("thread_id") or "")
-        mine = meta_thread in ("", _thread_id(cid))
+        if meta_thread and meta_thread != _thread_id(cid):
+            raise deps.app_error(ERR_INPUT, "只能撤回自己发的消息", retryable=False)
+        row_id = str(meta.get("message_id") or "")
+        if row_id.isdigit():
+            row = _fetch_row_sync(user_id, cid, int(row_id))
+            if row is not None and str(row.get("role") or "") == "user":
+                mine = True
+                canonical = row_id
     elif target.isdigit():
         row = _fetch_row_sync(user_id, cid, int(target))
-        if row is not None:
-            mine = str(row.get("role") or "") == "user"
+        if row is not None and str(row.get("role") or "") == "user":
+            mine = True
     if not mine:
         raise deps.app_error(ERR_INPUT, "只能撤回自己发的消息", retryable=False)
 
-    threads.recall(user_id, target, by="user")
+    threads.recall(user_id, canonical, by="user")
     return {
-        "message_id": target,
+        "message_id": canonical,
         "recalled_at": int(time.time()),
         "recalled_by": "user",
     }
@@ -549,13 +587,31 @@ async def stream_message(
                         "total": len(bubbles),
                         "text": piece,
                         "delay_ms": style.reply_delay_ms([piece], cfg),
-                        "reply_to": str(body.reply_to or "") or None,
-                        "reply_snippet": quote or None,
                     }
                 )
 
-            # 7) done：权威全文 = 气泡按行拼接（前端以此校准）
+            # 7) done 之前落幂等与绑定：客户端一收到 done 就引用 / 撤回也查得到。
             reply_text = "\n".join(bubbles)
+            if cached is None:
+                if client_msg_id:
+                    deps.idem_store(
+                        user_id,
+                        scope,
+                        client_msg_id,
+                        {
+                            "message_id": reply_id,
+                            "session_id": session_id,
+                            "reply": reply_text,
+                            "bubbles": bubbles,
+                            "emotion": emotion,
+                        },
+                    )
+                    _bind_client_id(
+                        user_id, cid, session_id, client_msg_id, body.reply_to, quote
+                    )
+                _bind_reply_id(user_id, cid, session_id, reply_id)
+
+            # 8) done：权威全文 = 气泡按行拼接（前端以此校准）
             yield _sse(
                 {
                     "type": "done",
@@ -567,31 +623,6 @@ async def stream_message(
                 }
             )
             yield "data: [DONE]\n\n"
-
-            # 落幂等（仅非重放），保证网络重试复用同一回复
-            if client_msg_id and cached is None:
-                deps.idem_store(
-                    user_id,
-                    scope,
-                    client_msg_id,
-                    {
-                        "message_id": reply_id,
-                        "session_id": session_id,
-                        "reply": reply_text,
-                        "bubbles": bubbles,
-                        "emotion": emotion,
-                    },
-                )
-                _bind_client_id(user_id, cid, session_id, client_msg_id, body.reply_to, quote)
-            if quote:
-                threads.put_meta(
-                    user_id,
-                    reply_id,
-                    thread=f"chat:{cid}",
-                    reply_to=str(body.reply_to),
-                    reply_text=quote.get("text", ""),
-                    reply_sender=quote.get("sender", ""),
-                )
         except asyncio.CancelledError:
             # 断连：关闭上游生成器后再向上抛
             with contextlib.suppress(Exception):

@@ -90,12 +90,9 @@ def _reset_group_llm() -> None:
     group_service.set_llm_for_tests(None)
 
 
-@pytest.fixture(autouse=True)
-def _fix_seed_roster(monkeypatch: pytest.MonkeyPatch) -> None:
-    # 产品固定班底（十四/阿岚/小满）由 ``APP_CAST_ONLY`` 锁定（见 deps.visible_character_ids）。
-    # 测试环境未注入该开关时，user_id=system 的种子卡会被「仅本人自建角色」可见名单过滤掉，
-    # 列表只剩 default。这里在夹具层补回产品阵容配置；角色卡仍走真实目录扫描，不打桩。
-    monkeypatch.setenv("APP_CAST_ONLY", "default,alan,xiaoman")
+# 2026-12-15：不再用 APP_CAST_ONLY 夹具补班底。
+# visible_character_ids 已修好「system 卡被 card_owner_key 归一成空串而误过滤」，
+# 未配置 APP_CAST_ONLY 时也应当直接列出 default/alan/xiaoman + 账号自建角色。
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -290,3 +287,30 @@ async def test_seed_group_sse_runs_once(client: httpx.AsyncClient) -> None:
     )
     assert tr.status_code == 200
     assert len(tr.json()["events"]) >= 1
+
+
+def test_visible_cast_includes_system_and_own_without_cast_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """未配置 APP_CAST_ONLY 时：系统班底 + 本账号自建角色可见，别人的/公共模板不出现。"""
+    from types import SimpleNamespace
+
+    from api.app_v1 import deps as app_deps
+    from api.routers import character_routes
+
+    monkeypatch.delenv("APP_CAST_ONLY", raising=False)
+    (tmp_path / "alan.json").write_text(
+        json.dumps({"id": "alan", "name": "阿岚", "user_id": "system"}), encoding="utf-8"
+    )
+    (tmp_path / "mine.json").write_text(
+        json.dumps({"id": "mine1", "name": "小夏", "user_id": "77"}), encoding="utf-8"
+    )
+    (tmp_path / "other.json").write_text(
+        json.dumps({"id": "other1", "name": "别人的", "user_id": "88"}), encoding="utf-8"
+    )
+    (tmp_path / "legacy.json").write_text(
+        json.dumps({"id": "legacy1", "name": "公共模板", "user_id": "default"}), encoding="utf-8"
+    )
+    monkeypatch.setattr(character_routes, "_get_characters_dir", lambda: tmp_path)
+    ids = app_deps.visible_character_ids(SimpleNamespace(id=77, role="viewer"))
+    assert ids == ["default", "alan", "mine1"], ids

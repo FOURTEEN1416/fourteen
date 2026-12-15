@@ -535,8 +535,20 @@ def _setup_fallback_rate_limiter(app: FastAPI, max_requests: int = 60) -> None:
             _rate_limit_last_seen.pop(key, None)
             _rate_limit_store.pop(key, None)
 
+    def _client_key(request: Request) -> str:
+        """限流键里的客户端标识：本机反代（nginx）后取 X-Real-IP，避免全站共用一个桶。"""
+        peer = request.client.host if request.client else "unknown"
+        if peer in ("127.0.0.1", "::1", "localhost"):
+            real = (request.headers.get("x-real-ip") or "").strip()
+            if real:
+                return real
+            forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+            if forwarded:
+                return forwarded
+        return peer
+
     def _simple_rate_limit(request: Request, window_seconds: int = 60) -> bool:
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = _client_key(request)
         key = f"{client_ip}:{request.url.path}"
         now = time.time()
 
@@ -559,6 +571,6 @@ def _setup_fallback_rate_limiter(app: FastAPI, max_requests: int = 60) -> None:
         if not _simple_rate_limit(request):
             return JSONResponse(
                 status_code=429,
-                content={"detail": "Too many requests", "error_code": "RATE_LIMIT"},
+                content={"detail": "操作太频繁，请稍后再试", "error_code": "RATE_LIMIT"},
             )
         return await call_next(request)

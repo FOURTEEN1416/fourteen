@@ -53,11 +53,14 @@ export default function MomentItem({ moment, cid, authorName, onLike, onLongPres
   const { theme, type } = useTheme();
   const [expanded, setExpanded] = useState(false);
   const [comments, setComments] = useState<AppMomentComment[]>([]);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentsError, setCommentsError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
+  const [remoteImageFailed, setRemoteImageFailed] = useState(false);
+  const [localImageFailed, setLocalImageFailed] = useState(false);
 
   const loadComments = useCallback(async () => {
     setCommentsLoading(true);
@@ -65,6 +68,7 @@ export default function MomentItem({ moment, cid, authorName, onLike, onLongPres
     try {
       const res = await getMomentComments(moment.id);
       setComments(res.items ?? []);
+      setCommentsLoaded(true);
     } catch (err) {
       setCommentsError(err instanceof Error ? err.message : '评论暂时读不到');
     } finally {
@@ -72,20 +76,25 @@ export default function MomentItem({ moment, cid, authorName, onLike, onLongPres
     }
   }, [moment.id]);
 
+  // 只在展开后拉一次：空评论也算「拉过了」。否则 comments.length === 0 会让
+  // 加载完成后的状态回到初始条件，effect 再次触发，形成请求风暴直到 429。
   useEffect(() => {
-    if (expanded && comments.length === 0 && !commentsLoading && !commentsError) {
+    if (expanded && !commentsLoaded && !commentsLoading && !commentsError) {
       void loadComments();
     }
-  }, [expanded, comments.length, commentsLoading, commentsError, loadComments]);
+  }, [expanded, commentsLoaded, commentsLoading, commentsError, loadComments]);
 
   const toggleComments = () => setExpanded((prev) => !prev);
 
-  // 配图只认无脸场景（life-*）或服务端给的 image_url；真人脸素材不出镜。
-  const imageSource = moment.image_url
-    ? { uri: moment.image_url }
-    : moment.image_key && moment.image_key.startsWith('life-')
+  // 配图只认无脸场景（life-*）或服务端给的 image_url；远程图挂了回退本地素材，本地也挂才隐藏。
+  const localImageSource =
+    moment.image_key && moment.image_key.startsWith('life-')
       ? characterImage(cid, moment.image_key as CharacterPhotoKey)
       : null;
+  const remoteImageSource =
+    moment.image_url && !remoteImageFailed ? { uri: moment.image_url } : null;
+  const imageSource =
+    remoteImageSource ?? (localImageFailed ? null : localImageSource);
 
   const sendComment = async () => {
     const text = draft.trim();
@@ -160,7 +169,15 @@ export default function MomentItem({ moment, cid, authorName, onLike, onLongPres
 
       {/* 无脸配图（仅生活场景 key） */}
       {imageSource ? (
-        <Image source={imageSource} style={styles.image} resizeMode="cover" />
+        <Image
+          source={imageSource}
+          style={styles.image}
+          resizeMode="cover"
+          onError={() => {
+            if (remoteImageSource) setRemoteImageFailed(true);
+            else setLocalImageFailed(true);
+          }}
+        />
       ) : null}
 
       {placeMood ? (
@@ -212,7 +229,13 @@ export default function MomentItem({ moment, cid, authorName, onLike, onLongPres
           ) : commentsError ? (
             <View style={styles.commentsStatus}>
               <Text style={[type.meta, { color: theme.danger }]}>{commentsError}</Text>
-              <Pressable onPress={loadComments} hitSlop={space.sm}>
+              <Pressable
+                onPress={() => {
+                  setCommentsError(null);
+                  void loadComments();
+                }}
+                hitSlop={space.sm}
+              >
                 <Text style={[type.meta, { color: theme.her }]}>重试</Text>
               </Pressable>
             </View>

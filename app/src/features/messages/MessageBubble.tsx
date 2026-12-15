@@ -86,7 +86,7 @@ export function MessageBubble({
           </Text>
         ) : null}
 
-        {msg.replySnippet ? (
+        {msg.replySnippet && (msg.replySnippet.text || msg.replySnippet.sender) ? (
           <View style={[styles.quote, { borderColor: theme.line, backgroundColor: theme.surface2 }]}>
             <View style={[styles.quoteBar, { backgroundColor: theme.her }]} />
             <View style={styles.quoteBody}>

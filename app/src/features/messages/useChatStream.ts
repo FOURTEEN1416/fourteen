@@ -17,8 +17,9 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { streamPath } from '../../api/appApi';
+import { ApiError } from '../../api/client';
 import { streamRequest, type StreamHandle } from '../../api/sse';
-import type { ChatStreamEvent, QuoteSnippet } from '../../shared/contracts';
+import type { ChatStreamEvent } from '../../shared/contracts';
 
 export interface StreamCallbacks {
   /** ack：本地待发送消息 ↔ 服务端消息 ID 绑定；session_id 用于纠正本地记忆 */
@@ -26,13 +27,7 @@ export interface StreamCallbacks {
   /** typing：对方输入态开关 */
   onTyping: (typing: boolean) => void;
   /** bubble：逐条上屏的分段（delay_ms 由壳层排队） */
-  onBubble: (
-    messageId: string,
-    index: number,
-    text: string,
-    delayMs: number,
-    snippet: QuoteSnippet | null,
-  ) => void;
+  onBubble: (messageId: string, index: number, text: string, delayMs: number) => void;
   /** emotion：回复气泡情绪标签 */
   onEmotion: (messageId: string, label: string) => void;
   /** done：权威 bubbles 校准，ts 用服务端时间 */
@@ -92,7 +87,7 @@ export function useChatStream(cid: string, callbacks: StreamCallbacks): ChatStre
               cb.onTyping(ev.state);
               break;
             case 'bubble':
-              cb.onBubble(ev.message_id, ev.index, ev.text, ev.delay_ms, ev.reply_snippet);
+              cb.onBubble(ev.message_id, ev.index, ev.text, ev.delay_ms);
               break;
             case 'emotion':
               cb.onEmotion(ev.message_id, ev.emotion.label);
@@ -111,7 +106,8 @@ export function useChatStream(cid: string, callbacks: StreamCallbacks): ChatStre
               break;
           }
         },
-        onError: (err) => cb.onError(localIdRef.current, err.message, true),
+        onError: (err) =>
+          cb.onError(localIdRef.current, err.message, err instanceof ApiError ? err.retryable : true),
       });
     },
     [abort, cid],

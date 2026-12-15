@@ -21,7 +21,7 @@ import { Card, EmptyState, ErrorState, PrimaryButton, SectionLabel } from '../..
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
 
-import { clock, dayLabel } from './format';
+import { clock, dayLabel, placeLabel } from './format';
 
 interface Props {
   cid: string;
@@ -104,7 +104,7 @@ export default function ReplayView({ cid }: Props) {
     <Card style={styles.item}>
       <View style={styles.itemHead}>
         <Text style={[type.meta, { color: theme.textDim }]}>{`${dayLabel(item.day)} ${clock(item.ts)}`}</Text>
-        <Text style={[type.meta, { color: theme.textDim }]}>{item.loc}</Text>
+        <Text style={[type.meta, { color: theme.textDim }]}>{placeLabel(item.loc)}</Text>
       </View>
       <Text style={[type.body, { color: theme.text, marginTop: space.xs }]}>{item.action}</Text>
       {item.cause ? (

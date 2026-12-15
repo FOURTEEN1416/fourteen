@@ -150,7 +150,9 @@ def main() -> int:
         results.append(("P0-5 撤回留下墓碑（不物理删除）", ok, detail))
 
         # ── 角色删除端点：内置角色拒绝、错误信封可读 ──
-        rd = c.delete(f"{V1}/characters/{cid}")
+        # 注意不能拿 active_character_id 当内置角色：新注册账号的当前角色是自动创建的
+        # 初始角色（可删）；这里要钉死的是内置 default 拒绝删除。
+        rd = c.delete(f"{V1}/characters/default")
         ok = rd.status_code == 422 and rd.json().get("error_code") == "APP_INVALID_INPUT"
         results.append(
             (

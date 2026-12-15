@@ -6,7 +6,7 @@
  * 可能被切在两个 chunk 之间；这里保留未完成的尾字节，避免乱码。
  */
 
-import { getBaseUrl, authHeaders } from './client';
+import { getBaseUrl, authHeaders, parseEnvelope } from './client';
 
 type SseHandler = (event: unknown, raw: string) => void;
 
@@ -92,9 +92,12 @@ export function streamRequest(options: {
       signal: controller.signal,
     });
 
-    if (!res.ok || !res.body) {
+    if (!res.ok) {
       const text = await res.text().catch(() => '');
-      throw new Error(text || `stream failed ${res.status}`);
+      throw parseEnvelope(res.status, text);
+    }
+    if (!res.body) {
+      throw new Error(`stream failed ${res.status}`);
     }
 
     const reader = (res.body as any).getReader();

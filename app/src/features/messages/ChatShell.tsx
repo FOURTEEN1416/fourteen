@@ -236,7 +236,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
       if (sessionId) void rememberSession(threadId, sessionId);
     },
     onTyping: (v) => setTyping(v),
-    onBubble: (messageId, index, text, delayMs, snippet) => {
+    onBubble: (messageId, index, text, delayMs) => {
       const apply = () =>
         setMessages((prev) => {
           const idx = prev.findIndex((m) => m.messageId === messageId && m.sender === 'character');
@@ -247,7 +247,6 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
             copy[idx] = {
               ...copy[idx],
               bubbles,
-              replySnippet: snippet ?? copy[idx].replySnippet,
               streaming: true,
             };
             return copy;
@@ -266,7 +265,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
             status: 'streaming',
             emotionTag: '',
             replyTo: null,
-            replySnippet: snippet ?? null,
+            replySnippet: null,
             recalledAt: 0,
             recalledBy: '',
             mentions: [],
@@ -508,7 +507,12 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
   }, []);
 
   const handleQuote = useCallback((msg: ChatMessage) => {
-    setReply({ messageId: msg.messageId ?? msg.key, name: msg.name || '对方', snippet: bodyText(msg) });
+    setReply({
+      messageId: msg.messageId ?? msg.key,
+      // 与历史回包口径一致：自己的消息统一署名「我」，对方署名角色名。
+      name: msg.sender === 'user' ? '我' : msg.name || '对方',
+      snippet: bodyText(msg),
+    });
     setActionMsg(null);
   }, []);
 

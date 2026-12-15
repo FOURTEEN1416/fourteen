@@ -139,116 +139,130 @@ def settle(user_id: int, character_id: str, now: int | None = None) -> list[Worl
 
     from world.store import connection
 
-    generated: list[WorldEvent] = []
     with connection() as conn:
-        last = ledger.latest_event(user_id, character_id)
-        last_ts = last.ts if last else now - _BOOTSTRAP_LOOKBACK
-        gap = now - last_ts
-        if gap < _SHORT_GAP:
-            return []
-
-        if gap <= _MID_GAP:
-            max_events = 2
-        elif gap <= _LONG_GAP:
-            max_events = 6
-        else:
-            max_events = 10
-
-        day = ledger.local_day(now)
-        slots = _existing_slots(conn, user_id, character_id, day)
-
-        # 1) 状态衰减事件：静音窗也写，slot 固定为 decay
-        if "decay" not in slots:
-            decay = _decay_event(conn, user_id, character_id, last_ts, now, gap)
-            _persist(conn, user_id, character_id, "decay", decay)
-            generated.append(decay)
-
-        # 2) 生活事件：按离线时长均匀取样，静音窗跳过；同一天不重复同一句动作
-        sample_points = _sample_points(last_ts, now, gap, max(0, max_events - len(generated)))
-        used_actions = {
-            str(row["action"])
-            for row in conn.execute(
-                "SELECT e.action FROM world_event e "
-                "WHERE e.user_id=? AND e.character_id=? AND e.day=?",
-                (int(user_id), character_id, day),
-            ).fetchall()
-        }
-        for idx, ts in enumerate(sample_points):
-            slot = f"life-{idx}"
-            if slot in slots:
-                continue
-            if in_silence_window(ts):
-                continue
-            hour = _beijing_dt(ts).hour
-            loc, action, cause, effect = _template_for(hour)
-            if action in used_actions:
-                continue
-            used_actions.add(action)
-            recent = ledger.recent_events(user_id, character_id, limit=10)
-            salience = appraisal.appraise(
-                {
-                    "actors": [f"character:{character_id}"],
-                    "witnesses": [f"user:{user_id}"],
-                    "loc": loc,
-                    "action": action,
-                    "cause": cause,
-                    "effect": effect,
-                    "source": "world",
-                },
-                recent,
-            )
-            event = ledger.append_event(
-                conn,
-                user_id,
-                actors=[f"character:{character_id}"],
-                witnesses=[f"user:{user_id}"],
-                loc=loc,
-                action=action,
-                cause=cause,
-                effect=effect,
-                salience=salience,
-                source="world",
-                character_id=character_id,
-                ts=ts,
-            )
-            _persist(conn, user_id, character_id, slot, event)
-            generated.append(event)
-
-        # 3) 超过 72 小时：补一条这段时间的摘要事件
-        if gap > _LONG_GAP and "summary" not in slots:
-            summary = ledger.append_event(
-                conn,
-                user_id,
-                actors=[f"character:{character_id}"],
-                witnesses=[f"user:{user_id}"],
-                loc=state_mod.load_state(user_id, character_id).loc,
-                action="这段时间",
-                cause="离线超过三天",
-                effect="这段时间各自生活，回来后接着聊",
-                salience=0.7,
-                source="world",
-                character_id=character_id,
-                ts=now,
-            )
-            _persist(conn, user_id, character_id, "summary", summary)
-            generated.append(summary)
-
-        # 4) 最近一条事件登记为下一步计划（复用话题状态机，不另造计划系统）
-        if generated:
-            from utils import topic_state
-
-            last = generated[-1]
-            topic_state.save_next_plan(
-                f"character:{user_id}:{character_id}",
-                character_id,
-                topic=last.action,
-                intent=last.cause,
-                wait_minutes=0,
-                planned_at=datetime.fromtimestamp(now, tz=timezone.utc),
-            )
-
+        # 多 worker 并发 settle 同一 (user, character) 时串行化：否则两边都看到空 slot，
+        # 各写一条事件；后写的一方在 world_offline 主键冲突，而事件已因 autocommit 落库，
+        # 回放里就会出现两条一模一样的离线事件。
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            generated = _settle_in_tx(conn, user_id, character_id, now)
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
     return generated
 
+
+def _settle_in_tx(
+    conn: sqlite3.Connection, user_id: int, character_id: str, now: int
+) -> list[WorldEvent]:
+    generated: list[WorldEvent] = []
+    last = ledger.latest_event(user_id, character_id)
+    last_ts = last.ts if last else now - _BOOTSTRAP_LOOKBACK
+    gap = now - last_ts
+    if gap < _SHORT_GAP:
+        return []
+
+    if gap <= _MID_GAP:
+        max_events = 2
+    elif gap <= _LONG_GAP:
+        max_events = 6
+    else:
+        max_events = 10
+
+    day = ledger.local_day(now)
+    slots = _existing_slots(conn, user_id, character_id, day)
+
+    # 1) 状态衰减事件：静音窗也写，slot 固定为 decay
+    if "decay" not in slots:
+        decay = _decay_event(conn, user_id, character_id, last_ts, now, gap)
+        _persist(conn, user_id, character_id, "decay", decay)
+        generated.append(decay)
+
+    # 2) 生活事件：按离线时长均匀取样，静音窗跳过；同一天不重复同一句动作
+    sample_points = _sample_points(last_ts, now, gap, max(0, max_events - len(generated)))
+    used_actions = {
+        str(row["action"])
+        for row in conn.execute(
+            "SELECT e.action FROM world_event e "
+            "WHERE e.user_id=? AND e.character_id=? AND e.day=?",
+            (int(user_id), character_id, day),
+        ).fetchall()
+    }
+    for idx, ts in enumerate(sample_points):
+        slot = f"life-{idx}"
+        if slot in slots:
+            continue
+        if in_silence_window(ts):
+            continue
+        hour = _beijing_dt(ts).hour
+        loc, action, cause, effect = _template_for(hour)
+        if action in used_actions:
+            continue
+        used_actions.add(action)
+        recent = ledger.recent_events(user_id, character_id, limit=10)
+        salience = appraisal.appraise(
+            {
+                "actors": [f"character:{character_id}"],
+                "witnesses": [f"user:{user_id}"],
+                "loc": loc,
+                "action": action,
+                "cause": cause,
+                "effect": effect,
+                "source": "world",
+            },
+            recent,
+        )
+        event = ledger.append_event(
+            conn,
+            user_id,
+            actors=[f"character:{character_id}"],
+            witnesses=[f"user:{user_id}"],
+            loc=loc,
+            action=action,
+            cause=cause,
+            effect=effect,
+            salience=salience,
+            source="world",
+            character_id=character_id,
+            ts=ts,
+        )
+        _persist(conn, user_id, character_id, slot, event)
+        generated.append(event)
+
+    # 3) 超过 72 小时：补一条这段时间的摘要事件
+    if gap > _LONG_GAP and "summary" not in slots:
+        summary = ledger.append_event(
+            conn,
+            user_id,
+            actors=[f"character:{character_id}"],
+            witnesses=[f"user:{user_id}"],
+            loc=state_mod.load_state(user_id, character_id).loc,
+            action="这段时间",
+            cause="离线超过三天",
+            effect="这段时间各自生活，回来后接着聊",
+            salience=0.7,
+            source="world",
+            character_id=character_id,
+            ts=now,
+        )
+        _persist(conn, user_id, character_id, "summary", summary)
+        generated.append(summary)
+
+    # 4) 最近一条事件登记为下一步计划（复用话题状态机，不另造计划系统）
+    if generated:
+        from utils import topic_state
+
+        last = generated[-1]
+        topic_state.save_next_plan(
+            f"character:{user_id}:{character_id}",
+            character_id,
+            topic=last.action,
+            intent=last.cause,
+            wait_minutes=0,
+            planned_at=datetime.fromtimestamp(now, tz=timezone.utc),
+        )
+    return generated
 
 def _sample_points(last_ts: int, now: int, gap: int, count: int) -> list[int]:
     """在离线区间内均匀取 count 个时间点。"""

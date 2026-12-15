@@ -338,7 +338,7 @@ export default function CharacterScreen() {
           <RowField label="关系" value={aiRel} onChange={setAiRel} placeholder="恋人 / 老同学 / 邻居" />
           <Divider />
           <View style={styles.tallRow}>
-            <Text style={[type.meta, { color: theme.text3, width: 64 }]}>她是什么样的</Text>
+            <Text style={[type.meta, { color: theme.text3, width: 84 }]}>她是什么样的</Text>
             <TextInput
               value={aiDesc}
               onChangeText={setAiDesc}
@@ -407,7 +407,7 @@ export default function CharacterScreen() {
               <RowField label="关系" value={aiRel} onChange={setAiRel} placeholder="恋人 / 老同学 / 邻居" />
               <Divider />
               <View style={styles.tallRow}>
-                <Text style={[type.meta, { color: theme.text3, width: 64 }]}>性格</Text>
+                <Text style={[type.meta, { color: theme.text3, width: 84 }]}>性格</Text>
                 <TextInput
                   value={aiPersonality}
                   onChangeText={setAiPersonality}
@@ -419,7 +419,7 @@ export default function CharacterScreen() {
               </View>
               <Divider />
               <View style={styles.tallRow}>
-                <Text style={[type.meta, { color: theme.text3, width: 64 }]}>语气</Text>
+                <Text style={[type.meta, { color: theme.text3, width: 84 }]}>语气</Text>
                 <TextInput
                   value={aiStyle}
                   onChangeText={setAiStyle}
@@ -431,7 +431,7 @@ export default function CharacterScreen() {
               </View>
               <Divider />
               <View style={styles.tallRow}>
-                <Text style={[type.meta, { color: theme.text3, width: 64 }]}>她的口头禅</Text>
+                <Text style={[type.meta, { color: theme.text3, width: 84 }]}>她的口头禅</Text>
                 <TextInput
                   value={aiAnchors.join('、')}
                   onChangeText={(v) => setAiAnchors(splitList(v))}
@@ -442,7 +442,7 @@ export default function CharacterScreen() {
               </View>
               <Divider />
               <View style={styles.tallRow}>
-                <Text style={[type.meta, { color: theme.text3, width: 64 }]}>她会怎么说</Text>
+                <Text style={[type.meta, { color: theme.text3, width: 84 }]}>她会怎么说</Text>
                 <TextInput
                   value={aiDialogues}
                   onChangeText={setAiDialogues}
@@ -736,7 +736,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingVertical: 12,
   },
-  tallInput: { flex: 1, fontSize: 15, lineHeight: 21, minHeight: 24, paddingVertical: 0 },
+  tallInput: { flex: 1, fontSize: 15, lineHeight: 21, minHeight: 64, paddingVertical: 0, textAlignVertical: 'top' },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
   previewWrap: { alignItems: 'center', paddingVertical: space.md },
   talkCard: {

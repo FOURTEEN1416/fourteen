@@ -124,16 +124,33 @@ export class ApiError extends Error {
   }
 }
 
-function parseEnvelope(status: number, raw: string): ApiError {
+export function parseEnvelope(status: number, raw: string): ApiError {
   try {
     const json = JSON.parse(raw);
     if (json && typeof json === 'object' && typeof json.detail === 'string') {
+      if (status === 429 || json.error_code === 'RATE_LIMIT' || json.error_code === 'APP_RATE_LIMITED') {
+        return new ApiError(status, {
+          ...json,
+          detail: '操作太频繁，请稍后再试',
+          error_code: 'APP_RATE_LIMITED',
+          retryable: true,
+          retry_after_sec: json.retry_after_sec || 10,
+        });
+      }
       return new ApiError(status, json);
     }
   } catch {
     /* 非 JSON：网络层错误 */
   }
   if (status === 0) return new ApiError(0, { detail: '连不上服务器', error_code: 'APP_OFFLINE', retryable: true, retry_after_sec: 3 });
+  if (status === 429) {
+    return new ApiError(429, {
+      detail: '操作太频繁，请稍后再试',
+      error_code: 'APP_RATE_LIMITED',
+      retryable: true,
+      retry_after_sec: 10,
+    });
+  }
   return new ApiError(status, { detail: '刚才没接上，再试一次。', error_code: 'APP_INTERNAL', retryable: status >= 500, retry_after_sec: 0 });
 }
 

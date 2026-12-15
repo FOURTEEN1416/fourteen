@@ -7,6 +7,17 @@
 
 ---
 
+## 2026-12-15 — 工作区清理 + MuMu 实机测试与优化（APK 1.3.4 · 双 ABI · 云端已同步修复）
+
+- **工作区清理**：删 `.browser_profile`(169M)、缓存/旧日志、`app/android/{build,app/build,app/.cxx}`、`app/.expo`/`dist`/`scripts/out`、旧 1.0.0 APK、旧发布包 1.1.0/1.1.1/1.2.0（先备份 `Temp/agf_tree_cleanup_20261215/old_releases_and_logs_20261215.tar.gz`）；`release/` 仅留 1.3.0 与 1.3.4。
+- **APK**：短路径 `C:\agfb\app` 同步源码（补 expo-document-picker / expo-image-picker），`assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64` → `release/唯一的你-1.3.4.apk`（versionCode 9，53.7MB，sha256 `6eb07735…`）；MuMu 实例 1（Android 15 x86_64）实机安装测试，1.3.1–1.3.3 为中间测试包已删。
+- **实机修复 · 后端/云端**：`_resolve_quote` 改回查历史行正文（引用自己的消息不再空）；`_bind_reply_id` 把 `m_xxx` 绑到 assistant 行（可引用她刚回复的消息）；`recall_message` 还原真实行 id 打墓碑（重启后墓碑仍在）并按 role 拒绝撤她的消息；SSE `bubble` 去掉 `reply_snippet`（消除她的气泡上空引用块）；`visible_character_ids` 改判原始 `user_id`（修 `system` 卡被 `card_owner_key` 误过滤，云端 `.env` 去掉 `APP_CAST_ONLY`，新建角色可见）；云端补 `app/assets/characters` + nginx `/static/` 反代（朋友圈配图恢复，模板 `deploy/nginx-ai-girlfriend.conf` 同步）；限流键取 `X-Real-IP` + 429 中文文案；`world/clock.settle` `BEGIN IMMEDIATE` 防并发重复事件。
+- **实机修复 · App**：朋友圈评论空列表请求风暴（加 `commentsLoaded`，图片失败回退本地）；新建群先 `refresh()` 再进群（标题/成员不再「未命名 / 0 人」）；`sse.ts` 复用 `parseEnvelope`（错误 Toast 不再显示原始 JSON）；`MessageList` 首屏贴底重试（打开停在最新，上滑不强拉）；「我」页版本读 `expoConfig`、画像已填数显示、`useFocusEffect` 刷新 bootstrap/状态/记忆；创建角色输入框截断；回放地点中文 `placeLabel`；引用块署名统一「我」；Tab `lazy: true`。
+- **新增测试**：`tests/app_v1/test_quote_recall_flow.py`（引用/撤回全链路）+ `test_seed_characters_groups.py::test_visible_cast_includes_system_and_own_without_cast_only`；修正 2 个旧断言（`test_scoping_and_perf.py` 的 quote/recall 用例）；App `worldFormat.test.ts` 加 `placeLabel`。
+- **门禁（新鲜实跑）**：后端 `pytest tests/app_v1 tests/rules -q` **174 passed**；App tsc 0 / jest **45 passed**；前端 tsc 0 / vitest **286 passed**；云端 `verify_cloud_p0.py` **7/7 PASS**（脚本删内置角色改钉 `default`）；`ruff check .` 全绿；云端 journalctl 0 ERROR。
+- **实机复测（1.3.4）**：冷启动/登录/同意、单聊真实回复、引用（自己/她）+ 引用块、撤回墓碑重启仍在、打开停在最新、三人群聊回复、新建群标题成员正确、发现（生活/日常配图与评论/回放）、角色（十四/阿岚/小满 + 新建角色可聊）、创建角色预览与保存、我（画像/墨色主题/大字号/清空记忆弹窗/退出登录/错密码）、朋友圈点赞评论；细节见 `docs/app/2026-12-15-实机测试与优化.md`。
+- **说明**：1.3.4 为 debug 签名；ARM64 真机路径未单独实测（同包含 arm64-v8a）；测试账号已清理测试角色与测试群；未 push。
+
 ## 2026-12-15 — APP 支付全仓清洗 + 云端同步 + preview 500 修复 + 跨用户隔离/性能优化轮（云端已部署 · 后端 172 passed）
 
 - **支付全仓清洗（用户裁决：不需要套餐和支付功能）**：删除 `api/alipay_client.py`、`api/routers/payment_routes.py`、`frontend/src/api/payment.ts`、`frontend/src/pages/PlanPage.tsx`、`tests/test_payment_routes.py`、`docs/reports/2026-11-27-双端变现方案.md`、`app/src/components/{Bubble,KenBurns}.tsx`；`api/app_factory.py` 去 payment router，`api/database.py` 去 PaymentOrder/Entitlement/ConsumptionLedger，`.env.example` 去 ALIPAY 段，`frontend/src/App.tsx` 去 PlanPage 路由；本地/云端 `data/users.db` 备份后 DROP 三张空表（云端备份 `/root/agf_users_db_backup_20261215_1800.db`）。现行计划文档补 ⚠️ 注，历史报告保留原文。

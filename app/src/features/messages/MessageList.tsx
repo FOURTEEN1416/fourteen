@@ -64,21 +64,38 @@ export function MessageList({
   const listRef = useRef<FlatList<ListRow> | null>(null);
   const atBottomRef = useRef(true);
   const programmaticRef = useRef(false);
+  // 首次进入 / 历史加载完之前，用户还没主动上滑过：这期间一律贴底，
+  // 避免首帧布局回传的 offset=0 把 atBottom 判成 false，停在最旧一条。
+  const userDraggedRef = useRef(false);
   const anchorRef = useRef<{ height: number; offset: number } | null>(null);
   const [showFloat, setShowFloat] = useState(false);
 
   const scrollToEnd = (animated: boolean) => {
     programmaticRef.current = true;
+    userDraggedRef.current = false;
     listRef.current?.scrollToEnd({ animated });
     atBottomRef.current = true;
+    setShowFloat(false);
     requestAnimationFrame(() => {
       programmaticRef.current = false;
     });
   };
 
-  // 新消息 / 底部提示变化时，若原本就在底部则继续贴底；上滑过不强制拉回
+  // 新消息 / 底部提示变化时，若原本就在底部则继续贴底；上滑过不强制拉回。
+  // 首帧 FlatList 往往还没量完内容高度，scrollToEnd 会变空操作，所以补两次延迟重试。
   useEffect(() => {
-    if (atBottomRef.current) scrollToEnd(false);
+    if (!(atBottomRef.current || !userDraggedRef.current)) return;
+    scrollToEnd(false);
+    const t1 = setTimeout(() => {
+      if (!userDraggedRef.current) scrollToEnd(false);
+    }, 80);
+    const t2 = setTimeout(() => {
+      if (!userDraggedRef.current) scrollToEnd(false);
+    }, 300);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, typing]);
 
@@ -87,6 +104,12 @@ export function MessageList({
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
     const bottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
     const atBottom = bottom < BOTTOM_TOLERANCE;
+    if (!userDraggedRef.current) {
+      // 还在初始贴底阶段：忽略布局过程回传的中间态
+      atBottomRef.current = true;
+      setShowFloat(false);
+      return;
+    }
     atBottomRef.current = atBottom;
     setShowFloat(!atBottom);
 
@@ -94,6 +117,10 @@ export function MessageList({
       anchorRef.current = { height: contentSize.height, offset: contentOffset.y };
       onPrepend();
     }
+  };
+
+  const handleScrollBeginDrag = () => {
+    userDraggedRef.current = true;
   };
 
   const handleContentSizeChange = (_w: number, h: number) => {
@@ -110,7 +137,19 @@ export function MessageList({
       });
       return;
     }
-    if (atBottomRef.current) scrollToEnd(false);
+    if (atBottomRef.current || !userDraggedRef.current) {
+      programmaticRef.current = true;
+      atBottomRef.current = true;
+      setShowFloat(false);
+      // 直接拿内容高度滚到末尾（比 scrollToEnd 更早生效），下一帧再补一次。
+      listRef.current?.scrollToOffset({ offset: Math.max(0, h), animated: false });
+      requestAnimationFrame(() => {
+        if (atBottomRef.current && !userDraggedRef.current) {
+          listRef.current?.scrollToEnd({ animated: false });
+        }
+        programmaticRef.current = false;
+      });
+    }
   };
 
   const renderItem = ({ item }: { item: ListRow }) => {
@@ -142,6 +181,7 @@ export function MessageList({
         keyExtractor={(r) => r.key}
         renderItem={renderItem}
         onScroll={handleScroll}
+        onScrollBeginDrag={handleScrollBeginDrag}
         onContentSizeChange={handleContentSizeChange}
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"

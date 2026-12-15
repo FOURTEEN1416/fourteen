@@ -47,6 +47,22 @@ export const NEED_LABEL: ReadonlyArray<{ key: string; label: string }> = [
   { key: 'solitude', label: '独处' },
 ];
 
+/** 地点 id → 中文名（与后端 world/places.py 的 PLACE_CATALOG 同口径） */
+const PLACE_LABEL: Record<string, string> = {
+  home: '出租屋',
+  work: '公司',
+  street: '街上',
+  shop: '便利店',
+  cafe: '咖啡馆',
+  transit: '路上',
+};
+
+export function placeLabel(loc: string): string {
+  const key = String(loc || '').trim();
+  if (!key) return '出租屋';
+  return PLACE_LABEL[key] ?? key;
+}
+
 /** 心情数值 → 语气颜色：正向偏品牌绿，负向偏警示红，中间取灰 */
 export function moodColor(value: number, brand: string, danger: string, dim: string): string {
   if (value >= 20) return brand;

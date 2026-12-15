@@ -29,6 +29,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
 import { useFocusEffect } from '@react-navigation/native';
 
 import {
@@ -49,7 +50,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
 import type { AppMemory, StatusCenter, UserProfile } from '../../shared/contracts';
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = Constants.expoConfig?.version ?? '1.3.1';
 
 const MEMORY_CATEGORIES = ['', '偏好', '习惯', '关系', '经历', '约定'] as const;
 
@@ -131,42 +132,29 @@ export default function MeScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 从编辑页返回时重新拉一次摘要（编辑页保存后不会自动回灌这里）。
-  useFocusEffect(
-    useCallback(() => {
-      let alive = true;
-      getProfile()
-        .then((res) => {
-          if (alive) setProfile(res.profile);
-        })
-        .catch(() => {});
-      return () => {
-        alive = false;
-      };
-    }, []),
-  );
-
   // ── 记忆读取 / 筛选 ────────────────────────────────────────────────
-  const loadMemories = async (offset: number, filter: string) => {
-    if (!cid) return;
-    setMemLoading(true);
-    setMemError(null);
-    try {
-      const res = await getMemories(cid, 20, offset, filter);
-      setMemories((prev) => (offset === 0 ? res.items : [...prev, ...res.items]));
-      setMemTotal(res.total ?? res.items.length);
-    } catch (err) {
-      setMemError(err instanceof Error ? err.message : '她记得的暂时读不到');
-    } finally {
-      setMemLoading(false);
-    }
-  };
+  const loadMemories = useCallback(
+    async (offset: number, filter: string) => {
+      if (!cid) return;
+      setMemLoading(true);
+      setMemError(null);
+      try {
+        const res = await getMemories(cid, 20, offset, filter);
+        setMemories((prev) => (offset === 0 ? res.items : [...prev, ...res.items]));
+        setMemTotal(res.total ?? res.items.length);
+      } catch (err) {
+        setMemError(err instanceof Error ? err.message : '她记得的暂时读不到');
+      } finally {
+        setMemLoading(false);
+      }
+    },
+    [cid],
+  );
 
   useEffect(() => {
     setMemOffset(0);
     void loadMemories(0, memFilter);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cid, memFilter]);
+  }, [loadMemories, memFilter]);
 
   const loadMoreMemories = () => {
     if (memLoading || memories.length >= memTotal) return;
@@ -226,8 +214,8 @@ export default function MeScreen() {
   };
 
   // ── 状态中心 ────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!cid) return;
+  const loadStatus = useCallback(() => {
+    if (!cid) return () => {};
     let alive = true;
     setStatusLoading(true);
     setStatusError(null);
@@ -245,6 +233,28 @@ export default function MeScreen() {
       alive = false;
     };
   }, [cid]);
+
+  useEffect(() => loadStatus(), [loadStatus]);
+
+  // 回到本页时刷新：画像 / 状态 / 记忆 / 陪伴统计在别处改过（聊天、记一笔、编辑资料）都能立刻看到。
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
+      getProfile()
+        .then((res) => {
+          if (alive) setProfile(res.profile);
+        })
+        .catch(() => {});
+      void refresh();
+      setMemOffset(0);
+      void loadMemories(0, memFilter);
+      const cancelStatus = loadStatus();
+      return () => {
+        alive = false;
+        cancelStatus();
+      };
+    }, [loadMemories, loadStatus, memFilter, refresh]),
+  );
 
   // ── 通知权限已迁到 /settings，这里不再探测 ──────────────────────
 
@@ -335,6 +345,20 @@ export default function MeScreen() {
     };
   }, [baseHost, connOpen]);
 
+  const profileFilled = profile
+    ? [
+        profile.nickname,
+        profile.city,
+        profile.occupation,
+        profile.self_intro,
+        profile.rhythm,
+        profile.preferences,
+        profile.boundaries,
+        profile.important_people,
+        profile.recent,
+      ].filter((x) => !!x && String(x).trim()).length
+    : 0;
+
   return (
     <Screen scroll padded={false}>
       <View style={styles.header}>
@@ -397,7 +421,7 @@ export default function MeScreen() {
             </Text>
             <Text style={[type.meta, { color: theme.text2, marginTop: 3 }]} numberOfLines={1}>
               {[profile?.city, profile?.occupation].filter((x) => !!x && String(x).trim()).join(' · ') ||
-                '还没填，她只能猜'}
+                (profileFilled > 0 ? `已填 ${profileFilled}/9 项` : '还没填，她只能猜')}
             </Text>
             <Text
               style={[type.meta, { color: theme.text3, marginTop: 4 }]}

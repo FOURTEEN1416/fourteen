@@ -176,50 +176,63 @@ def test_recent_assistant_texts_scoped_to_session(
 # ── 跨线程引用 / 撤回必须被拒 ───────────────────────────
 
 
-def test_quote_rejects_cross_thread_meta() -> None:
+def test_quote_rejects_cross_thread_meta(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
     from api.app_v1 import threads
     from api.app_v1.contracts import AppError
 
+    sm = StructuredMemory(str(tmp_path / "quote.sqlite3"))
+    _stub_orch(monkeypatch, sm)
     uid = 8811
-    threads.put_meta(
-        uid,
-        "m_quote_1",
-        client_msg_id="c_quote_x",
-        thread="chat:cid_a",
-        reply_text="原文一句",
-        reply_sender="她",
-    )
-    ok = routes_chat._resolve_quote(uid, "cid_a", "c_quote_x", "她")
-    assert ok == {"text": "原文一句", "sender": "她"}
+    _insert_chat(sm, session_id=f"{uid}:app:s", content="原文一句")
+    with sm.get_connection() as conn:
+        row_id = str(
+            conn.execute("SELECT id FROM chat_history ORDER BY id DESC LIMIT 1").fetchone()["id"]
+        )
+    threads.put_meta(uid, row_id, client_msg_id="c_quote_x", thread="chat:default")
+    # 引用解析的是被引消息的正文（回查历史行），不是 meta 里那条消息自己的引用信息。
+    ok = routes_chat._resolve_quote(uid, "default", "c_quote_x", "她")
+    assert ok == {"text": "原文一句", "sender": "我"}
 
     with pytest.raises(AppError) as exc:
         routes_chat._resolve_quote(uid, "cid_b", "c_quote_x", "她")
     assert exc.value.code == "APP_INVALID_INPUT"
 
 
-def test_recall_rejects_cross_thread_meta(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_recall_rejects_cross_thread_meta(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
     from api.app_v1 import threads
+
+    sm = StructuredMemory(str(tmp_path / "recall.sqlite3"))
 
     async def _run() -> None:
         async with await _client() as c:
+            _stub_orch(monkeypatch, sm)
             monkeypatch.setattr(
                 app_deps, "character_card", lambda cid: {"id": cid, "name": "她"}
             )
             headers, uid = await _register(c)
             await _consent(c, headers)
-            threads.put_meta(
-                uid, "m_recall_1", client_msg_id="c_recall_x", thread="chat:cid_a"
-            )
+            _insert_chat(sm, session_id=f"{uid}:app:s", content="我的消息", role="user")
+            with sm.get_connection() as conn:
+                row_id = str(
+                    conn.execute("SELECT id FROM chat_history ORDER BY id DESC LIMIT 1").fetchone()["id"]
+                )
+            threads.put_meta(uid, row_id, client_msg_id="c_recall_x", thread="chat:default")
             bad = await c.post(
-                f"{API_PREFIX}/chat/cid_b/messages/c_recall_x/recall", headers=headers
+                f"{API_PREFIX}/chat/other/messages/c_recall_x/recall", headers=headers
             )
             assert bad.status_code == 422, bad.text
             assert bad.json()["error_code"] == "APP_INVALID_INPUT"
-            # 原线程里仍然可以撤
+            # 原线程里仍然可以撤，且墓碑打在真实历史行 id 上
             good = await c.post(
-                f"{API_PREFIX}/chat/cid_a/messages/c_recall_x/recall", headers=headers
+                f"{API_PREFIX}/chat/default/messages/c_recall_x/recall", headers=headers
             )
             assert good.status_code == 200, good.text
+            assert good.json()["message_id"] == row_id
+            assert int(threads.meta_of(uid, [row_id])[row_id]["recalled_at"]) > 0
 
     asyncio.run(_run())
 
