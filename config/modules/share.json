@@ -1,0 +1,27 @@
+{
+  "id": "share",
+  "name": "分享",
+  "version": "1.0.0",
+  "author": "本地",
+  "description": "把内容分享出去",
+  "icon": "share-outline",
+  "type": "TOOL",
+  "engine": "native",
+  "entry": null,
+  "js_entry": null,
+  "permissions": ["share"],
+  "permissions_on_install": [],
+  "inject_prompt": {
+    "enabled": false,
+    "content": ""
+  },
+  "instructions": [
+    {
+      "pattern": "^<share:([^|>]+)\\|([^>]+)>$",
+      "description": "text=分享内容, label=卡片文案",
+      "handler": "handleShare",
+      "hide_in_ui": false
+    }
+  ],
+  "execute": "client"
+}

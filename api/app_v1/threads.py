@@ -1,0 +1,354 @@
+"""线程稳定性：App 的「一个会话对应一个 session」映射 + 消息元数据。
+
+为什么需要这一层
+----------------
+上游编排器按 `session_id` 读写历史。App 1.2.0 每次发消息都传空 session，
+`ensure_session` 就每次新建一个随机 session，于是第二轮读不到第一轮——
+真实云端实测「蓝莓七号」在两轮之间丢失，就是这条链路断的。
+
+本模块把 `(user_id, kind, target)` 钉到一个**长期复用**的 session 上：
+
+    app_thread(user_id, kind, target) -> session_id
+
+* 建表沿用 `store.py` 的同一个 sqlite 文件（测试经 `AGF_APP_V1_DB` 隔离）；
+* `get_or_create` 是幂等的，并发下靠 `INSERT OR IGNORE` + 回读兜底；
+* `reset` 产生新 session，用于「清空这段记忆」，老 session 不被复用但历史仍在，
+  避免误删上游 `chat_history`。
+
+另外两张表承载「字段存在但链路没通」的两件事：
+
+* `app_message_meta` —— 引用回复的快照与撤回墓碑。上游 `chat_history` 表结构
+  不归 App BFF 管，所以撤回不物理删除、只在 App 侧留墓碑，历史原文仍可追溯。
+* `app_user_profile` —— 账号级自我介绍（见 `profile.py`，表在这里统一建）。
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+import time
+from contextlib import contextmanager
+from typing import Any
+
+from api.app_v1 import store
+
+_LOCK = threading.Lock()
+_INIT: set[str] = set()
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS app_thread(
+  user_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  target TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  gen INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, kind, target)
+);
+CREATE TABLE IF NOT EXISTS app_message_meta(
+  user_id INTEGER NOT NULL,
+  message_id TEXT NOT NULL,
+  client_msg_id TEXT NOT NULL DEFAULT '',
+  thread_id TEXT NOT NULL DEFAULT '',
+  reply_to TEXT NOT NULL DEFAULT '',
+  reply_text TEXT NOT NULL DEFAULT '',
+  reply_sender TEXT NOT NULL DEFAULT '',
+  recalled_at INTEGER NOT NULL DEFAULT 0,
+  recalled_by TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_app_message_meta_client
+  ON app_message_meta(user_id, client_msg_id);
+CREATE TABLE IF NOT EXISTS app_user_profile(
+  user_id INTEGER NOT NULL PRIMARY KEY,
+  self_intro TEXT NOT NULL DEFAULT '',
+  nickname TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL DEFAULT '',
+  occupation TEXT NOT NULL DEFAULT '',
+  rhythm TEXT NOT NULL DEFAULT '',
+  preferences TEXT NOT NULL DEFAULT '',
+  boundaries TEXT NOT NULL DEFAULT '',
+  important_people TEXT NOT NULL DEFAULT '',
+  recent TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS app_style_profile(
+  user_id INTEGER NOT NULL,
+  character_id TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, character_id)
+);
+"""
+
+
+def _ensure() -> None:
+    key = str(store.db_path().resolve())
+    if key in _INIT:
+        return
+    with _LOCK:
+        if key in _INIT:
+            return
+        with sqlite3.connect(store.db_path(), timeout=10.0) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(_SCHEMA)
+            conn.commit()
+        _INIT.add(key)
+
+
+@contextmanager
+def _connect() -> Any:
+    _ensure()
+    conn = sqlite3.connect(store.db_path(), timeout=10.0)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def thread_id(kind: str, target: str) -> str:
+    """线程标识：单聊 `chat:<cid>`，多人 `group:<room_id>`。"""
+    return f"chat:{target}" if kind == "direct" else f"group:{target}"
+
+
+# ── session 映射 ──────────────────────────────────────
+
+
+def get_session(user_id: int, kind: str, target: str) -> str:
+    """只读：已绑定的 session（没有则空串）。"""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT session_id FROM app_thread WHERE user_id=? AND kind=? AND target=?",
+            (user_id, kind, target),
+        ).fetchone()
+    return str(row["session_id"]) if row else ""
+
+
+def get_or_create(user_id: int, kind: str, target: str) -> str:
+    """幂等取 session：有就复用，没有才新建并落库。
+
+    这是 P0-1 的核心修法：同一 (user, kind, target) 永远拿到同一个 session_id，
+    所以第二轮一定能读到第一轮的历史。
+    """
+    existing = get_session(user_id, kind, target)
+    if existing:
+        return existing
+
+    from api.app_v1 import deps
+
+    session_id = deps.new_session(user_id, channel="app")
+    now = int(time.time())
+    with _connect() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO app_thread(user_id,kind,target,session_id,gen,"
+            "created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+            (user_id, kind, target, session_id, 1, now, now),
+        )
+    # 并发下可能被别人先插入，回读一次以库为准（保证所有请求见到同一个值）
+    return get_session(user_id, kind, target) or session_id
+
+
+def reset(user_id: int, kind: str, target: str) -> str:
+    """换一个全新 session（「清空这段记忆」用）；老历史的归属不变。"""
+    from api.app_v1 import deps
+
+    session_id = deps.new_session(user_id, channel="app")
+    now = int(time.time())
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO app_thread(user_id,kind,target,session_id,gen,created_at,updated_at) "
+            "VALUES(?,?,?,?,1,?,?) "
+            "ON CONFLICT(user_id,kind,target) DO UPDATE SET "
+            "session_id=excluded.session_id, gen=app_thread.gen+1, updated_at=excluded.updated_at",
+            (user_id, kind, target, session_id, now, now),
+        )
+    return session_id
+
+
+def purge(user_id: int, kind: str, target: str) -> dict[str, int]:
+    """删除角色时清账：解绑该线程的 session 与消息元数据（不动物业上游历史）。"""
+    tid = thread_id(kind, target)
+    receipt: dict[str, int] = {}
+    with _connect() as conn:
+        receipt["threads"] = int(
+            conn.execute(
+                "DELETE FROM app_thread WHERE user_id=? AND kind=? AND target=?",
+                (user_id, kind, target),
+            ).rowcount or 0
+        )
+        receipt["meta"] = int(
+            conn.execute(
+                "DELETE FROM app_message_meta WHERE user_id=? AND thread_id=?",
+                (user_id, tid),
+            ).rowcount or 0
+        )
+    return receipt
+
+
+def owns(user_id: int, session_id: str) -> bool:
+    """校验 session 属于该用户（防越权复用别人的会话）。"""
+    from utils.session_key import owner_of
+
+    sid = str(session_id or "").strip()
+    if not sid:
+        return False
+    owner = owner_of(sid)
+    return owner is not None and int(owner) == int(user_id)
+
+
+def list_sessions(user_id: int) -> list[dict[str, Any]]:
+    """bootstrap 用：这个账号所有已绑定的线程与 session。"""
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT kind,target,session_id,gen,updated_at FROM app_thread "
+            "WHERE user_id=? ORDER BY updated_at DESC",
+            (user_id,),
+        ).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        kind = str(row["kind"])
+        target = str(row["target"])
+        out.append(
+            {
+                "thread_id": thread_id(kind, target),
+                "kind": kind,
+                "target": target,
+                "character_id": target if kind == "direct" else None,
+                "room_id": target if kind != "direct" else None,
+                "session_id": str(row["session_id"]),
+                "gen": int(row["gen"]),
+            }
+        )
+    return out
+
+
+def touch(user_id: int, kind: str, target: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE app_thread SET updated_at=? WHERE user_id=? AND kind=? AND target=?",
+            (int(time.time()), user_id, kind, target),
+        )
+
+
+# ── 消息元数据（引用 / 撤回墓碑）────────────────────────
+
+
+def put_meta(
+    user_id: int,
+    message_id: str,
+    *,
+    client_msg_id: str = "",
+    thread: str = "",
+    reply_to: str = "",
+    reply_text: str = "",
+    reply_sender: str = "",
+) -> None:
+    if not message_id:
+        return
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO app_message_meta(user_id,message_id,client_msg_id,thread_id,"
+            "reply_to,reply_text,reply_sender,recalled_at,recalled_by,created_at) "
+            "VALUES(?,?,?,?,?,?,?,0,'',?) "
+            "ON CONFLICT(user_id,message_id) DO UPDATE SET "
+            "client_msg_id=excluded.client_msg_id, thread_id=excluded.thread_id, "
+            "reply_to=excluded.reply_to, reply_text=excluded.reply_text, "
+            "reply_sender=excluded.reply_sender",
+            (
+                user_id,
+                message_id,
+                client_msg_id or "",
+                thread or "",
+                reply_to or "",
+                reply_text or "",
+                reply_sender or "",
+                int(time.time()),
+            ),
+        )
+
+
+def meta_of(user_id: int, message_ids: list[str]) -> dict[str, dict[str, Any]]:
+    """批量取元数据，避免逐条查询（历史分页一次 30 条）。"""
+    ids = [str(m) for m in message_ids if str(m)]
+    if not ids:
+        return {}
+    placeholders = ",".join("?" * len(ids))
+    with _connect() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM app_message_meta WHERE user_id=? AND message_id IN ({placeholders})",
+            (user_id, *ids),
+        ).fetchall()
+    return {str(r["message_id"]): dict(r) for r in rows}
+
+
+def by_client_id(user_id: int, client_msg_id: str) -> dict[str, Any] | None:
+    if not client_msg_id:
+        return None
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM app_message_meta WHERE user_id=? AND client_msg_id=? "
+            "ORDER BY created_at DESC LIMIT 1",
+            (user_id, client_msg_id),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def recall(user_id: int, message_id: str, by: str = "user") -> bool:
+    """打墓碑；不物理删上游历史。已撤回的重复调用返回 True（幂等）。"""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT recalled_at FROM app_message_meta WHERE user_id=? AND message_id=?",
+            (user_id, message_id),
+        ).fetchone()
+        if row is None:
+            # 没有 meta 也给一条墓碑记录，保证前端能看到状态
+            conn.execute(
+                "INSERT INTO app_message_meta(user_id,message_id,recalled_at,recalled_by,"
+                "created_at) VALUES(?,?,?,?,?)",
+                (user_id, message_id, int(time.time()), by, int(time.time())),
+            )
+            return True
+        if int(row["recalled_at"] or 0):
+            return True
+        conn.execute(
+            "UPDATE app_message_meta SET recalled_at=?, recalled_by=? "
+            "WHERE user_id=? AND message_id=?",
+            (int(time.time()), by, user_id, message_id),
+        )
+    return True
+
+
+# ── 风格配置（角色级）──────────────────────────────────
+
+
+def get_style(user_id: int, character_id: str) -> dict[str, Any] | None:
+    import json
+
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT payload FROM app_style_profile WHERE user_id=? AND character_id=?",
+            (user_id, character_id),
+        ).fetchone()
+    if not row:
+        return None
+    try:
+        return json.loads(row["payload"])
+    except (TypeError, ValueError):
+        return None
+
+
+def put_style(user_id: int, character_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    import json
+
+    with _connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO app_style_profile(user_id,character_id,payload,updated_at)"
+            " VALUES(?,?,?,?)",
+            (user_id, character_id, json.dumps(payload, ensure_ascii=False), int(time.time())),
+        )
+    return payload

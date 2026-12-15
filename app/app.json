@@ -1,0 +1,58 @@
+{
+  "expo": {
+    "name": "唯一的你",
+    "slug": "ai-girlfriend",
+    "scheme": "agf",
+    "version": "1.3.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "backgroundColor": "#F6F3ED",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.fourteen.aigirlfriend",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "按住说话时需要使用麦克风",
+        "NSCameraUsageDescription": "拍摄照片发给角色",
+        "NSPhotoLibraryUsageDescription": "从相册选择照片发给角色"
+      }
+    },
+    "android": {
+      "package": "com.fourteen.aigirlfriend",
+      "versionCode": 5,
+      "permissions": ["RECORD_AUDIO", "CAMERA", "INTERNET"],
+      "adaptiveIcon": {
+        "backgroundColor": "#F6F3ED",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-sqlite",
+      "expo-audio",
+      [
+        "expo-notifications",
+        {
+          "color": "#B4703F",
+          "defaultChannel": "default"
+        }
+      ]
+    ],
+    "extra": {
+      "apiBase": "http://139.199.199.174"
+    }
+  }
+}
+

@@ -1,0 +1,221 @@
+/**
+ * 统一消息列表（FlatList 虚拟化）。
+ *
+ * 优化口径：`initialNumToRender` / `maxToRenderPerBatch` / `windowSize` 控制首屏与
+ * 滑动时的渲染窗口，`removeClippedSubviews` 回收离屏视图；1000 条会话只渲染可视区
+ * 附近的行。贴底跟随、上滑过不强制拉回；上拉到顶补更早历史；离开底部出现回到底部浮标。
+ */
+
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  FlatList,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+
+import type { ChatMessage } from './model';
+import { MessageBubble } from './MessageBubble';
+import { useTheme } from '../../theme/ThemeProvider';
+import { space } from '../../theme/tokens';
+
+export type ListRow =
+  | { kind: 'divider'; key: string; label: string }
+  | {
+      kind: 'msg';
+      key: string;
+      msg: ChatMessage;
+      showAvatar: boolean;
+      showName: boolean;
+      inGroup: boolean;
+    };
+
+const NEAR_TOP = 60;
+const BOTTOM_TOLERANCE = 48;
+
+interface MessageListProps {
+  kind: 'direct' | 'multi';
+  rows: ListRow[];
+  typing: boolean;
+  hasMore: boolean;
+  prepending: boolean;
+  onPrepend: () => void;
+  onLongPress: (msg: ChatMessage) => void;
+  onRetry: (msg: ChatMessage) => void;
+  footer?: React.ReactNode;
+}
+
+export function MessageList({
+  kind,
+  rows,
+  typing,
+  hasMore,
+  prepending,
+  onPrepend,
+  onLongPress,
+  onRetry,
+  footer,
+}: MessageListProps) {
+  const { theme, type } = useTheme();
+  const listRef = useRef<FlatList<ListRow> | null>(null);
+  const atBottomRef = useRef(true);
+  const programmaticRef = useRef(false);
+  const anchorRef = useRef<{ height: number; offset: number } | null>(null);
+  const [showFloat, setShowFloat] = useState(false);
+
+  const scrollToEnd = (animated: boolean) => {
+    programmaticRef.current = true;
+    listRef.current?.scrollToEnd({ animated });
+    atBottomRef.current = true;
+    requestAnimationFrame(() => {
+      programmaticRef.current = false;
+    });
+  };
+
+  // 新消息 / 底部提示变化时，若原本就在底部则继续贴底；上滑过不强制拉回
+  useEffect(() => {
+    if (atBottomRef.current) scrollToEnd(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, typing]);
+
+  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (programmaticRef.current) return;
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    const bottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
+    const atBottom = bottom < BOTTOM_TOLERANCE;
+    atBottomRef.current = atBottom;
+    setShowFloat(!atBottom);
+
+    if (contentOffset.y < NEAR_TOP && hasMore && !prepending) {
+      anchorRef.current = { height: contentSize.height, offset: contentOffset.y };
+      onPrepend();
+    }
+  };
+
+  const handleContentSizeChange = (_w: number, h: number) => {
+    const anchor = anchorRef.current;
+    if (anchor) {
+      programmaticRef.current = true;
+      listRef.current?.scrollToOffset({
+        offset: Math.max(0, h - anchor.height + anchor.offset),
+        animated: false,
+      });
+      anchorRef.current = null;
+      requestAnimationFrame(() => {
+        programmaticRef.current = false;
+      });
+      return;
+    }
+    if (atBottomRef.current) scrollToEnd(false);
+  };
+
+  const renderItem = ({ item }: { item: ListRow }) => {
+    if (item.kind === 'divider') {
+      return (
+        <View style={styles.divider}>
+          <Text style={[type.meta, { color: theme.text3, fontSize: 12.5 }]}>{item.label}</Text>
+        </View>
+      );
+    }
+    return (
+      <MessageBubble
+        kind={kind}
+        msg={item.msg}
+        showAvatar={item.showAvatar}
+        showName={item.showName}
+        tail={!item.inGroup}
+        onLongPress={onLongPress}
+        onRetry={onRetry}
+      />
+    );
+  };
+
+  return (
+    <View style={styles.container}>
+      <FlatList
+        ref={listRef}
+        data={rows}
+        keyExtractor={(r) => r.key}
+        renderItem={renderItem}
+        onScroll={handleScroll}
+        onContentSizeChange={handleContentSizeChange}
+        scrollEventThrottle={16}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.listContent}
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={8}
+        removeClippedSubviews
+        ListHeaderComponent={prepending ? <PrependHint label="早些时候的对话…" /> : undefined}
+        ListFooterComponent={
+          <>
+            {typing ? <TypingRow label={kind === 'multi' ? '有人正在想怎么接话' : '她正在输入'} /> : null}
+            {footer}
+          </>
+        }
+      />
+
+      {showFloat ? (
+        <Pressable
+          onPress={() => scrollToEnd(true)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="回到最新消息"
+          style={[styles.float, { backgroundColor: theme.surface, borderColor: theme.line }]}
+        >
+          <Ionicons name="arrow-down" size={16} color={theme.brand} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+function PrependHint({ label }: { label: string }) {
+  const { theme, type } = useTheme();
+  return (
+    <View style={styles.prepend}>
+      <Text style={[type.meta, { color: theme.text3, marginLeft: space.sm }]}>{label}</Text>
+    </View>
+  );
+}
+
+function TypingRow({ label }: { label: string }) {
+  const { theme, type } = useTheme();
+  return (
+    <View style={styles.typingRow}>
+      <View style={styles.typingDots}>
+        <View style={[styles.dot, { backgroundColor: theme.text3 }]} />
+        <View style={[styles.dot, { backgroundColor: theme.text3 }]} />
+        <View style={[styles.dot, { backgroundColor: theme.text3 }]} />
+      </View>
+      <Text style={[type.meta, { color: theme.text2, marginLeft: space.sm }]}>{label}…</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  listContent: { paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.md },
+  divider: { alignItems: 'center', marginVertical: space.md },
+  prepend: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: space.sm },
+  typingRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.xl, paddingVertical: space.sm },
+  typingDots: { flexDirection: 'row', gap: 4 },
+  dot: { width: 5, height: 5, borderRadius: 3 },
+  float: {
+    position: 'absolute',
+    bottom: 14,
+    right: space.lg,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    elevation: 4,
+  },
+});

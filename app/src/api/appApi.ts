@@ -1,0 +1,357 @@
+/**
+ * App BFF 的类型化调用封装（冻结）。
+ * 页面只用这里的函数，禁止在 feature 里拼 URL 字符串。
+ */
+
+import { request } from './client';
+import type {
+  AppMessage,
+  AppMoment,
+  AppMomentComment,
+  AppSettings,
+  Bootstrap,
+  CallSession,
+  CallTurnResult,
+  CharacterDraft,
+  CharacterSummary,
+  DailyReport,
+  GroupEventView,
+  GroupSummary,
+  RelationWeb,
+  ReplayEvent,
+  StatusCenter,
+  StyleProfile,
+  TtsResult,
+  UserProfile,
+  WorldLife,
+  WorldNow,
+} from '../shared/contracts';
+
+const V1 = '/api/app/v1';
+
+// 兼容旧引用：页面此前从 appApi 直接 import 这些类型。
+// 权威定义在 shared/contracts，这里只做再导出，避免两处写两份。
+export type { AppMemory, AppMoment, AppMomentComment } from '../shared/contracts';
+
+// ── 身份 ──────────────────────────────────────────────
+
+export const getBootstrap = () => request<Bootstrap>(`${V1}/bootstrap`);
+
+export const registerDevice = (payload: {
+  device_id: string;
+  platform: 'ios' | 'android' | 'web';
+  push_token?: string;
+  app_version?: string;
+  model?: string;
+}) => request<{ registered: boolean; server_time: number; device_count: number }>(`${V1}/devices`, {
+  method: 'POST',
+  body: payload,
+});
+
+export const unregisterDevice = (deviceId: string) =>
+  request<{ registered: boolean }>(`${V1}/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' });
+
+export const getSettings = () => request<AppSettings>(`${V1}/me/settings`);
+
+export const putSettings = (patch: Partial<AppSettings>) =>
+  request<AppSettings>(`${V1}/me/settings`, { method: 'PUT', body: patch });
+
+// ── 我的画像（账号级，P0-3）──────────────────────────
+
+export const getProfile = () =>
+  request<{ profile: UserProfile; empty: boolean }>(`${V1}/me/profile`);
+
+export const putProfile = (patch: Partial<UserProfile>) =>
+  request<{ profile: UserProfile; empty: boolean }>(`${V1}/me/profile`, {
+    method: 'PUT',
+    body: patch,
+  });
+
+/** 状态中心：情绪 / 亲密 / 记忆 / 主动消息（J05） */
+export const getStatus = (cid: string) =>
+  request<StatusCenter>(`${V1}/me/status`, { query: { cid } });
+
+// ── 角色 ──────────────────────────────────────────────
+
+export const listCharacters = () => request<CharacterSummary[]>(`${V1}/characters`);
+
+export const getCharacter = (cid: string) =>
+  request<CharacterSummary & { card?: Record<string, unknown>; now?: WorldNow | null }>(
+    `${V1}/characters/${encodeURIComponent(cid)}`,
+  );
+
+export const activateCharacter = (cid: string) =>
+  request<{ active_character_id: string }>(`${V1}/characters/${encodeURIComponent(cid)}/activate`, {
+    method: 'POST',
+  });
+
+/** 新建角色（三模式共用出口，G07/G11） */
+export const createCharacter = (draft: CharacterDraft) =>
+  request<CharacterSummary & { created: boolean }>(`${V1}/characters`, {
+    method: 'POST',
+    body: draft,
+  });
+
+/** 导入角色卡（chara_card_v2 或扁平结构，G05） */
+export const importCharacter = (card: Record<string, unknown>) =>
+  request<CharacterSummary & { created: boolean }>(`${V1}/characters/import`, {
+    method: 'POST',
+    body: card,
+  });
+
+/** AI 对话生成人设：描述（可带多轮补充）→ 一份可编辑草稿，不落库 */
+export const previewCharacter = (payload: {
+  description: string;
+  archetype?: string;
+  history?: Array<{ role: 'user' | 'her'; text: string }>;
+}) =>
+  request<{ reply: string; draft: CharacterDraft }>(`${V1}/characters/preview`, {
+    method: 'POST',
+    body: payload,
+    timeoutMs: 45000,
+  });
+
+/** 聊天记录复刻：上传 JSON → 得到草稿 + 提炼出的风格（不落库，G04/G08） */
+export const cloneUpload = (payload: {
+  name?: string;
+  messages: unknown[] | Record<string, unknown>;
+}) =>
+  request<{
+    draft: CharacterDraft;
+    style: Partial<StyleProfile>;
+    distill: {
+      message_count: number;
+      avg_chars: number;
+      max_chars: number;
+      punctuation_rate: number;
+      emoji_rate: number;
+      particles: string[];
+      catchphrases: string[];
+      samples: string[];
+    };
+    saved: boolean;
+  }>(`${V1}/clone/upload`, { method: 'POST', body: payload, timeoutMs: 20000 });
+
+export const getCharacterStyle = (cid: string) =>
+  request<{ character_id: string; style: StyleProfile; customized: boolean }>(
+    `${V1}/characters/${encodeURIComponent(cid)}/style`,
+  );
+
+export const putCharacterStyle = (cid: string, patch: Partial<StyleProfile>) =>
+  request<{ character_id: string; style: StyleProfile; customized: boolean }>(
+    `${V1}/characters/${encodeURIComponent(cid)}/style`,
+    { method: 'PUT', body: patch },
+  );
+
+export const deleteCharacter = (cid: string) =>
+  request<{
+    deleted: string;
+    receipt: { threads?: number; meta?: number };
+    active_character_id: string;
+  }>(`${V1}/characters/${encodeURIComponent(cid)}`, { method: 'DELETE', timeoutMs: 20000 });
+
+// ── 单聊 ──────────────────────────────────────────────
+
+export const getThread = (cid: string, beforeId = 0, limit = 30) =>
+  request<{ messages: AppMessage[]; next_before_id: number | null; session_id: string }>(
+    `${V1}/chat/${encodeURIComponent(cid)}/thread`,
+    { query: { before_id: beforeId || undefined, limit } },
+  );
+
+export const sendMessage = (
+  cid: string,
+  text: string,
+  clientMsgId: string,
+  opts: { messageType?: string; sessionId?: string; replyTo?: string } = {},
+) =>
+  request<{ message_id: string; session_id: string; duplicate: boolean; bubbles: string[] }>(
+    `${V1}/chat/${encodeURIComponent(cid)}/messages`,
+    {
+      method: 'POST',
+      body: {
+        client_msg_id: clientMsgId,
+        text,
+        message_type: opts.messageType ?? 'text',
+        session_id: opts.sessionId ?? '',
+        reply_to: opts.replyTo ?? '',
+      },
+    },
+  );
+
+export const streamPath = (cid: string) => `${V1}/chat/${encodeURIComponent(cid)}/stream`;
+
+/** 撤回自己的消息（D09/D10）：服务端打墓碑，返回墓碑时刻 */
+export const recallMessage = (cid: string, messageId: string) =>
+  request<{ message_id: string; recalled_at: number; recalled_by: string }>(
+    `${V1}/chat/${encodeURIComponent(cid)}/messages/${encodeURIComponent(messageId)}/recall`,
+    { method: 'POST', body: {} },
+  );
+
+/** 清空这段对话的记忆（换一个新 session，历史仍可回看） */
+export const resetThread = (cid: string) =>
+  request<{ thread_id: string; session_id: string; reset: boolean }>(
+    `${V1}/chat/${encodeURIComponent(cid)}/reset`,
+    { method: 'POST' },
+  );
+
+// ── 群聊 ──────────────────────────────────────────────
+
+export const listGroups = () => request<{ groups: GroupSummary[] }>(`${V1}/groups`);
+
+export const createGroup = (name: string, memberIds: string[]) =>
+  request<GroupSummary>(`${V1}/groups`, { method: 'POST', body: { name, member_ids: memberIds } });
+
+export const getTranscript = (roomId: string, beforeId = '', limit = 50) =>
+  request<{ events: GroupEventView[]; next_before_id: string | null }>(
+    `${V1}/groups/${encodeURIComponent(roomId)}/transcript`,
+    { query: { before_id: beforeId || undefined, limit } },
+  );
+
+export const groupStreamPath = (roomId: string) => `${V1}/groups/${encodeURIComponent(roomId)}/messages`;
+export const groupResumePath = (roomId: string) => `${V1}/groups/${encodeURIComponent(roomId)}/stream`;
+export const groupSimulatePath = (roomId: string) => `${V1}/groups/${encodeURIComponent(roomId)}/simulate`;
+
+/** 撤回自己发的一条群消息：服务端清正文、留墓碑 */
+export const recallGroupMessage = (roomId: string, messageId: string) =>
+  request<{ message_id: string; room_id: string; recalled_at: number }>(
+    `${V1}/groups/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(messageId)}/recall`,
+    { method: 'POST', body: {} },
+  );
+
+// ── 世界 ──────────────────────────────────────────────
+
+export const getNow = (cid: string) => request<WorldNow>(`${V1}/world/${encodeURIComponent(cid)}/now`);
+export const getLife = (cid: string) => request<WorldLife>(`${V1}/world/${encodeURIComponent(cid)}/life`);
+export const getRelations = (cid: string) => request<RelationWeb>(`${V1}/world/${encodeURIComponent(cid)}/relations`);
+export const getReplay = (cid: string, beforeTs = 0, limit = 30) =>
+  request<{ events: ReplayEvent[] }>(`${V1}/world/${encodeURIComponent(cid)}/replay`, {
+    query: { before_ts: beforeTs || undefined, limit },
+  });
+export const getDaily = (cid: string, day?: string) =>
+  request<DailyReport>(`${V1}/world/${encodeURIComponent(cid)}/daily`, { query: { day } });
+export const settleWorld = (cid: string) =>
+  request<{ settled: number; events: ReplayEvent[] }>(`${V1}/world/${encodeURIComponent(cid)}/settle`, {
+    method: 'POST',
+  });
+
+// ── 她的日常（朋友圈，P0-4）──────────────────────────
+
+export const getMoments = (cid = '', limit = 6, beforeTs = 0) =>
+  request<{ items: AppMoment[]; next_before_ts?: number | null }>(`${V1}/moments`, {
+    query: { cid: cid || undefined, limit, before_ts: beforeTs || undefined },
+  });
+
+export const createMoment = (payload: {
+  text: string;
+  image_key?: string;
+  place?: string;
+  mood?: string;
+  character_id?: string;
+}) => request<AppMoment>(`${V1}/moments`, { method: 'POST', body: payload });
+
+export const deleteMoment = (momentId: string) =>
+  request<{ deleted: boolean; moment_id: string }>(
+    `${V1}/moments/${encodeURIComponent(momentId)}`,
+    { method: 'DELETE' },
+  );
+
+export const likeMoment = (momentId: string, on: boolean) =>
+  request<{ moment_id: string; likes: number; liked: boolean }>(
+    `${V1}/moments/${encodeURIComponent(momentId)}/like`,
+    { method: 'POST', body: { on } },
+  );
+
+export const getMomentComments = (momentId: string, limit = 50) =>
+  request<{ items: AppMomentComment[] }>(
+    `${V1}/moments/${encodeURIComponent(momentId)}/comments`,
+    { query: { limit } },
+  );
+
+export const addMomentComment = (momentId: string, text: string, replyTo = '') =>
+  request<AppMomentComment>(`${V1}/moments/${encodeURIComponent(momentId)}/comments`, {
+    method: 'POST',
+    body: { text, reply_to: replyTo },
+  });
+
+/** 让她回一条评论（F08：带人设与这条动态的上下文，不是模板） */
+export const aiReplyMoment = (momentId: string, text: string, replyTo = '') =>
+  request<{ comment: AppMomentComment; bubbles: string[] }>(
+    `${V1}/moments/${encodeURIComponent(momentId)}/reply`,
+    { method: 'POST', body: { text, reply_to: replyTo }, timeoutMs: 45000 },
+  );
+
+// ── 记忆（她记得的，C06）─────────────────────────────
+
+export const getMemories = (cid = '', limit = 20, offset = 0, category = '') =>
+  request<{ items: import('../shared/contracts').AppMemory[]; total: number }>(`${V1}/memories`, {
+    query: { cid: cid || undefined, limit, offset: offset || undefined, category: category || undefined },
+  });
+
+export const patchMemory = (
+  memoryId: string,
+  patch: { fact?: string; category?: string; confidence?: number },
+) =>
+  request<{ updated: boolean; id: string }>(`${V1}/memories/${encodeURIComponent(memoryId)}`, {
+    method: 'PATCH',
+    body: patch,
+  });
+
+export const deleteMemory = (memoryId: string) =>
+  request<{ deleted: boolean; id: string }>(`${V1}/memories/${encodeURIComponent(memoryId)}`, {
+    method: 'DELETE',
+  });
+
+// ── 能力层 ────────────────────────────────────────────
+
+export interface AppModule {
+  id: string;
+  name: string;
+  description: string;
+  icon?: string;
+  permissions?: string[];
+  execute?: 'client' | 'server' | string;
+  server_action?: string;
+}
+
+export interface ModuleRunResult {
+  action_id: string;
+  status: 'ok' | 'failed' | string;
+  result: string;
+  written_message_id?: string | null;
+}
+
+export const getModules = () =>
+  request<{ items: AppModule[]; capabilities?: Array<Record<string, unknown>> }>(`${V1}/modules`);
+
+export const runModule = (
+  actionId: string,
+  payload: { module_id: string; character_id: string; arg?: string; label?: string },
+) =>
+  request<ModuleRunResult>(`${V1}/modules/actions/${encodeURIComponent(actionId)}/run`, {
+    method: 'POST',
+    body: payload,
+    timeoutMs: 30000,
+  });
+
+// ── 语音 / 通话 ───────────────────────────────────────
+
+export const listVoices = () =>
+  request<{ voices: Array<{ id: string; name: string; gender: string; preview_url?: string }> }>(
+    `${V1}/voice/voices`,
+  );
+
+export const tts = (cid: string, text: string, emotion = '') =>
+  request<TtsResult>(`${V1}/voice/tts`, { method: 'POST', body: { character_id: cid, text, emotion } });
+
+export const startCall = (cid: string, mode: 'audio' | 'video') =>
+  request<CallSession>(`${V1}/calls`, { method: 'POST', body: { character_id: cid, mode } });
+
+export const callTurn = (callId: string, text: string, turnIndex: number) =>
+  request<CallTurnResult>(`${V1}/calls/${encodeURIComponent(callId)}/turn`, {
+    method: 'POST',
+    body: { text, turn_index: turnIndex },
+    timeoutMs: 45000,
+  });
+
+export const endCall = (callId: string) =>
+  request<{ ended: boolean }>(`${V1}/calls/${encodeURIComponent(callId)}/end`, { method: 'POST' });

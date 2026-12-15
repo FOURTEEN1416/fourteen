@@ -268,11 +268,23 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
     @property
     def _llm(self):
         return self.components.get("llm")
-    def _tavern_mode_enabled(self) -> bool:
+    def _tavern_mode_enabled(self, user_id: int | None = None) -> bool:
         config_mgr = self.components.get("config")
         cfg = getattr(config_mgr, "config", None)
         roleplay = getattr(cfg, "roleplay", None)
-        return True if roleplay is None else bool(getattr(roleplay, "tavern_mode", True))
+        global_enabled = (
+            True if roleplay is None else bool(getattr(roleplay, "tavern_mode", True))
+        )
+        if not global_enabled:
+            return False
+        if user_id is None:
+            return True
+        try:
+            from api.app_v1.store import roleplay_mode
+
+            return roleplay_mode(user_id)
+        except Exception:  # noqa: BLE001
+            return True
     @property
     @staticmethod
     def _run_async(coro) -> Any:
@@ -1364,7 +1376,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                 "# 输出格式（本节优先于角色卡中任何与之冲突的格式要求）\n"
                 f"{reply_mode_instruction(turn_reply_mode)}"
             )
-            if self._tavern_mode_enabled():
+            if self._tavern_mode_enabled(user_id):
                 from utils.tavern_mode import TAVERN_RULE
                 system_prompt = f"{system_prompt}\n\n{TAVERN_RULE}"
             from shisi.vital_signs.vital_prompt import novel_vital_prompt_section
@@ -1375,6 +1387,18 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                 system_prompt = f"{system_prompt}\n\n{vital_section}"
         except Exception as e:  # noqa: BLE001
             logger.debug("附加回复模式指令失败（忽略）: %s", e)
+        try:
+            from context.realtime_context import build_realtime_block
+            realtime_block = build_realtime_block(
+                user_id=user_id,
+                character_id=character_id,
+                memory=self.components.get("memory"),
+            )
+            if realtime_block:
+                system_prompt = f"{system_prompt}\n\n{realtime_block}"
+                logger.debug("实时上下文已注入 system prompt:\n%s", realtime_block)
+        except Exception as e:  # noqa: BLE001
+            logger.debug("实时上下文注入失败（忽略）: %s", e)
         try:
             _cut = len(system_prompt)
             for _marker in ("# 记忆上下文", "# 对话角色说明", "# 世界与时间", "# 角色知识库"):
@@ -1643,7 +1667,11 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         reply_mode: str | None = None,
         recent_assistant_messages: list[str] | None = None,
     ) -> str:
-        from utils.prompt_sanitize import sanitize_reply_text, terminal_reply_guard
+        from utils.prompt_sanitize import (
+            complete_dangling_reply,
+            sanitize_reply_text,
+            terminal_reply_guard,
+        )
         from utils.reply_mode import read_reply_mode
         effective_mode = (
             reply_mode
@@ -1671,6 +1699,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         except Exception as _addr_exc:  # noqa: BLE001
             logger.debug("出站称呼剥除失败（忽略）: %s", _addr_exc)
         reply = sanitize_reply_text(reply, character_name=char_name)
+        reply = complete_dangling_reply(reply)
         reply = strip_internal_identifiers(reply)
         try:
             from my_character.consistency_checker import (

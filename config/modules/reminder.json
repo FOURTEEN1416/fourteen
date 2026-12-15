@@ -1,0 +1,28 @@
+{
+  "id": "reminder",
+  "name": "提醒",
+  "version": "1.0.0",
+  "author": "本地",
+  "description": "到点提醒你一件事",
+  "icon": "alarm-outline",
+  "type": "TOOL",
+  "engine": "native",
+  "entry": null,
+  "js_entry": null,
+  "permissions": ["notifications"],
+  "permissions_on_install": [],
+  "inject_prompt": {
+    "enabled": false,
+    "content": ""
+  },
+  "instructions": [
+    {
+      "pattern": "^<reminder:([^|>]+)\\|([^>]+)>$",
+      "description": "at=ISO 时间, text=提醒内容",
+      "handler": "handleReminder",
+      "hide_in_ui": false
+    }
+  ],
+  "execute": "server",
+  "server_action": "reminder"
+}

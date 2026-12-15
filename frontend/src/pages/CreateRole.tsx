@@ -262,7 +262,7 @@ function WeChatCloneTab({ onPersonaUpdate }: { onPersonaUpdate: (p: Partial<Pers
         <Users className="w-6 h-6" />
       </div>
       <div className="text-center">
-        <p className="text-sm font-medium text-text-primary">从微信聊天记录克隆角色</p>
+        <p className="text-sm font-medium text-text-primary">从聊天记录克隆角色</p>
         <p className="text-xs text-text-muted mt-1">下载工具 → 本地提取 → 上传分析 → 生成人设</p>
       </div>
 

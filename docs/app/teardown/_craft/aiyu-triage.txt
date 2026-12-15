@@ -1,0 +1,16 @@
+爱语_2.10.5.apk.1 is an Android app package.
+[ev_c5a9eb331f75dd2bd6c14bfb3dde06c8686aa7cdf2916338963e093b7a36390b; inferred]
+description: An Android app
+kind: apk
+next_steps:
+  -
+    tool: android_package_show
+    why: manifest, permissions, components and code
+  -
+    tool: android_classes_find
+    why: find classes by name
+plain_english: 爱语_2.10.5.apk.1 is an Android app package.
+recommended_toolsets:
+  - core
+  - android
+size: 101329585

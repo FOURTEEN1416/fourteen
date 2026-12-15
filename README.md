@@ -1,5 +1,22 @@
 # 唯一的你——十四
 
+## App 1.3.0（2026-12-15 当前交付）
+
+这一版修的是「聊得下去、记得住你、能自己建她」，不是换皮：单聊失忆（session 长期绑定）、朋友圈 500（种子主键按用户隔离）、自我介绍无入口（账号级画像 9 字段，单聊多人共用注入点）、群聊与单聊两套壳（合并成 `ChatShell`）、AI 真人脸（换纸感信息卡）、风格只写在 prompt（改成出屏前确定性执行）、零自动化测试（后端 15 例 P0 回归 + App jest 29 例）。
+
+- 安装包：`release/唯一的你-1.3.0.apk`（52,234,029 B，versionCode 5，ABI `arm64-v8a` + `x86_64`）
+- SHA256：`BD614674926C9E68A859A129C8BE5DB1DD4AC290D1F0B2546800D24DF12F2F1B`
+- 云后端：`http://139.199.199.174`（真实腾讯云，nginx 80 → uvicorn 8000，systemd `ai-girlfriend.service`），本轮后端已部署，健康检查 `3.1.0 production`
+- 交付说明：`docs/app/2026-12-15-交付-1.3.0.md`
+- 逐项诊断与原子拆解（125 单元）：`docs/app/2026-12-15-逐项诊断与原子拆解.md`
+- 云端验收脚本：`scripts/verify_cloud_p0.py`（7 项，真实云端全 PASS）
+- MuMu 截图：`docs/app/screenshots/1.3.0/`（01-login … 10-create-role）
+- 真机脚本：`app/scripts/{adb,smoke,shots,ci,wait-emulator}.ps1`
+
+三个最容易踩的坑写在交付文档里：Windows 260 字符（换 SDK 自带的 cmake 3.31.6 / ninja 1.12）、junction 会把 autolinking 路径写死成真实路径（改物理短路径拷贝）、`android/app/build.gradle` 的版本号不跟 `app.json` 走（已改成 `agfVersionCode` / `agfVersionName` 属性，默认 5 / 1.3.0）。
+
+> 下面是 Web / 微信侧的旧说明，App 侧以 `docs/app/2026-12-15-交付-1.3.0.md` 为准。
+
 <p align="center">
   <img src="https://img.shields.io/badge/version-3.1.0-blue">
   <img src="https://img.shields.io/badge/Python-3.10+-blue">
@@ -236,3 +253,5 @@ CI 会自动跑 lint / type / test / build（规则见 `.github/workflows/ci.yml
 ## 许可证
 
 MIT
+
+

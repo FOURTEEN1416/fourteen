@@ -1,0 +1,276 @@
+/**
+ * 设置页（1.3.0 新增，真实生效，不做假开关）。
+ *
+ * 分区：
+ * - 显示：主题（日间 / 墨色 / 纸感）、字号（跟随 ThemeProvider 的 fontScale）。
+ * - 动效：减少动效（气泡光标、待发转圈、面板动画立即降级）。
+ * - 提醒：新消息提醒（后端 `features.push` 未开通时禁用并说明，不做看起来能开其实没用的开关）。
+ * - 账号：当前账号名 + 退出登录（真退，回到登录页）。
+ * - 关于：版本号、服务器地址、只属于你的地方。
+ */
+
+import React, { useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
+
+import { getBaseUrl } from '../../api/client';
+import { AppBar, Screen } from '../../components/ui';
+import { useApp } from '../../store/appStore';
+import { useTheme } from '../../theme/ThemeProvider';
+import { radius, space } from '../../theme/tokens';
+
+const THEMES: Array<{ key: 'daylight' | 'ink' | 'paper'; label: string }> = [
+  { key: 'daylight', label: '日间' },
+  { key: 'ink', label: '墨色' },
+  { key: 'paper', label: '纸感' },
+];
+
+const FONTS: Array<{ value: number; label: string }> = [
+  { value: 0.92, label: '小' },
+  { value: 1, label: '标准' },
+  { value: 1.08, label: '大' },
+];
+
+export default function SettingsScreen({ onBack }: { onBack: () => void }) {
+  const { theme, type, type: _t } = useTheme();
+  const settings = useApp((s) => s.settings);
+  const features = useApp((s) => s.features);
+  const updateSettings = useApp((s) => s.updateSettings);
+  const logout = useApp((s) => s.logout);
+  const boot = useApp((s) => s.boot);
+  const [openPick, setOpenPick] = useState<'theme' | 'font' | null>(null);
+
+  const meName = boot?.user?.display_name || boot?.user?.username || '你';
+  const version = Constants.expoConfig?.version ?? '1.3.0';
+  const serverUrl = getBaseUrl().replace(/^https?:\/\//, '');
+  const adult = (settings.roleplay_mode ?? 'on') === 'on';
+
+  const confirmLogout = () => {
+    Alert.alert('退出登录', '退出后要重新登录才能找到她们。', [
+      { text: '再想想', style: 'cancel' },
+      {
+        text: '退出',
+        style: 'destructive',
+        onPress: () => {
+          void logout();
+        },
+      },
+    ]);
+  };
+
+  return (
+    <Screen padded={false}>
+      <AppBar title="设置" onBack={onBack} />
+      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>显示</Text>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+          <PickGroup
+            label="主题"
+            value={THEMES.find((t) => t.key === settings.theme)?.label ?? '日间'}
+            open={openPick === 'theme'}
+            onToggle={() => setOpenPick(openPick === 'theme' ? null : 'theme')}
+            options={THEMES.map((t) => ({ key: t.key, label: t.label }))}
+            selectedKey={settings.theme}
+            onSelect={(k) => {
+              updateSettings({ theme: k as 'daylight' | 'ink' | 'paper' });
+              setOpenPick(null);
+            }}
+          />
+          <Divider />
+          <PickGroup
+            label="字号"
+            value={FONTS.find((f) => Math.abs(settings.font_scale - f.value) < 0.01)?.label ?? '标准'}
+            open={openPick === 'font'}
+            onToggle={() => setOpenPick(openPick === 'font' ? null : 'font')}
+            options={FONTS.map((f) => ({ key: String(f.value), label: f.label }))}
+            selectedKey={String(settings.font_scale)}
+            onSelect={(k) => {
+              updateSettings({ font_scale: Number(k) });
+              setOpenPick(null);
+            }}
+          />
+        </View>
+
+        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>动效与提醒</Text>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>减少动效</Text>
+              <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
+                关掉闪烁与转圈，只留静态
+              </Text>
+            </View>
+            <Switch
+              value={settings.reduce_motion}
+              onValueChange={(v) => updateSettings({ reduce_motion: v })}
+              trackColor={{ true: theme.her, false: theme.line }}
+              thumbColor="#FFFBF4"
+            />
+          </View>
+          <Divider />
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>新消息提醒</Text>
+              <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
+                {features.push ? '她在想你的时候会提醒你' : '这台设备暂时还没有推送通道'}
+              </Text>
+            </View>
+            <Switch
+              value={settings.notifications_enabled && features.push}
+              disabled={!features.push}
+              onValueChange={(v) => updateSettings({ notifications_enabled: v })}
+              trackColor={{ true: theme.her, false: theme.line }}
+              thumbColor="#FFFBF4"
+            />
+          </View>
+        </View>
+
+        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>尺度</Text>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>成人向</Text>
+              <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
+                {adult ? '她会像真的在跟你相处，不回避亲密' : '只聊日常，她会把话说得干净'}
+              </Text>
+            </View>
+            <Switch
+              value={adult}
+              onValueChange={(v) => updateSettings({ roleplay_mode: v ? 'on' : 'off' })}
+              trackColor={{ true: theme.her, false: theme.line }}
+              thumbColor="#FFFBF4"
+            />
+          </View>
+        </View>
+
+        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>账号</Text>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+          <View style={styles.row}>
+            <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>你是</Text>
+            <Text style={[type.meta, { color: theme.text2 }]} numberOfLines={1}>
+              {meName}
+            </Text>
+          </View>
+          <Divider />
+          <Pressable onPress={confirmLogout} style={styles.row} accessibilityRole="button">
+            <Text style={[type.body, { color: theme.danger, fontSize: 16 }]}>退出登录</Text>
+            <Ionicons name="chevron-forward" size={15} color={theme.text3} />
+          </Pressable>
+        </View>
+
+        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>关于</Text>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+          <View style={styles.row}>
+            <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>版本</Text>
+            <Text style={[type.meta, { color: theme.text2 }]}>{version}</Text>
+          </View>
+          <Divider />
+          <View style={styles.row}>
+            <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>服务器</Text>
+            <Text style={[type.meta, { color: theme.text2 }]} numberOfLines={1}>
+              {serverUrl}
+            </Text>
+          </View>
+        </View>
+
+        <Text style={[type.meta, { color: theme.text3, textAlign: 'center', marginTop: space.lg }]}>
+          唯一的你 · 把这里当成只属于你的地方
+        </Text>
+      </ScrollView>
+    </Screen>
+  );
+}
+
+/**
+ * 一行「当前值 + 箭头」，点开就在卡片内展开选项列表（微信「设置」的层级做法：
+ * 不是一排等权按钮，而是行 → 选项 → 勾选）。同一时间只展开一组，选完自动收起。
+ */
+function PickGroup({
+  label,
+  value,
+  open,
+  onToggle,
+  options,
+  selectedKey,
+  onSelect,
+}: {
+  label: string;
+  value: string;
+  open: boolean;
+  onToggle: () => void;
+  options: Array<{ key: string; label: string }>;
+  selectedKey: string;
+  onSelect: (key: string) => void;
+}) {
+  const { theme, type } = useTheme();
+  return (
+    <>
+      <Pressable
+        onPress={onToggle}
+        style={styles.row}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+      >
+        <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>{label}</Text>
+        <View style={styles.valueWrap}>
+          <Text style={[type.meta, { color: theme.text2 }]}>{value}</Text>
+          <Ionicons name={open ? 'chevron-up' : 'chevron-forward'} size={15} color={theme.text3} />
+        </View>
+      </Pressable>
+      {open
+        ? options.map((o) => {
+            const selected = o.key === selectedKey;
+            return (
+              <Pressable
+                key={o.key}
+                onPress={() => onSelect(o.key)}
+                style={styles.optionRow}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+              >
+                <Text
+                  style={[
+                    type.body,
+                    { color: selected ? theme.text : theme.text2, fontSize: 15, flex: 1 },
+                  ]}
+                >
+                  {o.label}
+                </Text>
+                {selected ? <Ionicons name="checkmark" size={17} color={theme.her} /> : null}
+              </Pressable>
+            );
+          })
+        : null}
+    </>
+  );
+}
+
+function Divider() {
+  const { theme } = useTheme();
+  return <View style={[styles.divider, { backgroundColor: theme.line }]} />;
+}
+
+const styles = StyleSheet.create({
+  body: { paddingBottom: 122, paddingHorizontal: space.lg },
+  section: { marginTop: space.lg, marginBottom: space.sm, letterSpacing: 0.4 },
+  card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: 14,
+  },
+  divider: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
+  valueWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  optionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 46,
+    paddingHorizontal: space.lg,
+    paddingLeft: space.lg + 4,
+    backgroundColor: 'transparent',
+  },
+});

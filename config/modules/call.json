@@ -1,0 +1,28 @@
+{
+  "id": "call",
+  "name": "打个电话",
+  "version": "1.0.0",
+  "author": "本地",
+  "description": "跳通话页给你打个电话",
+  "icon": "call-outline",
+  "type": "TOOL",
+  "engine": "native",
+  "entry": null,
+  "js_entry": null,
+  "permissions": [],
+  "permissions_on_install": [],
+  "inject_prompt": {
+    "enabled": false,
+    "content": ""
+  },
+  "instructions": [
+    {
+      "pattern": "^<call:([^|>]+)\\|([^>]+)>$",
+      "description": "mode=通话类型, label=卡片文案",
+      "handler": "handleCall",
+      "hide_in_ui": false
+    }
+  ],
+  "execute": "client",
+  "server_action": "call"
+}

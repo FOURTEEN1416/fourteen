@@ -1,6 +1,6 @@
 # 后端地图
 
-> **✅ 2026-12-11 业务代码瘦身后现状**：生产 openapi 实测 **165 路径 / 200 操作**（旧 `wechat_routes` 与 7 个 shisi 旧路由已删除）。api 目录 **50 tracked py 文件**（含并行支付窗口未跟踪的 `payment_routes.py`；tracked 路由模块 **25**）。生产代码 **289 文件 / 66,482 行** @ `d84860b`（已部署）。端点精确口径以实际 `create_api_app()` 内省为准；`CODE_GRAPH.md` 的 249/207 为 2026-11-14 历史快照。
+> **✅ 2026-12-11 业务代码瘦身后现状**：生产 openapi 实测 **165 路径 / 200 操作**（旧 `wechat_routes` 与 7 个 shisi 旧路由已删除）。api 目录 **50 tracked py 文件**；tracked 路由模块 **25**。生产代码 **289 文件 / 66,482 行** @ `d84860b`（已部署）。端点精确口径以实际 `create_api_app()` 内省为准；`CODE_GRAPH.md` 的 249/207 为 2026-11-14 历史快照。
 
 **最近更新:** 2026-12-11
 **版本:** 3.1.1
@@ -33,7 +33,7 @@ api/ (52 py 文件)            ← FastAPI 路由层
 ├── session_manager.py      ← 会话管理
 ├── state/                  ← safety_log / tool_history / training_state
 │
-└── routers/                ← 路由模块 (25 个，不含 __init__.py；并行支付窗口的 payment_routes.py 未计入)
+└── routers/                ← 路由模块 (25 个，不含 __init__.py)
     ├── character_routes.py   (22 endpoints，tag=character；含 POST /api/characters/deactivate)
     ├── training_routes.py    (19，training/* 5 + proactive/* 6（state/config×2/pause/send/history，config 含 reply_mode 全局默认与 dice_gate 块 4C）+ humanize/config 3（GET/POST/PUT）+ knowledge/collect-config×2 + user/proactive/history + user/self-profile×2；**2026-11-08 退役 11 条**：user/reply-mode×2 + user/humanize×4 + humanize/config DELETE + user/proactive-config×3 + user/proactive/pause)
     ├── character_settings_routes.py (3，GET/PUT/DELETE /api/characters/{id}/my-settings——「用户 × 角色」全量快照，2026-11-08 新增)

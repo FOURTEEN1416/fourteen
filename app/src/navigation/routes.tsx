@@ -1,0 +1,447 @@
+/**
+ * 路由表（冻结）。页面只通过这里挂载；feature 内部可自建子栈。
+ * 根栈：Splash（冷启动门，token 恢复 + bootstrap）→ Login → Consent → Tabs。
+ * 四个 Tab：消息 / 角色 / 发现 / 我 —— 没有第五个，也没有管理端入口。
+ * 「她的生活」「她的日常」都在「发现」里，是栈页。
+ */
+
+import { Ionicons } from '@expo/vector-icons';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import {
+  getStateFromPath as defaultGetStateFromPath,
+  useNavigation,
+  type NavigatorScreenParams,
+} from '@react-navigation/native';
+import {
+  DefaultTheme,
+  NavigationContainer,
+  Theme as NavTheme,
+  useNavigationContainerRef,
+  type LinkingOptions,
+  type RouteProp,
+} from '@react-navigation/native';
+import { createNativeStackNavigator, type NativeStackNavigationProp } from '@react-navigation/native-stack';
+import React, { useEffect, useRef } from 'react';
+import { BackHandler, Platform, ToastAndroid, useWindowDimensions } from 'react-native';
+
+import { AppBar, ErrorState, Loading, Screen } from '../components/ui';
+import AuthScreen, { ConsentScreen } from '../features/auth';
+import CallScreen from '../features/messages/CallScreen';
+import CastScreen from '../features/cast';
+import ProfileScreen from '../features/cast/ProfileScreen';
+import CharacterScreen from '../features/character';
+import CreateGroup from '../features/messages/CreateGroup';
+import DirectChat from '../features/messages/DirectChat';
+import GroupChat from '../features/messages/GroupChat';
+import LifeView from '../features/world/LifeView';
+import MeScreen from '../features/me';
+import ProfileEditScreen from '../features/me/ProfileEditScreen';
+import MessagesScreen from '../features/messages';
+import DiscoverScreen from '../features/discover';
+import MomentsScreen from '../features/moments';
+import ReplayView from '../features/world/ReplayView';
+import SettingsScreen from '../features/settings';
+import WorldScreen from '../features/world';
+import { useApp, type SessionStatus } from '../store/appStore';
+import type { Bootstrap } from '../shared/contracts';
+import { useTheme } from '../theme/ThemeProvider';
+import { floatingTabBarStyle } from './tabBar';
+
+// ---------------------------------------------------------------------------
+// 参数表：根栈 + 深层路由。深链路径见下方 linking.config。
+// ---------------------------------------------------------------------------
+
+export type MainTabParamList = {
+  Messages: undefined;
+  Cast: undefined;
+  Discover: undefined;
+  Me: undefined;
+};
+
+export type RootStackParamList = {
+  Splash: undefined;
+  Login: undefined;
+  Consent: undefined;
+  Main: NavigatorScreenParams<MainTabParamList> | undefined;
+  // /chat/:cid
+  Chat: { cid: string };
+  // /group/:roomId
+  Group: { roomId: string };
+  // /group/new
+  CreateGroup: undefined;
+  // /call/:cid
+  Call: { cid: string };
+  // /cast/:cid
+  CastProfile: { cid: string };
+  // /character/new
+  CharacterNew: undefined;
+  // /discover/life
+  Life: undefined;
+  // /discover/moments
+  Moments: undefined;
+  // /world/today（旧深链别名，仍指向生活页）
+  WorldToday: undefined;
+  // /world/replay
+  WorldReplay: undefined;
+  // /settings
+  Settings: undefined;
+  // /me/profile
+  MeProfile: undefined;
+};
+
+const Stack = createNativeStackNavigator<RootStackParamList>();
+const Tabs = createBottomTabNavigator<MainTabParamList>();
+
+/** 取当前激活角色 id（世界线 / 回放等深层屏复用）。 */
+function activeCid(boot: Bootstrap | null): string {
+  return boot?.active_character_id || boot?.characters?.[0]?.id || '';
+}
+
+/** 角色名兜底：bootstrap 里查不到时回空串，屏内自己再兜一次。 */
+function characterName(boot: Bootstrap | null, cid: string): string {
+  return boot?.characters.find((c) => c.id === cid)?.name ?? '';
+}
+
+// ---------------------------------------------------------------------------
+// 底部 Tab：消息 / 角色 / 发现 / 我（微信四格）。
+// 「生活」不再占 Tab，收进「发现 → 她的生活」（Life 栈页，带返回）。
+// ---------------------------------------------------------------------------
+
+function MainTabs() {
+  const { theme } = useTheme();
+  const { width } = useWindowDimensions();
+  const boot = useApp((s) => s.boot);
+  const unread = boot?.unread?.total ?? 0;
+
+  return (
+    <Tabs.Navigator
+      screenOptions={{
+        headerShown: false,
+        lazy: false,
+        tabBarActiveTintColor: theme.brand,
+        tabBarInactiveTintColor: theme.text3,
+        tabBarHideOnKeyboard: true,
+        tabBarStyle: {
+          ...floatingTabBarStyle(theme, width),
+          backgroundColor: theme.surface,
+        },
+        tabBarLabelStyle: { fontSize: 11, lineHeight: 14, fontWeight: '400' },
+        tabBarIconStyle: { marginTop: 1 },
+      }}
+    >
+      <Tabs.Screen
+        name="Messages"
+        component={MessagesScreen}
+        options={{
+          title: '消息',
+          tabBarBadge: unread > 0 ? (unread > 99 ? '99+' : unread) : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: theme.danger,
+            fontSize: 9,
+            minWidth: 16,
+            height: 16,
+          },
+          tabBarIcon: ({ color, size, focused }: { color: string; size: number; focused: boolean }) => (
+            <Ionicons
+              name={focused ? 'chatbubble-ellipses' : 'chatbubble-ellipses-outline'}
+              color={color}
+              size={size}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="Discover"
+        component={DiscoverScreen}
+        options={{
+          title: '发现',
+          tabBarIcon: ({ color, size, focused }: { color: string; size: number; focused: boolean }) => (
+            <Ionicons name={focused ? 'compass' : 'compass-outline'} color={color} size={size} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="Cast"
+        component={CastScreen}
+        options={{
+          title: '角色',
+          tabBarIcon: ({ color, size, focused }: { color: string; size: number; focused: boolean }) => (
+            <Ionicons name={focused ? 'people' : 'people-outline'} color={color} size={size} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="Me"
+        component={MeScreen}
+        options={{
+          title: '我',
+          tabBarIcon: ({ color, size, focused }: { color: string; size: number; focused: boolean }) => (
+            <Ionicons name={focused ? 'person' : 'person-outline'} color={color} size={size} />
+          ),
+        }}
+      />
+    </Tabs.Navigator>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 深层路由包装：现有屏是 props 签名（cid / title / onBack），这里把路由参数翻译成 props。
+// ---------------------------------------------------------------------------
+
+type ChatNav = NativeStackNavigationProp<RootStackParamList, 'Chat'>;
+type GroupNav = NativeStackNavigationProp<RootStackParamList, 'Group'>;
+type CreateGroupNav = NativeStackNavigationProp<RootStackParamList, 'CreateGroup'>;
+type CallNav = NativeStackNavigationProp<RootStackParamList, 'Call'>;
+type WorldNav = NativeStackNavigationProp<RootStackParamList, 'WorldToday'>;
+type WorldReplayNav = NativeStackNavigationProp<RootStackParamList, 'WorldReplay'>;
+
+function DirectChatRoute({
+  route,
+  navigation,
+}: {
+  route: RouteProp<RootStackParamList, 'Chat'>;
+  navigation: ChatNav;
+}) {
+  const boot = useApp((s) => s.boot);
+  const { cid } = route.params;
+  return (
+    <DirectChat
+      cid={cid}
+      title={characterName(boot, cid)}
+      onBack={() => navigation.goBack()}
+      onOpenCall={() => navigation.navigate('Call', { cid })}
+    />
+  );
+}
+
+function GroupChatRoute({
+  route,
+  navigation,
+}: {
+  route: RouteProp<RootStackParamList, 'Group'>;
+  navigation: GroupNav;
+}) {
+  const boot = useApp((s) => s.boot);
+  const { roomId } = route.params;
+  const room = boot?.groups.find((g) => g.room_id === roomId);
+  return <GroupChat room={roomId} title={room?.name ?? ''} onBack={() => navigation.goBack()} />;
+}
+
+function CreateGroupRoute({ navigation }: { navigation: CreateGroupNav }) {
+  return (
+    <CreateGroup
+      onBack={() => navigation.goBack()}
+      onCreated={(roomId) => navigation.replace('Group', { roomId })}
+    />
+  );
+}
+
+function CallRoute({ route, navigation }: { route: RouteProp<RootStackParamList, 'Call'>; navigation: CallNav }) {
+  const boot = useApp((s) => s.boot);
+  const { cid } = route.params;
+  return <CallScreen cid={cid} title={characterName(boot, cid)} onBack={() => navigation.goBack()} />;
+}
+
+type CastProfileNav = NativeStackNavigationProp<RootStackParamList, 'CastProfile'>;
+
+function CastProfileRoute({
+  route,
+  navigation,
+}: {
+  route: RouteProp<RootStackParamList, 'CastProfile'>;
+  navigation: CastProfileNav;
+}) {
+  const { cid } = route.params;
+  return (
+    <ProfileScreen
+      cid={cid}
+      onBack={() => navigation.goBack()}
+      onOpenChat={(id) => navigation.navigate('Chat', { cid: id })}
+    />
+  );
+}
+
+function WorldTodayRoute({ navigation }: { navigation: WorldNav }) {
+  const boot = useApp((s) => s.boot);
+  const cid = activeCid(boot);
+  return (
+    <Screen padded={false}>
+      <AppBar title="今天" onBack={() => navigation.goBack()} />
+      <LifeView cid={cid} />
+    </Screen>
+  );
+}
+
+function WorldReplayRoute({ navigation }: { navigation: WorldReplayNav }) {
+  const boot = useApp((s) => s.boot);
+  const cid = activeCid(boot);
+  return (
+    <Screen padded={false}>
+      <AppBar title="你们走过的时间" onBack={() => navigation.goBack()} />
+      <ReplayView cid={cid} />
+    </Screen>
+  );
+}
+
+// /discover/life：她的生活（栈页，带返回）。不再是底部 Tab。
+function LifeRoute() {
+  const nav = useNavigation<NativeStackNavigationProp<RootStackParamList, 'Life'>>();
+  return <WorldScreen onBack={() => nav.goBack()} />;
+}
+
+// /settings：独立设置屏（主题 / 字号 / 动效 / 提醒 / 账号 / 关于），不再是「我」页的复刻。
+function SettingsRoute() {
+  const nav = useNavigation<NativeStackNavigationProp<RootStackParamList, 'Settings'>>();
+  return <SettingsScreen onBack={() => nav.goBack()} />;
+}
+
+// /me/profile：「关于我」9 字段编辑，独立成页，不再平铺在「我」页。
+function MeProfileRoute() {
+  const nav = useNavigation<NativeStackNavigationProp<RootStackParamList, 'MeProfile'>>();
+  return <ProfileEditScreen onBack={() => nav.goBack()} />;
+}
+
+// ---------------------------------------------------------------------------
+// 冷启动门：本地令牌恢复 + bootstrap；失败给「再试一次」，不留白屏。
+// ---------------------------------------------------------------------------
+
+function SplashScreen() {
+  const boot = useApp((s) => s.boot);
+  const lastError = useApp((s) => s.lastError);
+  const start = useApp((s) => s.start);
+
+  const showError = Boolean(lastError) && !boot;
+  return (
+    <Screen padded={false}>
+      {showError ? (
+        <ErrorState message={lastError ?? '她还没连上'} retryLabel="重新连接" onRetry={() => void start()} />
+      ) : (
+        <Loading label="正在回来" />
+      )}
+    </Screen>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 深链：scheme `agf`（app.json 已配）。
+// agf://chat/{cid}、agf://call/{cid} 落到对应根栈路由；静态段 group/new 先于动态段 group/:roomId。
+// ---------------------------------------------------------------------------
+
+const linking: LinkingOptions<RootStackParamList> = {
+  prefixes: ['agf://'],
+  config: {
+    screens: {
+      Splash: 'splash',
+      Login: 'login',
+      Consent: 'consent',
+      CreateGroup: 'group/new',
+      Group: 'group/:roomId',
+      Chat: 'chat/:cid',
+      Call: 'call/:cid',
+      CastProfile: 'cast/:cid',
+      CharacterNew: 'character/new',
+      // 发现域：/discover/life（她的生活）、/discover/moments（她的日常）、/discover/replay（你们走过的时间）
+      Life: 'discover/life',
+      Moments: 'discover/moments',
+      WorldReplay: 'discover/replay',
+      // 旧别名仍指向同一屏（/world/today → 生活页，/world/replay → 回放）
+      WorldToday: 'world/today',
+      Settings: 'settings',
+      MeProfile: 'me/profile',
+      Main: {
+        screens: {
+          Messages: 'messages',
+          Cast: 'cast',
+          Discover: 'discover',
+          Me: 'me',
+        },
+      },
+    },
+  },
+  /**
+   * 兼容旧深链：`agf://moments` 是 1.3.0 早期发出去的地址，不能断。
+   * 这里只做路径归一化，其余仍交给 react-navigation 默认解析。
+   */
+  getStateFromPath: (path, options) => {
+    const normalized =
+      path === 'moments'
+        ? 'discover/moments'
+        : path === 'world/today' || path === 'life'
+          ? 'discover/life'
+          : path === 'world/replay' || path === 'replay'
+            ? 'discover/replay'
+            : path;
+    return defaultGetStateFromPath(normalized, options);
+  },
+};
+
+export function Routes({ status }: { status: SessionStatus }) {
+  const { theme } = useTheme();
+  const navigationRef = useNavigationContainerRef<RootStackParamList>();
+  const lastBackRef = useRef(0);
+
+  const navTheme: NavTheme = {
+    ...DefaultTheme,
+    dark: theme.name === 'ink',
+    colors: {
+      ...DefaultTheme.colors,
+      primary: theme.brand,
+      background: theme.bg,
+      card: theme.surface,
+      text: theme.text,
+      border: theme.line,
+      notification: theme.danger,
+    },
+  };
+
+  // 安卓返回键：非根页直接回退；根 Tab 页连按两次退出，第二次前给提示。
+  useEffect(() => {
+    const onBack = (): boolean => {
+      const nav = navigationRef.current;
+      if (nav && nav.canGoBack()) {
+        nav.goBack();
+        return true;
+      }
+      const now = Date.now();
+      if (now - lastBackRef.current < 2000) {
+        lastBackRef.current = 0;
+        return false; // 交给默认行为退出应用
+      }
+      lastBackRef.current = now;
+      if (Platform.OS === 'android') ToastAndroid.show('再按一次退出', ToastAndroid.SHORT);
+      return true;
+    };
+    const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
+    return () => sub.remove();
+  }, [navigationRef]);
+
+  const gated = status === 'ready' || status === 'offline';
+
+  return (
+    <NavigationContainer ref={navigationRef} theme={navTheme} linking={linking}>
+      <Stack.Navigator key={status} screenOptions={{ headerShown: false }}>
+        {status === 'boot' ? <Stack.Screen name="Splash" component={SplashScreen} /> : null}
+        {status === 'login' ? <Stack.Screen name="Login" component={AuthScreen} /> : null}
+        {status === 'consent' ? <Stack.Screen name="Consent" component={ConsentScreen} /> : null}
+        {gated ? (
+          <>
+            <Stack.Screen name="Main" component={MainTabs} />
+            <Stack.Screen name="Chat" component={DirectChatRoute} />
+            <Stack.Screen name="Group" component={GroupChatRoute} />
+            <Stack.Screen name="CreateGroup" component={CreateGroupRoute} />
+            <Stack.Screen name="Call" component={CallRoute} />
+            <Stack.Screen name="CastProfile" component={CastProfileRoute} />
+            <Stack.Screen name="CharacterNew" component={CharacterScreen} />
+            <Stack.Screen name="Life" component={LifeRoute} />
+            <Stack.Screen name="Moments" component={MomentsScreen} />
+            <Stack.Screen name="WorldToday" component={WorldTodayRoute} />
+            <Stack.Screen name="WorldReplay" component={WorldReplayRoute} />
+            <Stack.Screen name="Settings" component={SettingsRoute} />
+            <Stack.Screen name="MeProfile" component={MeProfileRoute} />
+          </>
+        ) : null}
+      </Stack.Navigator>
+    </NavigationContainer>
+  );
+}
+

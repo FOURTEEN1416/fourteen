@@ -417,6 +417,8 @@ def sanitize_reply_text(text: str, character_name: str = "") -> str:
             if raw and not other.match(raw):
                 cleaned.append(raw)
         s = "\n".join(cleaned).strip()
+    s = s.replace("这么点才", "这么晚才").replace("这么点儿才", "这么晚才")
+    s = s.replace("大晚上的，这么晚才", "这么晚才").replace("大晚上，这么晚才", "这么晚才")
     return s
 TOPIC_CONTINUITY_RULE = (
     "\n# 当前话题（请像真人聊天一样沿着话题说下去）\n"
@@ -860,6 +862,29 @@ def _strip_placeholder_urls(text: str) -> str:
     return "\n".join(kept).strip()
 GUARD_CATEGORY_REMINDER = "reminder"
 HISTORY_GATE_EXEMPT_CATEGORIES = frozenset({GUARD_CATEGORY_REMINDER})
+_DANGLING_TAIL_RE = re.compile(r"(?:\.{2,}|…)\s*$")
+
+
+def complete_dangling_reply(reply: Any) -> str:
+    """去掉结尾的省略号；能回退到上一句就回退，不能就返回空交给兜底句。
+
+    模型有时会把示例里的“我在...”原样吐出来，或者在流式截断时留下半个句子。
+    直接展示会让用户觉得话没说完，这里做最后一道收口。
+    """
+    s = str(reply or "").strip()
+    if not s or not _DANGLING_TAIL_RE.search(s):
+        return s
+    body = _DANGLING_TAIL_RE.sub("", s).strip(" \t，,；;、")
+    if not body:
+        return ""
+    cut = max(body.rfind(ch) for ch in "。！？!?")
+    if cut >= 2:
+        return body[: cut + 1].strip()
+    if len(body) <= 6:
+        return body + "。"
+    return ""
+
+
 def terminal_reply_guard(
     reply: Any,
     *,

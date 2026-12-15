@@ -1,0 +1,123 @@
+/**
+ * 单聊 SSE 流（hook 层）。
+ *
+ * 事件序列（契约 §4）：ack(含 session_id) → typing{state:true} → emotion? →
+ * typing{state:false} → bubble×N（带 delay_ms）→ done{bubbles, session_id} → [DONE]。
+ *
+ * - ack：把服务端用户消息 ID 绑回本地；回传的 session_id 由调用方落本地记忆；
+ * - typing：驱动「她正在输入」；
+ * - bubble：按 index 排队上屏（节奏 delay_ms 由壳层定时器执行）；
+ * - done：权威 bubbles 校准全文并收起 typing；
+ * - error：对应本地气泡置 failed；[DONE] 后连接自然关闭；abort() 主动断开。
+ *
+ * 幂等：打开流时带上 client_msg_id；重试复用同一键，服务端据此去重，不重复生成回复。
+ * 发送体必带 session_id 与 reply_to，会话连续性由壳层从 threadSessions 取。
+ */
+
+import { useCallback, useEffect, useRef } from 'react';
+
+import { streamPath } from '../../api/appApi';
+import { streamRequest, type StreamHandle } from '../../api/sse';
+import type { ChatStreamEvent, QuoteSnippet } from '../../shared/contracts';
+
+export interface StreamCallbacks {
+  /** ack：本地待发送消息 ↔ 服务端消息 ID 绑定；session_id 用于纠正本地记忆 */
+  onAck: (localId: string, messageId: string, ts: number, sessionId: string) => void;
+  /** typing：对方输入态开关 */
+  onTyping: (typing: boolean) => void;
+  /** bubble：逐条上屏的分段（delay_ms 由壳层排队） */
+  onBubble: (
+    messageId: string,
+    index: number,
+    text: string,
+    delayMs: number,
+    snippet: QuoteSnippet | null,
+  ) => void;
+  /** emotion：回复气泡情绪标签 */
+  onEmotion: (messageId: string, label: string) => void;
+  /** done：权威 bubbles 校准，ts 用服务端时间 */
+  onDone: (messageId: string, bubbles: string[], text: string, ts: number, sessionId: string) => void;
+  /** error：本地气泡置 failed，携带是否可重试 */
+  onError: (localId: string, detail: string, retryable: boolean) => void;
+}
+
+export interface StreamOpenOptions {
+  sessionId?: string;
+  replyTo?: string | null;
+}
+
+export interface ChatStreamHandle {
+  open: (localId: string, text: string, opts?: StreamOpenOptions) => void;
+  abort: () => void;
+}
+
+/** 生成消息幂等键：c_<时间戳>_<随机串> */
+export function genClientMsgId(): string {
+  return `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function useChatStream(cid: string, callbacks: StreamCallbacks): ChatStreamHandle {
+  const handleRef = useRef<StreamHandle | null>(null);
+  const callbacksRef = useRef(callbacks);
+  callbacksRef.current = callbacks;
+  const localIdRef = useRef<string>('');
+
+  const abort = useCallback(() => {
+    handleRef.current?.abort();
+    handleRef.current = null;
+  }, []);
+
+  const open = useCallback(
+    (localId: string, text: string, opts: StreamOpenOptions = {}) => {
+      abort();
+      localIdRef.current = localId;
+      const cb = callbacksRef.current;
+      handleRef.current = streamRequest({
+        path: streamPath(cid),
+        body: {
+          client_msg_id: localId,
+          text,
+          message_type: 'text',
+          session_id: opts.sessionId ?? '',
+          reply_to: opts.replyTo ?? '',
+        },
+        onEvent: (event) => {
+          const ev = event as ChatStreamEvent | null;
+          if (!ev) return;
+          switch (ev.type) {
+            case 'ack':
+              cb.onAck(localId, ev.message_id, ev.ts, ev.session_id);
+              break;
+            case 'typing':
+              cb.onTyping(ev.state);
+              break;
+            case 'bubble':
+              cb.onBubble(ev.message_id, ev.index, ev.text, ev.delay_ms, ev.reply_snippet);
+              break;
+            case 'emotion':
+              cb.onEmotion(ev.message_id, ev.emotion.label);
+              break;
+            case 'done':
+              cb.onDone(ev.message_id, ev.bubbles, ev.text, ev.ts, ev.session_id);
+              break;
+            case 'error':
+              cb.onError(localIdRef.current, ev.detail, ev.retryable);
+              break;
+            case 'token':
+              // 兼容位：服务端已不再逐字外发，前端不依赖它渲染正文
+              break;
+            case 'mirror':
+              // 同一消息在别处已生成，本端不重复造气泡
+              break;
+          }
+        },
+        onError: (err) => cb.onError(localIdRef.current, err.message, true),
+      });
+    },
+    [abort, cid],
+  );
+
+  useEffect(() => abort, [abort]);
+
+  return { open, abort };
+}

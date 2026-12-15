@@ -1,0 +1,28 @@
+{
+  "id": "note",
+  "name": "记一笔",
+  "version": "1.0.0",
+  "author": "本地",
+  "description": "把她说的事记进长期记忆",
+  "icon": "create-outline",
+  "type": "TOOL",
+  "engine": "native",
+  "entry": null,
+  "js_entry": null,
+  "permissions": [],
+  "permissions_on_install": [],
+  "inject_prompt": {
+    "enabled": false,
+    "content": ""
+  },
+  "instructions": [
+    {
+      "pattern": "^<note:([^>]+)>$",
+      "description": "text=要记下的内容",
+      "handler": "handleNote",
+      "hide_in_ui": false
+    }
+  ],
+  "execute": "server",
+  "server_action": "note"
+}

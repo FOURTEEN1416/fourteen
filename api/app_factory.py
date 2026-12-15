@@ -22,6 +22,7 @@ from typing import Any, cast
 from fastapi import FastAPI, HTTPException, Request, Security
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from api.auth import configure_auth, verify_api_key_dep
 from api.auth_jwt import verify_token
@@ -44,6 +45,7 @@ from api.runtime_config import (
     resolve_api_key_enabled,
 )
 from observability.logging_setup import _user_id
+from utils.project_paths import project_path
 from utils.time_caliber import ensure_time_caliber_migrated
 
 logger = logging.getLogger("app_factory")
@@ -280,6 +282,16 @@ def create_api_app(
     app.include_router(health_router)       # 2 端点: /api/health + /api/ready（无认证）
     logger.info("健康检查路由已挂载 (/api/health, /api/ready)")
 
+    # ── 角色素材静态目录（P1-4）：只挂文件，StaticFiles 默认不开目录列表 ──
+    _characters_dir = project_path("app", "assets", "characters")
+    if _characters_dir.is_dir():
+        app.mount(
+            "/static/characters",
+            StaticFiles(directory=str(_characters_dir)),
+            name="characters-assets",
+        )
+        logger.info("角色素材静态目录已挂载 (/static/characters)")
+
     # ═══════════════════════════════════════════════════
     # 挂载主路由（按域拆分的多个 router；端点计数口径见文件头）
     # ═══════════════════════════════════════════════════
@@ -310,6 +322,18 @@ def create_api_app(
 
     app.include_router(auth_router)
     logger.info("用户认证API已挂载 (/api/auth)")
+
+    # ── App BFF（Expo 客户端唯一读写面）──
+    try:
+        from api.app_v1.router import install_app_v1
+
+        install_app_v1(app)
+        deps.route_mounts["app_v1"] = True
+        logger.info("App BFF 已挂载 (/api/app/v1)")
+    except Exception:
+        deps.route_mounts["app_v1"] = False
+        logger.exception("App BFF 挂载失败 —— App 客户端将完全不可用")
+
 
     # ═══════════════════════════════════════════════════
     # shisi（十四）模块挂载

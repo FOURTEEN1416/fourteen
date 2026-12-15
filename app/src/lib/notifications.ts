@@ -1,0 +1,162 @@
+/**
+ * 推送与设备注册（App 侧）：通知权限、Expo push token、设备身份、本地通知点击。
+ * 外部能力不可用（Web / 模拟器 / 未配置项目）时一律静默降级，不抛未捕获异常。
+ */
+
+import * as Application from 'expo-application';
+import Constants from 'expo-constants';
+import * as Notifications from 'expo-notifications';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+
+import { registerDevice, unregisterDevice } from '../api/appApi';
+
+const K_DEVICE_ID = 'agf.device_id';
+
+type PermissionState = 'granted' | 'denied' | 'undetermined';
+
+interface EasConfig {
+  projectId?: string;
+}
+
+/** 从 app.json 的 extra.eas.projectId 或 EAS 配置中取项目 ID，取不到返回 null。 */
+function resolveProjectId(): string | null {
+  const extra = Constants.expoConfig?.extra;
+  const fromExtra = (extra?.eas as EasConfig | undefined)?.projectId;
+  if (fromExtra) return fromExtra;
+  const easConfig = Constants.easConfig as EasConfig | null;
+  return easConfig?.projectId ?? null;
+}
+
+function mapPermission(resp: Notifications.NotificationPermissionsStatus): PermissionState {
+  if (resp.granted) return 'granted';
+  const provisional = resp.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
+  if (provisional) return 'granted';
+  if (resp.status === 'denied') return 'denied';
+  return 'undetermined';
+}
+
+/** 查询并在需要时请求通知权限，返回当前授权状态。 */
+export async function ensurePermission(): Promise<PermissionState> {
+  try {
+    const current = await Notifications.getPermissionsAsync();
+    if (mapPermission(current) === 'granted') return 'granted';
+    if (current.status === 'denied') return 'denied';
+    const next = await Notifications.requestPermissionsAsync({
+      ios: { allowAlert: true, allowBadge: true, allowSound: true },
+    });
+    return mapPermission(next);
+  } catch {
+    return 'undetermined';
+  }
+}
+
+/** 获取 Expo push token；未配置项目、模拟器或无网络时返回 null。 */
+export async function getPushTokenOrNull(): Promise<string | null> {
+  try {
+    const projectId = resolveProjectId();
+    if (!projectId) return null;
+    const token = await Notifications.getExpoPushTokenAsync({ projectId });
+    return token.data || null;
+  } catch {
+    return null;
+  }
+}
+
+/** 设置前台通知展示行为：前台也展示 banner 与通知列表。 */
+export function configureHandler(): void {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
+}
+
+async function readStoredDeviceId(): Promise<string | null> {
+  try {
+    const value = await SecureStore.getItemAsync(K_DEVICE_ID);
+    return value || null;
+  } catch {
+    return null;
+  }
+}
+
+async function persistDeviceId(deviceId: string): Promise<void> {
+  try {
+    await SecureStore.setItemAsync(K_DEVICE_ID, deviceId);
+  } catch {
+    // 持久化失败不阻断本次注册
+  }
+}
+
+/** 解析稳定设备 ID：优先本地留存，其次平台原生 ID，最后回退会话标识。 */
+async function resolveDeviceId(): Promise<string> {
+  const stored = await readStoredDeviceId();
+  if (stored) return stored;
+
+  let nativeId: string | null = null;
+  try {
+    if (Platform.OS === 'android') {
+      nativeId = Application.getAndroidId() || null;
+    } else if (Platform.OS === 'ios') {
+      nativeId = (await Application.getIosIdForVendorAsync()) || null;
+    }
+  } catch {
+    nativeId = null;
+  }
+  const deviceId = nativeId || Constants.sessionId || `agf-${Platform.OS}`;
+  await persistDeviceId(deviceId);
+  return deviceId;
+}
+
+function resolvePlatform(): 'ios' | 'android' | 'web' {
+  return Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
+}
+
+/** 注册当前设备；pushEnabled=false 时不索取 push token，仅以空 token 注册用于统计与登出清理。 */
+export async function bindDevice(opts: { pushEnabled: boolean }): Promise<void> {
+  try {
+    const deviceId = await resolveDeviceId();
+    let pushToken: string | null = null;
+    if (opts.pushEnabled) {
+      const permission = await ensurePermission();
+      if (permission === 'granted') pushToken = await getPushTokenOrNull();
+    }
+    const appVersion = Application.nativeApplicationVersion || Constants.expoConfig?.version || '';
+    await registerDevice({
+      device_id: deviceId,
+      platform: resolvePlatform(),
+      push_token: pushToken ?? undefined,
+      app_version: appVersion,
+    });
+  } catch {
+    // 注册失败静默：下次进入就绪态会重试
+  }
+}
+
+/** 注销当前设备；失败静默，不阻塞本地会话退出。 */
+export async function unbindDevice(): Promise<void> {
+  try {
+    const deviceId = await readStoredDeviceId();
+    if (!deviceId) return;
+    await unregisterDevice(deviceId);
+  } catch {
+    // 登出清理失败不阻塞本地会话
+  }
+}
+
+/** 监听通知点击，回调携带通知 data；返回取消订阅函数。 */
+export function subscribeTap(handler: (data: Record<string, unknown>) => void): () => void {
+  try {
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = response.notification.request.content.data ?? {};
+      handler(data);
+    });
+    return () => subscription.remove();
+  } catch {
+    return () => undefined;
+  }
+}

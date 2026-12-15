@@ -1,0 +1,79 @@
+/**
+ * 路径 → 命名路由 适配器（唯一入口）。
+ *
+ * 全仓只允许两种写法：
+ *   1) `const go = useAppNavigate(); go('/chat/shisi')`
+ *   2) `navigatePath(navigation, '/chat/shisi')`
+ *
+ * 禁止再写 `navigation.navigate('/chat/xxx')` —— React Navigation 认的是注册名，
+ * 传路径字符串会抛错，被 catch 掉就变成「页面还没准备好」。
+ */
+
+import { useCallback } from 'react';
+import { useNavigation } from '@react-navigation/native';
+
+export type Resolved = { name: string; params?: Record<string, unknown> };
+
+/** 把 `/chat/xxx` 这类路径解析成 { name, params }；不认识的路径返回 null。 */
+export function resolveRoute(path: string): Resolved | null {
+  if (!path) return null;
+  const clean = path.split('?')[0].replace(/\/+$/, '');
+  const parts = clean.split('/').filter(Boolean);
+
+  // Tab（微信四格：消息 / 角色 / 发现 / 我）
+  if (parts.length === 1) {
+    const tab = { messages: 'Messages', cast: 'Cast', discover: 'Discover', me: 'Me' }[
+      parts[0].toLowerCase()
+    ];
+    if (tab) return { name: tab };
+  }
+
+  // 发现域：她的生活 / 她的日常（都是栈页）
+  if (parts[0] === 'discover' && parts[1] === 'life') return { name: 'Life' };
+  if (parts[0] === 'discover' && parts[1] === 'moments') return { name: 'Moments' };
+  if (parts[0] === 'discover' && parts[1] === 'replay') return { name: 'WorldReplay' };
+  if (parts[0] === 'life') return { name: 'Life' };
+
+  // /group/new 必须先于 /group/:id
+  if (parts[0] === 'group' && parts[1] === 'new') return { name: 'CreateGroup' };
+  if (parts[0] === 'group' && parts[1]) return { name: 'Group', params: { roomId: parts[1] } };
+  if (parts[0] === 'chat' && parts[1]) return { name: 'Chat', params: { cid: parts[1] } };
+  if (parts[0] === 'call' && parts[1]) return { name: 'Call', params: { cid: parts[1] } };
+  if (parts[0] === 'cast' && parts[1]) return { name: 'CastProfile', params: { cid: parts[1] } };
+  if (parts[0] === 'character' && parts[1] === 'new') return { name: 'CharacterNew' };
+  if (parts[0] === 'me' && parts[1] === 'profile') return { name: 'MeProfile' };
+  if (parts[0] === 'moments') return { name: 'Moments' };
+  if (parts[0] === 'replay') return { name: 'WorldReplay' };
+  if (parts[0] === 'world' && parts[1] === 'today') return { name: 'Life' };
+  if (parts[0] === 'world' && parts[1] === 'replay') return { name: 'WorldReplay' };
+  if (parts[0] === 'settings') return { name: 'Settings' };
+
+  return null;
+}
+
+type NavLike = { navigate: (name: string, params?: Record<string, unknown>) => void };
+
+/** 命令式调用（不在组件里时用）：返回是否导航成功。 */
+export function navigatePath(navigation: NavLike, path: string): boolean {
+  const resolved = resolveRoute(path);
+  if (!resolved) return false;
+  try {
+    navigation.navigate(resolved.name, resolved.params);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 组件内首选：`const go = useAppNavigate(); go('/chat/' + cid)`。 */
+export function useAppNavigate(): (path: string, fallback?: () => void) => boolean {
+  const navigation = useNavigation();
+  return useCallback(
+    (path: string, fallback?: () => void) => {
+      const ok = navigatePath(navigation as unknown as NavLike, path);
+      if (!ok) fallback?.();
+      return ok;
+    },
+    [navigation],
+  );
+}

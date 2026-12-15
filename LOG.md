@@ -7,6 +7,15 @@
 
 ---
 
+## 2026-12-15 — APP 支付全仓清洗 + 云端同步 + preview 500 修复 + 跨用户隔离/性能优化轮（云端已部署 · 后端 172 passed）
+
+- **支付全仓清洗（用户裁决：不需要套餐和支付功能）**：删除 `api/alipay_client.py`、`api/routers/payment_routes.py`、`frontend/src/api/payment.ts`、`frontend/src/pages/PlanPage.tsx`、`tests/test_payment_routes.py`、`docs/reports/2026-11-27-双端变现方案.md`、`app/src/components/{Bubble,KenBurns}.tsx`；`api/app_factory.py` 去 payment router，`api/database.py` 去 PaymentOrder/Entitlement/ConsumptionLedger，`.env.example` 去 ALIPAY 段，`frontend/src/App.tsx` 去 PlanPage 路由；本地/云端 `data/users.db` 备份后 DROP 三张空表（云端备份 `/root/agf_users_db_backup_20261215_1800.db`）。现行计划文档补 ⚠️ 注，历史报告保留原文。
+- **云端同步**：17 个后端文件 + 重建 `frontend/dist`（`index-DoJYoELH.js`）上云，`/api/pay/*` 404，本地↔云端代码 manifest 0 差异（tests 仅部分上云）。
+- **`POST /api/app/v1/characters/preview` 修复**：`_PREVIEW_PROMPT` JSON 花括号未转义致 `.format` KeyError → `{{`/`}}`；对抗验收发现真云 1/3 返回 500（agnes-3.0-flash 偶发非 JSON / name 为空）→ 新增 `_extract_persona` 容错解析（围栏/前后缀/尾逗号）+ 失败或 name 空重试一次 + max_tokens 1500；新增 `tests/app_v1/test_characters_preview.py` 6 例。
+- **优化轮（跨用户隔离 + 性能）**：`routes_chat._query_thread_sync` / `_latest_user_row_id` / `_recent_assistant_texts`、`routes_identity._last_messages_sync`、`routes_relationship._chat_stats` 把「先截断再 Python 筛 owner」改为 SQL `session_id LIKE '{uid}:%'`（或 `session_id=?`）下推——多用户共用内置角色时不再串/挤掉本人历史；`_resolve_quote` / `recall_message` 校验 meta 线程归属（跨线程引用/撤回 422）；`store_v17.list_moments` 消除每行 2 次查询的 N+1（单 SQL EXISTS + 子查询计数）；`routes_identity.bootstrap` 复用 `list_groups` 结果、`_world_snapshot` 并发 gather；App `ChatShell.onError` 补 `clearTimers()` 防错误后延迟气泡仍上屏。新增 `tests/app_v1/test_scoping_and_perf.py` 7 例。
+- **门禁（新鲜实跑）**：后端 `pytest tests/app_v1 tests/rules -q` → **172 passed**；App `tsc --noEmit` 0 / jest **43 passed**；前端 vitest **286 passed**、tsc 0；云端 `scripts/verify_cloud_p0.py` → **7/7 PASS**；真云 bootstrap 103–170ms、moments 102ms、thread 73ms、relationship 94ms；云端 4 文件 md5 与本地一致，journalctl 近 5 分钟 0 ERROR。
+- **未做**：git commit/push（工作树仍为 1.3.x 在制品混杂状态，待用户白名单指令）；真机/APK 未测（用户暂缓）。
+
 ## 2026-12-11 — 新增「临川夜雨」酒馆套卡（5 张，预设 + PNG 双形态）
 
 - **交付**：沈疏影（32·调酒师）/ 温以宁（29·旧书店）/ 陆昭（34·创意总监）/ 许星野（26·乐队主唱）/ 顾青梧（31·中医师），全部成年角色，SillyTavern `chara_card_v2`，含 `description` / `personality` / `scenario` / `first_mes` / `mes_example` / `alternate_greetings` / `system_prompt` / `post_history_instructions`。

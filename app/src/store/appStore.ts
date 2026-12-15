@@ -1,0 +1,183 @@
+/**
+ * 全局状态（冻结骨架）：身份 + bootstrap + 偏好。
+ * 页面只读这里，写操作走 api/*，不在这里塞业务逻辑。
+ */
+
+import { create } from 'zustand';
+
+import {
+  ApiError,
+  acceptConsent,
+  bootstrap as fetchBootstrap,
+  clearTokens,
+  hasToken,
+  loadSession,
+  login as apiLogin,
+  registerAccount,
+  logout as apiLogout,
+  refreshBaseUrl,
+} from '../api/client';
+import { loadApiBase } from '../api/base';
+import { putSettings as apiPutSettings } from '../api/appApi';
+import { hydrateSessions } from '../lib/threadSessions';
+import type { AppSettings, Bootstrap, FeatureFlags } from '../shared/contracts';
+
+export type SessionStatus = 'boot' | 'login' | 'consent' | 'ready' | 'offline';
+
+interface AppState {
+  status: SessionStatus;
+  boot: Bootstrap | null;
+  agreementVersion: string;
+  settings: AppSettings;
+  features: FeatureFlags;
+  lastError: string | null;
+  lastSyncAt: number;
+
+  start: () => Promise<void>;
+  login: (loginId: string, password: string) => Promise<void>;
+  register: (input: {
+    email: string;
+    username: string;
+    password: string;
+    displayName: string;
+  }) => Promise<void>;
+  finishConsent: () => Promise<void>;
+  refresh: () => Promise<void>;
+  logout: () => Promise<void>;
+  updateSettings: (patch: Partial<AppSettings>) => void;
+  setStatus: (s: SessionStatus) => void;
+}
+
+const DEFAULT_FEATURES: FeatureFlags = {
+  voice: false,
+  group: false,
+  push: false,
+  calls: false,
+  webrtc: false,
+};
+
+const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'daylight',
+  font_scale: 1,
+  reduce_motion: false,
+  notifications_enabled: true,
+  language: 'zh',
+};
+
+export const useApp = create<AppState>((set, get) => ({
+  status: 'boot',
+  boot: null,
+  agreementVersion: '1.0.0',
+  settings: DEFAULT_SETTINGS,
+  features: DEFAULT_FEATURES,
+  lastError: null,
+  lastSyncAt: 0,
+
+  start: async () => {
+    set({ status: 'boot', lastError: null });
+    await loadApiBase();
+    refreshBaseUrl();
+    const ok = await loadSession();
+    if (!ok || !hasToken()) {
+      set({ status: 'login' });
+      return;
+    }
+    await get().refresh();
+  },
+
+  login: async (loginId, password) => {
+    try {
+      const data = await apiLogin(loginId, password);
+      set({ agreementVersion: data.agreement_version || '1.0.0' });
+      if (data.needs_consent) {
+        set({ status: 'consent' });
+        return;
+      }
+      await get().refresh();
+    } catch (err) {
+      const e = err as ApiError;
+      set({ status: 'login', lastError: e.message });
+      throw err;
+    }
+  },
+
+  register: async ({ email, username, password, displayName }) => {
+    try {
+      const data = await registerAccount({
+        email,
+        username,
+        password,
+        display_name: displayName,
+      });
+      set({ agreementVersion: data.agreement_version || '1.0.0' });
+      if (data.needs_consent) {
+        set({ status: 'consent' });
+        return;
+      }
+      await get().refresh();
+    } catch (err) {
+      const e = err as ApiError;
+      set({ status: 'login', lastError: e.message });
+      throw err;
+    }
+  },
+
+  finishConsent: async () => {
+    await acceptConsent(get().agreementVersion);
+    await get().refresh();
+  },
+
+  refresh: async () => {
+    try {
+      const data = await fetchBootstrap();
+      // P0-1/B03：把服务端下发的线程 session 落本地，发消息时带上，
+      // 否则每轮都换会话 = 失忆（1.2.0 最致命的缺陷）。
+      try {
+        await hydrateSessions(data.threads);
+      } catch {
+        /* 本地落盘失败不影响主流程：下次打开会重新 hydrate */
+      }
+      const settings = { ...DEFAULT_SETTINGS, ...(data as any).settings };
+      set({
+        boot: data,
+        features: data.features,
+        agreementVersion: data.agreement_version || '1.0.0',
+        status: data.needs_consent ? 'consent' : 'ready',
+        settings,
+        lastSyncAt: Date.now(),
+        lastError: null,
+      });
+    } catch (err) {
+      const e = err as ApiError;
+      if (e.code === 'APP_AUTH_REQUIRED') {
+        await clearTokens();
+        set({ status: 'login' });
+        return;
+      }
+      // 有缓存快照时进离线态，不把用户踢回登录
+      if (get().boot) set({ status: 'offline', lastError: e.message });
+      else set({ status: 'login', lastError: e.message });
+    }
+  },
+
+  logout: async () => {
+    await apiLogout();
+    set({ status: 'login', boot: null, lastSyncAt: 0 });
+  },
+
+  updateSettings: (patch) => {
+    const prev = get().settings;
+    // 先本地生效（开关手感不能等网络），再落库；落库失败回滚，避免「看起来开了其实没存」。
+    set({ settings: { ...prev, ...patch } });
+    void apiPutSettings(patch)
+      .then((server) => set({ settings: { ...get().settings, ...server } }))
+      .catch(() => set({ settings: prev }));
+  },
+
+  setStatus: (s) => set({ status: s }),
+}));
+
+export function activeCharacterId(): string {
+  const boot = useApp.getState().boot;
+  return boot?.active_character_id || boot?.characters?.[0]?.id || '';
+}

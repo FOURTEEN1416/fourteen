@@ -1,0 +1,760 @@
+/**
+ * 统一聊天壳：单聊 / 多人共用一套列表、气泡、输入区与顶栏。
+ *
+ * 组合关系：
+ * - ChatHeader   顶栏（返回 / 标题 / 副标题 / 通话）
+ * - MessageList  FlatList 虚拟化列表（含时间分隔、贴底跟随、上拉补历史、回到底部浮标）
+ * - MessageBubble 统一气泡（引用块 / 墓碑 / 状态 / 多气泡归属同一条消息）
+ * - Composer     输入栏（引用条 + 加号面板 + 发送 / 语音占位）
+ * - EmptyState   轻空态 + 可直接发送的 chip
+ * - MessageActions 长按菜单（复制 / 引用 / 撤回 / 删除本地）
+ *
+ * 会话连续性：打开先 loadSessions() → getThread()，回包 session_id 落 rememberSession；
+ * ack / done 回传的 session_id 再纠正一次；发送体带 session_id 与 reply_to；
+ * 断线重试复用同一 client_msg_id（幂等）。
+ */
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+
+import {
+  getThread,
+  getTranscript,
+  recallMessage,
+  recallGroupMessage,
+  groupStreamPath,
+  groupSimulatePath,
+  type ModuleRunResult,
+} from '../../api/appApi';
+import { streamRequest, type StreamHandle } from '../../api/sse';
+import { ErrorState, Screen, Skeleton } from '../../components/ui';
+import {
+  directThreadId,
+  groupThreadId,
+  loadSessions,
+  rememberSession,
+  sessionOf,
+} from '../../lib/threadSessions';
+import { useApp } from '../../store/appStore';
+import type { GroupStreamEvent } from '../../shared/contracts';
+import { useTheme } from '../../theme/ThemeProvider';
+import { radius, space } from '../../theme/tokens';
+
+import { ChatHeader } from './ChatHeader';
+import { Composer, type ReplyDraft } from './Composer';
+import { EmptyState } from './EmptyState';
+import { MessageActions, copyText } from './MessageActions';
+import { MessageList, type ListRow } from './MessageList';
+import { PlusPanel } from './PlusPanel';
+import { CapabilitySheet } from './CapabilitySheet';
+import {
+  bodyText,
+  genClientMsgId,
+  lineFromGroupEvent,
+  messageFromApp,
+  sameSender,
+  timeBreak,
+  type ChatMessage,
+} from './model';
+import { useChatStream, type ChatStreamHandle } from './useChatStream';
+
+const PAGE_SIZE = 30;
+
+interface ChatShellProps {
+  kind: 'direct' | 'multi';
+  /** 单聊为角色 id，多人为房间 id */
+  targetId: string;
+  title: string;
+  onBack: () => void;
+  onOpenCall?: () => void;
+}
+
+interface Toast {
+  id: number;
+  text: string;
+  retryable: boolean;
+}
+
+/** 会话内时间分隔文案：今天 HH:mm / 昨天 HH:mm / 日期 HH:mm */
+function formatTimeLabel(ts: number): string {
+  if (!ts) return '';
+  const d = new Date(ts * 1000);
+  const clock = d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return clock;
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return `昨天 ${clock}`;
+  const date = d.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
+  return `${date} ${clock}`;
+}
+
+export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }: ChatShellProps) {
+  const { theme, type } = useTheme();
+  const boot = useApp((s) => s.boot);
+  const me = boot?.user;
+
+  const threadId = kind === 'direct' ? directThreadId(targetId) : groupThreadId(targetId);
+
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [prepending, setPrepending] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [input, setInput] = useState('');
+  const [reply, setReply] = useState<(ReplyDraft & { messageId: string }) | null>(null);
+  const [actionMsg, setActionMsg] = useState<ChatMessage | null>(null);
+  const [plusOpen, setPlusOpen] = useState(false);
+  const [capOpen, setCapOpen] = useState(false);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [silenceNotice, setSilenceNotice] = useState(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+
+  const nextBeforeRef = useRef<number | string | null>(null);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const multiStreamRef = useRef<StreamHandle | null>(null);
+  const busyRef = useRef(false);
+  const spokeRef = useRef(false);
+  const bootRef = useRef(boot);
+  bootRef.current = boot;
+
+  const character = boot?.characters.find((c) => c.id === targetId);
+  const worldNow = boot?.world?.characters?.find((c) => c.character_id === targetId);
+  const directPresence = worldNow?.action ? `这会儿${worldNow.action}` : character?.tagline || '她刚好也在想你';
+
+  const memberIds = boot?.groups.find((g) => g.room_id === targetId)?.member_ids ?? [];
+  const memberNames = memberIds
+    .map((id) => boot?.characters.find((c) => c.id === id)?.name)
+    .filter((n): n is string => Boolean(n));
+  const multiSubtitle = memberNames.length > 0 ? memberNames.join('、') : `${memberIds.length} 人`;
+
+  const prompts =
+    kind === 'direct'
+      ? ['在干嘛', '今天过得怎么样', '我想你了']
+      : ['在吗？', '今天怎么样？', '晚上有空吗？'];
+
+  const clearTimers = useCallback(() => {
+    timersRef.current.forEach((t) => clearTimeout(t));
+    timersRef.current = [];
+  }, []);
+
+  // ── 历史 ──────────────────────────────────────────────
+  const loadHistory = useCallback(
+    async (prepend: boolean) => {
+      if (prepend && prepending) return;
+      if (prepend) setPrepending(true);
+      setLoadError(null);
+      try {
+        if (kind === 'direct') {
+          const before = prepend ? (nextBeforeRef.current as number | null) ?? 0 : 0;
+          const res = await getThread(targetId, before, PAGE_SIZE);
+          const mapped = res.messages.map(messageFromApp);
+          setMessages((prev) => (prepend ? [...mapped, ...prev] : mapped));
+          nextBeforeRef.current = res.next_before_id;
+          setHasMore(res.next_before_id != null);
+          // 打开会话：用返回的 session_id 校准本地记忆
+          if (res.session_id) void rememberSession(threadId, res.session_id);
+        } else {
+          const before = prepend ? (nextBeforeRef.current as string | null) ?? '' : '';
+          const res = await getTranscript(targetId, before, PAGE_SIZE);
+          const boot = bootRef.current;
+          // 历史里带 reply_to 的，尽量把被引那句还原成气泡内的引用块；
+          // 被引的若在更早一页，就不硬造，只留 replyTo 让后端 prompt 仍能接上。
+          const byId = new Map(res.events.map((ev) => [ev.id, ev]));
+          const nameOf = (senderId: string) => {
+            if (senderId.startsWith('character:')) {
+              const cid = senderId.slice('character:'.length);
+              return boot?.characters.find((c) => c.id === cid)?.name || '她';
+            }
+            if (senderId.startsWith('user:')) return '我';
+            return '系统';
+          };
+          const mapped = res.events.map((ev) => {
+            const line = lineFromGroupEvent(boot, ev);
+            if (line.replyTo) {
+              const q = byId.get(line.replyTo);
+              if (q && !q.recalled_at) {
+                line.replySnippet = {
+                  message_id: q.id,
+                  sender: nameOf(q.sender_id),
+                  text: q.text,
+                };
+              }
+            }
+            return line;
+          });
+          setMessages((prev) => (prepend ? [...mapped, ...prev] : mapped));
+          nextBeforeRef.current = res.next_before_id;
+          setHasMore(res.next_before_id != null);
+        }
+      } catch (err) {
+        if (!prepend) setLoadError(err instanceof Error ? err.message : '她还没连上');
+      } finally {
+        if (prepend) setPrepending(false);
+        else setLoading(false);
+      }
+    },
+    [kind, prepending, targetId, threadId],
+  );
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      await loadSessions();
+      if (alive) await loadHistory(false);
+    })();
+    return () => {
+      alive = false;
+      clearTimers();
+      multiStreamRef.current?.abort();
+    };
+  }, [loadHistory, clearTimers]);
+
+  // Toast 自动收起
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // ── 单聊 SSE 回执 ───────────────────────────────────────
+  const stream: ChatStreamHandle = useChatStream(targetId, {
+    onAck: (localId, messageId, ts, sessionId) => {
+      setMessages((prev) =>
+        prev.map((m) => (m.clientMsgId === localId ? { ...m, messageId, status: 'sent', ts } : m)),
+      );
+      if (sessionId) void rememberSession(threadId, sessionId);
+    },
+    onTyping: (v) => setTyping(v),
+    onBubble: (messageId, index, text, delayMs, snippet) => {
+      const apply = () =>
+        setMessages((prev) => {
+          const idx = prev.findIndex((m) => m.messageId === messageId && m.sender === 'character');
+          if (idx >= 0) {
+            const copy = [...prev];
+            const bubbles = [...copy[idx].bubbles];
+            bubbles[index] = text;
+            copy[idx] = {
+              ...copy[idx],
+              bubbles,
+              replySnippet: snippet ?? copy[idx].replySnippet,
+              streaming: true,
+            };
+            return copy;
+          }
+          const bubbles: string[] = Array.from({ length: index }, () => '');
+          bubbles[index] = text;
+          const placeholder: ChatMessage = {
+            key: messageId,
+            messageId,
+            clientMsgId: null,
+            sender: 'character',
+            characterId: targetId,
+            name: character?.name || title,
+            bubbles,
+            ts: Math.floor(Date.now() / 1000),
+            status: 'streaming',
+            emotionTag: '',
+            replyTo: null,
+            replySnippet: snippet ?? null,
+            recalledAt: 0,
+            recalledBy: '',
+            mentions: [],
+            streaming: true,
+          };
+          return [...prev, placeholder];
+        });
+      if (index === 0) apply();
+      else timersRef.current.push(setTimeout(apply, delayMs));
+    },
+    onEmotion: (messageId, label) =>
+      setMessages((prev) => prev.map((m) => (m.messageId === messageId ? { ...m, emotionTag: label } : m))),
+    onDone: (messageId, bubbles, text, ts, sessionId) => {
+      clearTimers();
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.messageId === messageId
+            ? { ...m, bubbles: bubbles.length > 0 ? bubbles : [text], ts, status: 'sent', streaming: false }
+            : m,
+        ),
+      );
+      setTyping(false);
+      if (sessionId) void rememberSession(threadId, sessionId);
+    },
+    onError: (localId, detail, retryable) => {
+      clearTimers();
+      setMessages((prev) =>
+        prev.map((m) => (m.clientMsgId === localId ? { ...m, status: 'failed' } : m)),
+      );
+      setTyping(false);
+      setToast({ id: Date.now(), text: detail || '她走神了一下', retryable });
+    },
+  });
+
+  // ── 多人流事件适配 ────────────────────────────────────
+  const applyMultiEvent = useCallback(
+    (ev: GroupStreamEvent, clientMsgId: string) => {
+      switch (ev.type) {
+        case 'ack':
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.clientMsgId === clientMsgId ? { ...m, messageId: ev.event_id || m.messageId, status: 'sent' } : m,
+            ),
+          );
+          break;
+        case 'consider':
+          break;
+        case 'speech_start': {
+          spokeRef.current = true;
+          const placeholder: ChatMessage = {
+            key: ev.event_id,
+            messageId: ev.event_id,
+            clientMsgId: null,
+            sender: 'character',
+            characterId: ev.character_id,
+            name: boot?.characters.find((c) => c.id === ev.character_id)?.name || ev.character_id,
+            bubbles: [''],
+            ts: Math.floor(Date.now() / 1000),
+            status: 'pending',
+            emotionTag: '',
+            replyTo: null,
+            replySnippet: null,
+            recalledAt: 0,
+            recalledBy: '',
+            mentions: [],
+            streaming: true,
+          };
+          setMessages((prev) => [...prev, placeholder]);
+          break;
+        }
+        case 'token':
+          setMessages((prev) => {
+            const idx = prev.findIndex((m) => m.messageId === ev.event_id);
+            if (idx < 0) return prev;
+            const copy = [...prev];
+            const tail = copy[idx].bubbles[copy[idx].bubbles.length - 1] ?? '';
+            const bubbles = [...copy[idx].bubbles];
+            bubbles[bubbles.length - 1] = tail + ev.delta;
+            copy[idx] = { ...copy[idx], bubbles, status: 'streaming' };
+            return copy;
+          });
+          break;
+        case 'speech_end':
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.messageId === ev.event_id
+                ? {
+                    ...m,
+                    bubbles: [ev.text || bodyText(m)],
+                    ts: ev.ts,
+                    mentions: ev.mentions,
+                    status: 'sent',
+                    streaming: false,
+                  }
+                : m,
+            ),
+          );
+          break;
+        case 'round_end':
+          break;
+        case 'silence':
+          if (!spokeRef.current) setSilenceNotice(true);
+          busyRef.current = false;
+          setSending(false);
+          break;
+        case 'sync':
+          setMessages((prev) => {
+            const fresh = ev.events.map((e) => lineFromGroupEvent(bootRef.current, e));
+            const known = new Set(prev.map((m) => m.key));
+            return [...prev, ...fresh.filter((f) => !known.has(f.key))];
+          });
+          break;
+        case 'done':
+          busyRef.current = false;
+          setSending(false);
+          break;
+        case 'error':
+          setStreamError(ev.detail || '这边有点卡');
+          setMessages((prev) =>
+            prev.map((m) => (m.clientMsgId === clientMsgId ? { ...m, status: 'failed' } : m)),
+          );
+          busyRef.current = false;
+          setSending(false);
+          break;
+      }
+    },
+    [boot],
+  );
+
+  const startMultiStream = useCallback(
+    (path: string, body: Record<string, unknown>) => {
+      const handle = streamRequest({
+        path,
+        body,
+        onEvent: (event) => applyMultiEvent(event as GroupStreamEvent, String(body.client_msg_id || '')),
+        onError: (err) => {
+          setStreamError(err.message || '这边有点卡');
+          busyRef.current = false;
+        },
+      });
+      multiStreamRef.current = handle;
+    },
+    [applyMultiEvent],
+  );
+
+  // ── 发送 / 重试 ───────────────────────────────────────
+  const pushMine = useCallback(
+    (text: string, clientMsgId: string): ChatMessage => ({
+      key: clientMsgId,
+      messageId: null,
+      clientMsgId,
+      sender: 'user',
+      characterId: '',
+      name: me?.display_name || me?.username || '我',
+      bubbles: [text],
+      ts: Math.floor(Date.now() / 1000),
+      status: 'pending',
+      emotionTag: '',
+      replyTo: reply?.messageId ?? null,
+      replySnippet: reply
+        ? { message_id: reply.messageId, text: reply.snippet, sender: reply.name }
+        : null,
+      recalledAt: 0,
+      recalledBy: '',
+      mentions: [],
+      streaming: false,
+    }),
+    [me, reply],
+  );
+
+  const send = useCallback(
+    (raw: string, retryMsg?: ChatMessage) => {
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+      const localId = retryMsg?.clientMsgId ?? genClientMsgId();
+      const replyTo = reply?.messageId ?? null;
+
+      if (kind === 'multi') {
+        if (busyRef.current) return;
+        spokeRef.current = false;
+        setSilenceNotice(false);
+        if (!retryMsg) {
+          setMessages((prev) => [...prev, pushMine(trimmed, localId)]);
+        } else {
+          setMessages((prev) =>
+            prev.map((m) => (m.key === retryMsg.key ? { ...m, status: 'pending' } : m)),
+          );
+        }
+        setInput('');
+        setReply(null);
+        setStreamError(null);
+        busyRef.current = true;
+        setSending(true);
+        startMultiStream(groupStreamPath(targetId), {
+          client_msg_id: localId,
+          text: trimmed,
+          mentions: [],
+          reply_to: replyTo ?? '',
+        });
+        return;
+      }
+
+      if (!retryMsg) {
+        setMessages((prev) => [...prev, pushMine(trimmed, localId)]);
+      } else {
+        setMessages((prev) =>
+          prev.map((m) => (m.key === retryMsg.key ? { ...m, status: 'pending' } : m)),
+        );
+      }
+      const sessionId = sessionOf(threadId);
+      setInput('');
+      setReply(null);
+      setToast(null);
+      // 重试复用同一 client_msg_id，服务端据此幂等去重
+      stream.open(localId, trimmed, { sessionId, replyTo });
+    },
+    [kind, pushMine, reply, startMultiStream, stream, targetId, threadId],
+  );
+
+  const retryFailed = useCallback(() => {
+    const failed = [...messages].reverse().find((m) => m.sender === 'user' && m.status === 'failed');
+    if (failed) send(bodyText(failed), failed);
+  }, [messages, send]);
+
+  // 多人：都没接话时推一下
+  const nudge = useCallback(() => {
+    if (busyRef.current) return;
+    setSilenceNotice(false);
+    setStreamError(null);
+    busyRef.current = true;
+    setSending(true);
+    startMultiStream(groupSimulatePath(targetId), { rounds: 2, seed_text: '' });
+  }, [startMultiStream, targetId]);
+
+  // ── 引用 / 撤回 / 删除本地 ───────────────────────────
+  const handleCopy = useCallback(async (msg: ChatMessage) => {
+    const ok = await copyText(bodyText(msg));
+    setToast({ id: Date.now(), text: ok ? '已复制' : '复制没成功', retryable: false });
+  }, []);
+
+  const handleQuote = useCallback((msg: ChatMessage) => {
+    setReply({ messageId: msg.messageId ?? msg.key, name: msg.name || '对方', snippet: bodyText(msg) });
+    setActionMsg(null);
+  }, []);
+
+  const handleRecall = useCallback(
+    async (msg: ChatMessage) => {
+      if (!msg.messageId) return;
+      try {
+        if (kind === 'multi') {
+          await recallGroupMessage(targetId, msg.messageId);
+        } else {
+          await recallMessage(targetId, msg.messageId);
+        }
+      } catch {
+        /* 接口失败仍本地置墓碑，下一次拉历史以服务端为准 */
+      }
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.key === msg.key
+            ? {
+                ...m,
+                recalledAt: Math.floor(Date.now() / 1000),
+                recalledBy: m.sender === 'user' ? 'user' : 'character',
+                bubbles: [],
+              }
+            : m,
+        ),
+      );
+      setActionMsg(null);
+    },
+    [targetId, kind],
+  );
+
+  const handleDeleteLocal = useCallback((msg: ChatMessage) => {
+    setMessages((prev) => prev.filter((m) => m.key !== msg.key));
+    setActionMsg(null);
+  }, []);
+
+  const handleCapabilityResult = useCallback(
+    (result: ModuleRunResult) => {
+      if (!result.result) return;
+      const localId = result.written_message_id || `mod_${Date.now()}`;
+      setMessages((prev) => [
+        ...prev,
+        {
+          key: localId,
+          messageId: result.written_message_id || null,
+          clientMsgId: null,
+          sender: 'character',
+          characterId: targetId,
+          name: character?.name || title,
+          bubbles: [result.result],
+          ts: Math.floor(Date.now() / 1000),
+          status: 'sent',
+          emotionTag: '',
+          replyTo: null,
+          replySnippet: null,
+          recalledAt: 0,
+          recalledBy: '',
+          mentions: [],
+          streaming: false,
+        },
+      ]);
+    },
+    [character?.name, targetId, title],
+  );
+
+  // ── 列表行（含时间分隔与分组上下文） ───────────────────
+  const rows = useMemo<ListRow[]>(() => {
+    const out: ListRow[] = [];
+    messages.forEach((m, i) => {
+      const prev = messages[i - 1];
+      if (!prev || timeBreak(prev.ts, m.ts)) {
+        out.push({ kind: 'divider', key: `d-${m.ts}-${i}`, label: formatTimeLabel(m.ts) });
+      }
+      const inGroup = Boolean(prev && sameSender(prev, m) && !timeBreak(prev.ts, m.ts));
+      out.push({
+        kind: 'msg',
+        key: m.key,
+        msg: m,
+        showAvatar: !inGroup,
+        showName: !inGroup,
+        inGroup,
+      });
+    });
+    return out;
+  }, [messages]);
+
+  const hasChat = messages.some((m) => m.sender !== 'system');
+
+  const multiFooter = (
+    <>
+      {silenceNotice ? (
+        <View style={[styles.silenceBox, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
+          <Ionicons name="moon-outline" size={15} color={theme.text3} />
+          <Text style={[type.meta, { color: theme.text3, flex: 1 }]}>她们这会儿都没接话</Text>
+          <Pressable onPress={nudge} hitSlop={8} accessibilityRole="button" accessibilityLabel="推她们一下">
+            <Text style={[type.meta, { color: theme.brand, fontWeight: '600' }]}>推她们一下</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {streamError ? (
+        <View style={[styles.silenceBox, { borderColor: theme.danger }]}>
+          <Text style={[type.meta, { color: theme.danger, flex: 1 }]}>{streamError}</Text>
+          <Pressable onPress={nudge} hitSlop={8}>
+            <Text style={[type.meta, { color: theme.brand, fontWeight: '600' }]}>重试</Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </>
+  );
+
+  // ── 三态 ─────────────────────────────────────────────
+  if (loading) {
+    return (
+      <Screen padded={false}>
+        <ChatHeader title={title} subtitle={kind === 'multi' ? multiSubtitle : directPresence} onBack={onBack} onOpenCall={onOpenCall} />
+        <View style={styles.skeleton}>
+          <Skeleton height={18} width="62%" />
+          <Skeleton height={18} width="48%" />
+          <Skeleton height={18} width="70%" />
+          <Skeleton height={18} width="40%" />
+        </View>
+      </Screen>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <Screen padded={false}>
+        <ChatHeader title={title} subtitle={kind === 'multi' ? multiSubtitle : directPresence} onBack={onBack} onOpenCall={onOpenCall} />
+        <ErrorState message={loadError} onRetry={() => void loadHistory(false)} />
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen padded={false}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ChatHeader
+          title={title}
+          subtitle={kind === 'multi' ? multiSubtitle : directPresence}
+          showCall={kind === 'direct'}
+          onBack={onBack}
+          onOpenCall={onOpenCall}
+        />
+
+        {!hasChat ? (
+          <EmptyState
+            cid={targetId}
+            name={character?.name || title}
+            status={kind === 'multi' ? '她们都在，只是还没人先开口。' : directPresence}
+            prompts={prompts}
+            onPick={(text) => send(text)}
+          />
+        ) : (
+          <MessageList
+            kind={kind}
+            rows={rows}
+            typing={typing}
+            hasMore={hasMore}
+            prepending={prepending}
+            onPrepend={() => void loadHistory(true)}
+            onLongPress={setActionMsg}
+            onRetry={(msg) => send(bodyText(msg), msg)}
+            footer={kind === 'multi' ? multiFooter : undefined}
+          />
+        )}
+
+        <Composer
+          value={input}
+          onChange={setInput}
+          onSend={() => send(input)}
+          onPlus={() => setPlusOpen(true)}
+          reply={reply}
+          onClearReply={() => setReply(null)}
+          draftKey={threadId}
+          disabled={sending}
+          sending={sending}
+          placeholder="说点什么…"
+        />
+
+        <PlusPanel
+          visible={plusOpen}
+          onClose={() => setPlusOpen(false)}
+          onCall={() => onOpenCall?.()}
+          onAction={() => setTimeout(() => setCapOpen(true), 220)}
+        />
+
+        <CapabilitySheet
+          visible={capOpen}
+          cid={targetId}
+          onClose={() => setCapOpen(false)}
+          onCall={() => onOpenCall?.()}
+          onResult={handleCapabilityResult}
+        />
+
+        <MessageActions
+          message={actionMsg}
+          allowRecall={true}
+          onClose={() => setActionMsg(null)}
+          onCopy={handleCopy}
+          onQuote={handleQuote}
+          onRecall={handleRecall}
+          onDeleteLocal={handleDeleteLocal}
+        />
+
+        {toast ? (
+          <View style={[styles.toast, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
+            <Text style={[type.meta, { color: theme.danger, flex: 1 }]} numberOfLines={2}>
+              {toast.text}
+            </Text>
+            {toast.retryable ? (
+              <Pressable onPress={retryFailed} hitSlop={8} accessibilityRole="button" accessibilityLabel="重试">
+                <Text style={[type.meta, { color: theme.brand, fontWeight: '600' }]}>重试</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+      </KeyboardAvoidingView>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  skeleton: { padding: space.lg, gap: space.sm },
+  silenceBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    marginHorizontal: space.xl,
+    marginVertical: space.sm,
+    padding: space.md,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  toast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    marginHorizontal: space.lg,
+    marginBottom: space.sm,
+    padding: space.md,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+});

@@ -13,7 +13,7 @@ def test_tavern_rule_is_injected_into_system_prompt():
     assert "from utils.tavern_mode import TAVERN_RULE" in src
     assert "{TAVERN_RULE}" in src
     assert src.index("{TAVERN_RULE}") > src.index("reply_mode_instruction(turn_reply_mode)")
-    assert "if self._tavern_mode_enabled():" in src
+    assert "self._tavern_mode_enabled(user_id)" in src
 
 
 def test_tavern_toggle_is_config_driven_and_exposed():

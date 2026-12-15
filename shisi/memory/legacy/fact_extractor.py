@@ -53,6 +53,19 @@ PATTERNS = {
 }
 _COMMITMENT_MIN_LEN = 8
 _COMMITMENT_FORBID = re.compile(r"^(?:叫我|叫我起床|提醒我|记得|明天要|后天也要|记得多少)[，。！？!?,.\s]*$")
+_META_FACT = re.compile(
+    r"(?:用户|该用户|对方).{0,16}(?:AI|ai|人工智能|模型|系统|在线|聊天|发消息)"
+    r"|(?:在线|深夜|半夜).{0,10}(?:找|和|与|跟).{0,8}(?:AI|ai|聊天)"
+    r"|(?:AI|人工智能).{0,8}(?:聊天|对话)"
+)
+def _humanize_fact(text: str) -> str:
+    """把第三人称/系统视角的事实改成她对用户说话的口吻。"""
+    s = str(text or "").strip()
+    s = re.sub(r"^(?:用户|该用户|对方|他|她)\s*[：:，,]?\s*", "你", s)
+    s = s.replace("该用户", "你").replace("用户", "你").replace("对方", "你")
+    s = re.sub(r"(?:找|和|与|跟)\s*AI\s*(?:聊天|对话)", "找我聊天", s)
+    s = s.replace("AI", "我")
+    return s.strip()
 def normalize_commitment_text(text: str) -> str | None:
     s = str(text or "").strip()
     if len(s) < _COMMITMENT_MIN_LEN:
@@ -76,13 +89,18 @@ class FactExtractor:
             if not isinstance(f, dict):
                 continue
             cat = str(f.get("category") or "general")
-            fact = str(f.get("fact") or "").strip()
+            fact = _humanize_fact(str(f.get("fact") or ""))
+            if not fact or _META_FACT.search(fact):
+                continue
             if cat == "commitment":
                 norm = normalize_commitment_text(fact)
                 if not norm:
                     continue
                 f = dict(f)
                 f["fact"] = norm
+            else:
+                f = dict(f)
+                f["fact"] = fact
             try:
                 from utils.prompt_sanitize import is_injectable_fact
                 if fact and not is_injectable_fact(f["fact"] if cat == "commitment" else fact):
@@ -99,12 +117,14 @@ class FactExtractor:
 只提取明确提到的、有具体内容的事实。
 发送者不等于事件主体；引用、转述、假设、小说角色的话不得当成用户经历。
 否定不能丢，日期不能混；相对日期无法确定时保留原表述，不推断具体日期。
+每条 fact 都用“你……”开头，像她在心里记着你；不要写“用户”“角色”“该用户”“对方”。
+不要记录系统行为、在线状态、模型/AI、聊天软件本身；只记与你有关的具体生活、偏好、习惯、关系和约定。
 对每个事实给出类别、置信度(0~1)和话题标签 topics。
 
 输出 JSON 数组格式：
 [
-  {{"fact": "用户喜欢吃火锅", "category": "preference", "confidence": 0.9, "topics": ["美食", "火锅"]}},
-  {{"fact": "用户约定明早叫他起床", "category": "commitment", "confidence": 0.95, "topics": ["起床", "约定"]}}
+  {{"fact": "你爱吃火锅", "category": "preference", "confidence": 0.9, "topics": ["美食", "火锅"]}},
+  {{"fact": "你约了我明早叫你起床", "category": "commitment", "confidence": 0.95, "topics": ["起床", "约定"]}}
 ]
 
 类别: {', '.join(FACT_CATEGORIES)}
@@ -149,7 +169,7 @@ JSON:"""
     @staticmethod
     def _rule_fact_text(msg: str) -> str:
         s = re.sub(r"\s+", " ", str(msg or "")).strip()
-        return f"用户曾说：{s}"
+        return f"你曾说过：{s}"
     @staticmethod
     def _topics_from_text(text: str, category: str) -> list[str]:
         topics: list[str] = []

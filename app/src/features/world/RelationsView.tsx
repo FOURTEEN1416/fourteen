@@ -1,0 +1,282 @@
+/**
+ * 世界·关系网：以她为中心的放射布局——中间大圆是她，四周小圆是别人；
+ * 边的粗细与透明度表示亲密度（close）。点小圆浮出「谁 · 关系 · 最近一次互动」卡片。
+ * 数据来自 GET /world/{cid}/relations（appApi.getRelations），只读；不引外部力导向图。
+ */
+
+import React, { useCallback, useMemo, useState } from 'react';
+import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { getRelations } from '../../api/appApi';
+import type { RelationEdgeView, RelationWeb } from '../../shared/contracts';
+import { Avatar } from '../../components/Avatar';
+import { Card, EmptyState, ErrorState, Skeleton } from '../../components/ui';
+import { useApp } from '../../store/appStore';
+import { useTheme } from '../../theme/ThemeProvider';
+import { radius, space } from '../../theme/tokens';
+
+import { useLoader } from './useLoader';
+import { relative } from './format';
+
+interface Props {
+  cid: string;
+  /** 连续页里的内嵌模式：不包 ScrollView，标题交给外层 section */
+  inline?: boolean;
+  refreshKey?: number;
+}
+
+const BOX = 320;
+const CENTER_SIZE = 72;
+const NODE_SIZE = 52;
+
+export default function RelationsView({ cid, inline = false, refreshKey = 0 }: Props) {
+  const { theme, type } = useTheme();
+  const boot = useApp((s) => s.boot);
+  const nameOf = useCallback(
+    (id: string) => boot?.characters.find((c) => c.id === id)?.name || id,
+    [boot],
+  );
+  const loader = useCallback((c: string) => getRelations(c), []);
+  const { status, data, error, reload } = useLoader<RelationWeb>(cid, loader, refreshKey);
+  const loading = status === 'loading';
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [box, setBox] = useState({ w: BOX, h: BOX });
+
+  // 选中一个人 → 浮层卡片（不再跳页、不再开抽屉）；再点一次收起。
+  const toggleSelected = useCallback((id: string) => {
+    setSelectedId((prev) => (prev === id ? null : id));
+  }, []);
+
+  const centerId = useMemo(() => {
+    if (!data) return '';
+    return data.nodes.some((n) => n.id === cid) ? cid : data.nodes[0]?.id ?? '';
+  }, [data, cid]);
+
+  const others = useMemo(() => (data?.nodes ?? []).filter((n) => n.id !== centerId), [data, centerId]);
+
+  const edgeFor = useCallback(
+    (nodeId: string): RelationEdgeView | undefined =>
+      data?.edges.find(
+        (e) =>
+          (e.from === centerId && e.to === nodeId) || (e.to === centerId && e.from === nodeId),
+      ),
+    [data, centerId],
+  );
+
+  if (status === 'loading') {
+    return (
+      <View style={styles.skeleton}>
+        <Skeleton height={280} width="100%" />
+        <Skeleton height={120} width="100%" />
+      </View>
+    );
+  }
+
+  if (status === 'error') {
+    return <ErrorState message={error ?? '读取关系网时出错'} onRetry={reload} />;
+  }
+
+  const web = data;
+  if (!web || web.nodes.length === 0) {
+    return <EmptyState title="她身边还没有往来" hint="和她多聊，关系会慢慢被记下来" />;
+  }
+  if (others.length === 0) {
+    return <EmptyState title="她身边还没有别人" hint="等她和人往来，这里会慢慢长出来" />;
+  }
+
+  const onLayout = (event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    setBox({ w: width || BOX, h: height || BOX });
+  };
+
+  const cx = box.w / 2;
+  const cy = box.h / 2;
+  const radiusOrbit = Math.max(60, Math.min(cx, cy) - NODE_SIZE / 2 - 8);
+
+  const positionOf = (index: number) => {
+    // 两个人时左右站，三个人时围成一圈；避免两个人被排成上下一条线。
+    const start = others.length === 2 ? 0 : -90;
+    const angle = (start + (360 / Math.max(1, others.length)) * index) * (Math.PI / 180);
+    return { x: cx + radiusOrbit * Math.cos(angle), y: cy + radiusOrbit * Math.sin(angle) };
+  };
+
+  const selectedNode = web.nodes.find((n) => n.id === selectedId) ?? null;
+  const selectedEdge = selectedNode ? edgeFor(selectedNode.id) : undefined;
+
+  return (
+    <View>
+      <View style={styles.orbitWrap} onLayout={onLayout}>
+        {/* 亲密度连线：中心 → 四周 */}
+        {others.map((node, i) => {
+          const edge = edgeFor(node.id);
+          const closeFraction = edge ? Math.min(1, Math.max(0, edge.close / 100)) : 0.15;
+          const pos = positionOf(i);
+          const dx = pos.x - cx;
+          const dy = pos.y - cy;
+          const len = Math.hypot(dx, dy);
+          const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+          return (
+            <View
+              key={`edge-${node.id}`}
+              style={[
+                styles.edge,
+                {
+                  left: cx,
+                  top: cy,
+                  width: len,
+                  transform: [{ rotate: `${angle}deg` }],
+                  height: 1.5 + closeFraction * 2.5,
+                  opacity: 0.25 + closeFraction * 0.6,
+                  backgroundColor: theme.brand,
+                },
+              ]}
+            />
+          );
+        })}
+
+        {/* 中心：她 */}
+        <View style={[styles.centerNode, { left: cx - 50, top: cy - CENTER_SIZE / 2 }]}>
+          <Avatar id={centerId} name={nameOf(centerId)} size={CENTER_SIZE} radius={CENTER_SIZE / 2} ring />
+          <Text style={[type.meta, { color: theme.text2, marginTop: 5 }]}>{nameOf(centerId)}</Text>
+        </View>
+
+        {/* 四周：别人 */}
+        {others.map((node, i) => {
+          const pos = positionOf(i);
+          const selected = selectedId === node.id;
+          return (
+            <Pressable
+              key={node.id}
+              onPress={() => setSelectedId(selected ? null : node.id)}
+              style={[
+                styles.outerNode,
+                {
+                  left: pos.x - 50,
+                  top: pos.y - 30,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.outerAvatar,
+                  {
+                    borderColor: selected ? theme.brand : theme.hair,
+                    backgroundColor: theme.surface,
+                  },
+                ]}
+              >
+                <Avatar id={node.id} name={nameOf(node.id)} size={NODE_SIZE - 16} radius={(NODE_SIZE - 16) / 2} />
+              </View>
+              <Text numberOfLines={1} style={[type.meta, { color: theme.text2, marginTop: 4 }]}>
+                {nameOf(node.id)}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* 选中浮层卡片：谁 · 什么关系 · 最近一次互动 */}
+      {selectedNode ? (
+        <Card style={styles.detailCard}>
+          <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>{nameOf(selectedNode.id)}</Text>
+          {selectedEdge ? (
+            <>
+              <View style={styles.detailRow}>
+                <Text style={[type.meta, { color: theme.textDim, width: 72 }]}>亲近</Text>
+                <View style={[styles.track, { backgroundColor: theme.surfaceAlt }]}>
+                  <View
+                    style={[
+                      styles.fill,
+                      {
+                        width: `${Math.min(100, Math.max(0, selectedEdge.close))}%`,
+                        backgroundColor: theme.brand,
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={[type.meta, { color: theme.textDim, width: 32, textAlign: 'right' }]}>
+                  {selectedEdge.close}
+                </Text>
+              </View>
+              <View style={styles.detailRow}>
+                <Text style={[type.meta, { color: theme.textDim, width: 72 }]}>紧张</Text>
+                <View style={[styles.track, { backgroundColor: theme.surfaceAlt }]}>
+                  <View
+                    style={[
+                      styles.fill,
+                      {
+                        width: `${Math.min(100, Math.max(0, selectedEdge.tension))}%`,
+                        backgroundColor: theme.danger,
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={[type.meta, { color: theme.textDim, width: 32, textAlign: 'right' }]}>
+                  {selectedEdge.tension}
+                </Text>
+              </View>
+              <View style={styles.detailRow}>
+                <Text style={[type.meta, { color: theme.textDim, width: 72 }]}>共同记忆</Text>
+                <Text style={[type.body, { color: theme.text, flex: 1 }]}>
+                  {`${selectedEdge.shared} 件`}
+                </Text>
+              </View>
+              <Text style={[type.meta, { color: theme.textDim, marginTop: space.sm }]}>
+                {`最近一次：${relative(selectedEdge.last_ts)}`}
+              </Text>
+              {selectedEdge.samples.length > 0 ? (
+                <Text style={[type.body, { color: theme.text, marginTop: 2 }]} numberOfLines={2}>
+                  {selectedEdge.samples[0].text}
+                </Text>
+              ) : null}
+            </>
+          ) : (
+            <Text style={[type.meta, { color: theme.textDim, marginTop: space.xs }]}>
+              还没有往来记录
+            </Text>
+          )}
+        </Card>
+      ) : (
+        <Text style={[type.meta, { color: theme.textDim, textAlign: 'center', marginTop: space.sm }]}>
+          点一圈头像，看她和这个人的往来
+        </Text>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  skeleton: { padding: space.lg, gap: space.sm },
+  orbitWrap: {
+    width: '100%',
+    height: BOX,
+    position: 'relative',
+    alignSelf: 'center',
+  },
+  edge: { position: 'absolute', height: 2, borderRadius: radius.pill, transformOrigin: 'left center' },
+  centerNode: { position: 'absolute', width: 100, alignItems: 'center', justifyContent: 'center' },
+  outerNode: {
+    position: 'absolute',
+    width: 100,
+    alignItems: 'center',
+  },
+  outerAvatar: {
+    width: NODE_SIZE,
+    height: NODE_SIZE,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  detailCard: {
+    gap: space.sm,
+    borderRadius: 0,
+    borderLeftWidth: 0,
+    borderRightWidth: 0,
+    padding: 16,
+    marginTop: 8,
+  },
+  detailRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  track: { flex: 1, height: 6, borderRadius: radius.pill, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: radius.pill },
+});

@@ -1,0 +1,27 @@
+{
+  "id": "open_app",
+  "name": "打开应用",
+  "version": "1.0.0",
+  "author": "本地",
+  "description": "打开一个应用或深链",
+  "icon": "open-outline",
+  "type": "TOOL",
+  "engine": "native",
+  "entry": null,
+  "js_entry": null,
+  "permissions": ["linking"],
+  "permissions_on_install": [],
+  "inject_prompt": {
+    "enabled": false,
+    "content": ""
+  },
+  "instructions": [
+    {
+      "pattern": "^<open_app:([^|>]+)\\|([^>]+)>$",
+      "description": "app=目标应用或深链, label=卡片文案",
+      "handler": "handleOpenApp",
+      "hide_in_ui": false
+    }
+  ],
+  "execute": "client"
+}
