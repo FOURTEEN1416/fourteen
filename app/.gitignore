@@ -57,9 +57,9 @@ dist-web/
 dist-cloud/
 route-home-*.png
 
-# 旧真人脸素材（1.3.0 起默认 UI 不引用，保留本地，不入公开仓库）
-assets/characters/*/avatar.jpg
-assets/characters/*/portrait.jpg
+# 角色素材口径（2026-12-15）：只允许二次元插画与无脸生活场景；真人脸素材一律不入库。
+# avatar.jpg（二次元头像，shisi/alan/xiaoman/generic）与 shisi/portrait.jpg（二次元立绘）
+# 会被 App 与云端静态目录直接使用，因此不忽略；下面三类旧真人脸文件名继续忽略。
 assets/characters/*/smile.jpg
 assets/characters/*/sleepy.jpg
 assets/characters/*/chat-bg.jpg

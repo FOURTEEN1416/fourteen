@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from utils.project_paths import project_path
+
 # 角色 cid → 素材目录别名；内置 default 对应 shisi 素材包。
 _ALIAS_BY_CID: dict[str, str] = {
     "default": "shisi",
@@ -39,8 +41,15 @@ def media_url(request: Any, character_id: str, key: str | None) -> str | None:
 
 
 def avatar_url(request: Any, character_id: str, avatar: str | None) -> str:
-    """头像字段：已是绝对 URL 或根路径则原样保留；相对名或空串拼默认 avatar.jpg。"""
+    """头像字段：已是绝对 URL 或根路径则原样保留；相对名或空串拼默认 avatar.jpg。
+
+    2026-12-15：avatar.jpg 已替换为二次元插画；自定义角色没有独立素材目录时
+    回落到 generic/avatar.jpg 通用二次元头像，避免返回 404。
+    """
     avatar = str(avatar or "").strip()
     if avatar.startswith(("http://", "https://", "/")):
         return avatar
-    return _url(request, character_id, "avatar.jpg")
+    alias = asset_alias(character_id)
+    if not project_path("app", "assets", "characters", alias, "avatar.jpg").is_file():
+        alias = "generic"
+    return f"{_base(request)}/static/characters/{alias}/avatar.jpg"

@@ -2,11 +2,11 @@
  * 肖像槽位管线（视觉基座）。
  *
  * 五槽位：`list-avatar` / `presence` / `chat-hero` / `cast-hero` / `moment-cover`。
- * 解析顺序：用户自定义上传覆盖 → 内置无脸信息卡（默认）→ 占位；
- * 仅当服务端下发无脸生活场景 `life-*.jpg` 时走 `kind: 'scene'`。
+ * 解析顺序：用户自定义上传覆盖 → 内置二次元形象（头像 / 立绘）→ 无脸生活场景 → 通用二次元头像 → 信息卡占位。
  *
- * 【人脸下线】avatar / portrait / smile / sleepy / chat-bg 等真人脸素材
- * 不在本管线任何默认路径返回；文件保留在磁盘，但 UI 不再引用。
+ * 【真人脸禁用，二次元允许】avatar.jpg / portrait.jpg 现在是二次元插画（2026-12-15 重做）；
+ * smile / sleepy / chat-bg 等旧真人脸文件已删除，不在任何路径返回。
+ * 自定义角色（无内置图）默认落到 `generic/avatar.jpg` 通用二次元头像。
  * `live2d` 为本轮预留接口位，暂不实现渲染。
  */
 
@@ -34,8 +34,8 @@ export const PORTRAIT_SLOTS = [
 
 export type PortraitSlot = (typeof PORTRAIT_SLOTS)[number];
 
-/** info-card：内置无脸信息卡；custom：用户上传覆盖；scene：无脸生活场景；live2d：预留。 */
-export type PortraitKind = 'info-card' | 'custom' | 'scene' | 'live2d';
+/** anime：内置二次元形象；info-card：无脸信息卡；custom：用户上传覆盖；scene：无脸生活场景；live2d：预留。 */
+export type PortraitKind = 'anime' | 'info-card' | 'custom' | 'scene' | 'live2d';
 
 export interface PortraitMeta {
   /** 名字 */
@@ -95,6 +95,30 @@ const SCENE_IMAGES: Record<
   },
 };
 
+// ── 内置二次元形象（2026-12-15）：不出现真人脸，角色一律用二次元插画 ──────
+// 注意：这里 require 的 avatar.jpg / portrait.jpg 已是二次元图（见 app/.gitignore 口径）。
+const ANIME_AVATARS: Record<string, ImageSourcePropType> = {
+  shisi: require('../../assets/characters/shisi/avatar.jpg'),
+  alan: require('../../assets/characters/alan/avatar.jpg'),
+  xiaoman: require('../../assets/characters/xiaoman/avatar.jpg'),
+};
+
+/** 详情 / 封面类大图：目前十四有竖版立绘，其余角色回落到二次元头像。 */
+const ANIME_HEROES: Record<string, ImageSourcePropType> = {
+  shisi: require('../../assets/characters/shisi/portrait.jpg'),
+};
+
+/** 自定义角色（无内置素材）的通用二次元头像。 */
+const GENERIC_AVATAR: ImageSourcePropType = require('../../assets/characters/generic/avatar.jpg');
+
+function animeSource(cid: string, slot: PortraitSlot): ImageSourcePropType | null {
+  const alias = ALIAS[cid] ?? cid;
+  const heroSlot = slot === 'cast-hero' || slot === 'chat-hero' || slot === 'moment-cover';
+  if (heroSlot && ANIME_HEROES[alias]) return ANIME_HEROES[alias];
+  if (ANIME_AVATARS[alias]) return ANIME_AVATARS[alias];
+  return null;
+}
+
 function sceneSource(
   cid: string,
   photoKey?: CharacterPhotoKey | null,
@@ -130,12 +154,18 @@ export function resolvePortrait(
     };
   }
 
+  const anime = animeSource(cid, slot);
+  if (anime) {
+    return { kind: 'anime', slot, cid, source: anime, uri: null, meta, live2d };
+  }
+
   const scene = sceneSource(cid, meta.photoKey);
   if (scene) {
     return { kind: 'scene', slot, cid, source: scene, uri: null, meta, live2d };
   }
 
-  return { kind: 'info-card', slot, cid, source: null, uri: null, meta, live2d };
+  // 自定义角色 / 未收录角色：给通用二次元头像，不再落到字母占位。
+  return { kind: 'anime', slot, cid, source: GENERIC_AVATAR, uri: null, meta, live2d };
 }
 
 // ── 持久化：expo-sqlite 元数据 + expo-file-system 图片；Web 回落 localStorage ──

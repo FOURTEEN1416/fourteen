@@ -167,3 +167,6 @@ docs/app/screenshots/
 
 # 竞品拆解原始产物（第三方 APK 提取物，不入公开仓库）
 docs/app/teardown/aiyu-*/
+
+# 本地测试账号清理/迁移备份（含数据库快照，不入库）
+backups/

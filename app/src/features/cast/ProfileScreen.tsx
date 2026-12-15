@@ -29,8 +29,8 @@ import {
   resetThread,
 } from '../../api/appApi';
 import { AppBar, PrimaryButton, Screen } from '../../components/ui';
-import { InfoCard } from '../../components/InfoCard';
-import { usePortraitEditing } from '../../lib/portrait';
+import { InfoCardPortrait } from '../../components/InfoCard';
+import { usePortrait, usePortraitEditing } from '../../lib/portrait';
 import type { CharacterSummary, StyleProfile } from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
@@ -193,6 +193,7 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
   const name = summary?.name ?? '';
   const relationship = summary?.relationship ?? '';
   const tagline = summary?.tagline ?? '';
+  const heroPortrait = usePortrait(cid, 'cast-hero', { name, relationship, status: tagline });
   const deletable = summary?.builtin === false;
 
   const onDeleteCharacter = () => {
@@ -245,7 +246,7 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
       ) : (
         <View style={styles.body}>
           <View style={styles.heroWrap}>
-            <InfoCard name={name} relationship={relationship} status={tagline} size="hero" ratio="2:3" />
+            <InfoCardPortrait portrait={heroPortrait} size="hero" ratio="2:3" />
           </View>
 
           {/* 基础 */}
@@ -277,13 +278,13 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
             </Pressable>
           </View>
 
-          {/* 形象：真人脸默认不出镜，用户可自己换一张（本地持久化，写满全部槽位） */}
+          {/* 形象：默认展示二次元形象；用户可自己换一张（本地持久化，写满全部槽位） */}
           <Text style={[styles.section, type.meta, { color: theme.text3 }]}>她的样子</Text>
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Pressable onPress={onPickPortrait} style={styles.dataRow} accessibilityRole="button">
               <View style={styles.dataRowLeft}>
                 <Ionicons name="image-outline" size={18} color={theme.text2} />
-                <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>换一张她的照片</Text>
+                <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>换一张她的形象</Text>
               </View>
               <Ionicons name="chevron-forward" size={15} color={theme.text3} />
             </Pressable>

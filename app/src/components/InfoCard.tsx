@@ -233,7 +233,34 @@ export function InfoCardPortrait({
   ratio?: InfoCardRatio;
   style?: ViewStyle;
 }) {
+  const { theme } = useTheme();
   const { meta } = portrait;
+  // 2026-12-15：有二次元形象（或自定义形象）时直接出图，不再一律画纸感信息卡。
+  if (portrait.source) {
+    const dim = dimensions(size, ratio);
+    return (
+      <View
+        style={[
+          {
+            width: dim.width,
+            height: dim.height,
+            borderRadius: radius.card,
+            borderWidth: hairline.width,
+            borderColor: theme.line,
+            backgroundColor: theme.surface2,
+            overflow: 'hidden',
+          },
+          style,
+        ]}
+      >
+        <Image
+          source={portrait.source}
+          style={{ width: '100%', height: '100%' }}
+          resizeMode="cover"
+        />
+      </View>
+    );
+  }
   return (
     <InfoCard
       name={meta.name}

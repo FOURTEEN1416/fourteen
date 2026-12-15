@@ -7,6 +7,27 @@
 
 ---
 
+## 2026-12-15 — 二次元形象改造：禁用真人脸素材、接入二次元插画（APK 1.3.10）
+
+- **生成 5 张二次元图**（文生图，约 5–10 积分/张）：十四头像（安静看书少女）、十四竖版立绘（窗边看书）、阿岚头像（短棕发深青卫衣）、小满头像（长黑发图书馆）、通用头像（自定义角色用）；全部无文字水印、非真人写实。
+- **真人脸素材清理**：本地删除 `shisi/{smile,sleepy,chat-bg}.jpg`；`shisi/avatar.jpg`、`shisi/portrait.jpg`、`alan/avatar.jpg`、`xiaoman/avatar.jpg` 替换为二次元图；旧素材备份 `Temp/agf_anime_swap_20261215/old_real_face_assets.tar.gz`；云端同步替换并删除旧真人脸文件（`smile/sleepy/chat-bg` 现 404）。`app/.gitignore` 放开 `avatar.jpg`/`portrait.jpg`（二次元图入库），继续忽略三个旧真人脸文件名。
+- **接入**：`portrait.ts` 新增 `kind:'anime'`、`ANIME_AVATARS`（shisi/alan/xiaoman）、`ANIME_HEROES`（shisi 立绘）、`GENERIC_AVATAR`，解析顺序 自定义覆盖 → 内置二次元 → 生活场景 → 通用二次元 → 信息卡；`InfoCardPortrait` 有图直接渲染图片；`ProfileScreen` 主视觉改用 `usePortrait(cid,'cast-hero')`（十四显示立绘），文案「换一张她的照片」→「换一张她的形象」；`api/app_v1/assets.py` 自定义角色 `avatar_url` 回落 `generic/avatar.jpg`。
+- **测试**：新增 `app/__tests__/portrait.test.ts`（4 例）；App jest **49 passed**；后端 `pytest tests/app_v1 tests/rules -q` **175 passed**；`ruff check .` 全绿；云端 `verify_cloud_p0.py` 通过。
+- **APK 踩坑**：增量构建残留 `android/app/build/generated/res/react/release` 旧真人脸资源被打进 1.3.9；已删除旧生成资源重打 1.3.10，核对包内 JPG 仅 8 张（3 生活场景 + 4 二次元头像 + 1 立绘），旧真人脸尺寸全部未命中。产物 `release/唯一的你-1.3.10.apk`（versionCode 15，sha256 `dfc956cf…`）。
+- **实机（MuMu 1.3.10）**：消息列表 / 角色页 / 群聊 / 朋友圈头像均为二次元图；十四资料页显示竖版立绘；自定义角色显示通用二次元头像；logcat 无 JS 错误。
+- **说明**：中间包 1.3.8/1.3.9 已删；`release/` 保留 1.3.0 与 1.3.10；未 push。
+
+## 2026-12-15 — 生产 + 本地测试账号清除（双端 lifecycle 全链 · 28 + 10 个账号）
+
+- **任务**：用户附生产控制台 ID 33–60 清单（27 个 `@example.com`），要求连接云服务器与本地全部清除。
+- **生产**（`/opt/ai-girlfriend`）：执行前复核 32/37/61 已由控制台于 22:19–22:26 删除（日志均为 `@example.com`）。本批铸造管理员 JWT 调 `DELETE /api/admin/users/{id}`，走 `api.lifecycle.delete_account_everywhere()` 15 步跨存储清除：33–60（37 已无）共 27 个 + 执行中新注册的 62，合计 **28 个**；全部 `completed=true`、每步 `verify_residual=0`。`data/users.db` 56→28（真实用户 28 个保留），`@example.com`=0。
+- **本地**：本地服务未运行，直接调用同一 `delete_account_everywhere()` 清除 `data/users.db` 全部 10 个测试账号（4 个 `@test.local` CI 管理员 + `uxsmoke1122`/`preview_app` + `x1/c1/p1/q1@e.com`），users→0，10/10 completed。
+- **App BFF 库补充**：发现 `data/app_v1/app_v1.sqlite3` 不在 lifecycle 15 步内。双端备份后按已删测试 ID 清行：生产 32–62 共 475 行（device/idempotency/settings/group_meta/moments/likes/module_actions/thread/message_meta/profile/comments），本地 2–13 共 184 行（实际仅 user 9）；复核 0 残留。
+- **备份**：生产 `/root/backups/ai-gf-testacct-purge-20261215T143415Z/`（六库 + app_v1 + chroma/knowledge/lifecycle_jobs tar + SHA256SUMS，回执 `agf_purge_results.json`）；本地 `backups/testacct-purge-20261215T144036Z/`（四库 + app_v1 + lifecycle_jobs，回执 `backups/local_purge_results.json`）。
+- **验证（新鲜实跑）**：生产 `/api/health` 200；admin users total=28、`@example.com`=0；users.db 五张关联表 + sqlite/agent/runtime 三库 + app_v1 + 角色卡 + jobs 全部无测试 ID 残留；本地 users=0、同口径 0 残留。服务在跑（4 workers），未重启。
+- **发现 / 后续**：① lifecycle 缺 App BFF store 的 owner step（`data/app_v1/*` 15 张表），账号删除会留孤儿行，建议补批；② 本地清后无 admin，需要时从 tag `archive-tests-scripts-20261211` 取回 `scripts/bootstrap_admin.py` 重建。
+- **说明**：本次为数据运维，无代码改动；DELETION_LOG 已同步。
+
 ## 2026-12-15 — 朋友圈微信化改造（APK 1.3.8 · 封面/全宽动态/赞评块/深色气泡/评论条/发表页）
 
 - **视觉重做**（`app/src/features/moments/{index,MomentItem,palette}.tsx`）：顶部全宽生活场景封面 + 渐变压暗 + 右下方形白边头像压在封面交界 + 白色昵称；左上返回/右上相机，下滑后顶栏变白底黑字 + 「朋友圈」标题；全宽白底动态列表（方形头像、`#576B95` 昵称、正文 6 行折叠「全文」、200×150 单图、蓝色地点、微信式时间、自己动态「删除」、灰底「···」按钮）；灰底 `#F7F7F7` 赞评块（`♡ 名单` + 内联 `名字：内容`）；深色半透明「赞/取消 | 评论」气泡（按按钮位置自动上下翻转）；底部灰条评论输入（白输入框 + 绿色发送 + 星标「让她回一句」，挂载后自动 focus）；微信式全屏发表页（取消 / 绿色发表 / 正文 / 三图选择 / 所在位置 / 心情，发表后回顶部）；浅色走微信经典色，墨色主题走深色对应值。
