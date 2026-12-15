@@ -191,13 +191,6 @@ export default function MessagesScreen() {
 
   const rowsByKey = useMemo(() => new Map(rows.map((r) => [r.key, r])), [rows]);
   const isFiltering = query.trim().length > 0;
-  const lead = boot?.characters.find((c) => c.id === boot.active_character_id) ?? boot?.characters[0];
-  const leadNow = boot?.world?.characters?.find((c) => c.character_id === lead?.id);
-  const leadLine = leadNow?.action ? `这会儿${leadNow.action}` : lead?.tagline || '她刚好也在想你';
-  const leadPortrait = usePortrait(lead?.id ?? '', 'presence', {
-    name: lead?.name,
-    status: leadLine,
-  });
 
   const prefOf = (key: string) => prefs[key] ?? DEFAULT_PREF;
 
@@ -243,39 +236,43 @@ export default function MessagesScreen() {
 
   const header = (
     <View style={styles.header}>
-      <View>
-        <Text style={[type.h1, { color: theme.text }]}>消息</Text>
-        <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
-          {boot?.unread?.total ? `有 ${boot.unread.total} 句话在等你` : '她在等你说话'}
-        </Text>
-      </View>
+      <View style={styles.headerSide} />
+      <Text style={[type.nav, styles.headerTitle, { color: theme.text }]}>微信</Text>
       {features.group ? (
         <Pressable
           hitSlop={space.sm}
           accessibilityRole="button"
           accessibilityLabel="拉她们一起"
           onPress={() => navigateGuarded('/group/new')}
-          style={[styles.addBtn, { borderColor: theme.line }]}
+          style={styles.headerSide}
         >
-          <Ionicons name="add" size={20} color={theme.text} />
+          <Ionicons name="add" size={26} color={theme.text} />
         </Pressable>
-      ) : null}
+      ) : (
+        <View style={styles.headerSide} />
+      )}
     </View>
   );
 
   const searchBox = (
     <View style={styles.searchWrap}>
-      <View style={[styles.searchBox, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-        <Ionicons name="search" size={16} color={theme.text3} />
+      <View style={[styles.searchBox, { backgroundColor: theme.surface }]}>
+        {query ? <Ionicons name="search" size={15} color={theme.text3} /> : null}
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder="搜索"
+          placeholder=""
           placeholderTextColor={theme.text3}
           style={[styles.searchInput, { color: theme.text }]}
           returnKeyType="search"
           autoCorrect={false}
         />
+        {!query ? (
+          <View pointerEvents="none" style={styles.searchPlaceholder}>
+            <Ionicons name="search" size={15} color={theme.text3} />
+            <Text style={{ color: theme.text3, fontSize: 14.5 }}>搜索</Text>
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -356,33 +353,6 @@ export default function MessagesScreen() {
             />
           }
         >
-          {!isFiltering && lead ? (
-            <Pressable
-              onPress={() => navigateGuarded(`/chat/${lead.id}`)}
-              accessibilityRole="button"
-              accessibilityLabel={`去找${lead.name}`}
-              style={({ pressed }) => [
-                styles.presenceCard,
-                { backgroundColor: theme.surface, borderColor: theme.line, opacity: pressed ? 0.92 : 1 },
-              ]}
-            >
-              <PortraitAvatar cid={lead.id || 'me'} name={lead.name} size={56} />
-              <View style={styles.presenceCopy}>
-                <Text style={[type.meta, styles.presenceKicker, { color: theme.text3 }]}>她现在</Text>
-                <Text style={[type.nav, { color: theme.text }]} numberOfLines={1}>
-                  {lead.name}
-                </Text>
-                <Text style={[type.meta, styles.presenceLine, { color: theme.text2 }]} numberOfLines={2}>
-                  {leadLine}
-                </Text>
-              </View>
-              <View style={[styles.presenceGo, { borderColor: theme.line }]}>
-                <Text style={[type.meta, styles.presenceGoText, { color: theme.text }]}>去找她</Text>
-                <Ionicons name="arrow-forward" size={13} color={theme.text} />
-              </View>
-            </Pressable>
-          ) : null}
-
           {rows.map((row) => (
             <RowItem
               key={row.key}
@@ -440,8 +410,7 @@ function RowItem({
       accessibilityRole="button"
       style={({ pressed }) => [
         styles.row,
-        { backgroundColor: row.pinned ? theme.surface2 : theme.surface },
-        pressed ? { opacity: 0.7 } : null,
+        { backgroundColor: pressed ? '#E5E5E5' : row.pinned ? theme.surface2 : theme.surface },
       ]}
     >
       <View style={[styles.avatarCol, row.kind === 'group' ? styles.groupAvatarCol : null]}>
@@ -475,6 +444,7 @@ function RowItem({
           {row.subtitle}
         </Text>
       </View>
+      <View style={[styles.rowDivider, { backgroundColor: theme.line }]} />
     </Pressable>
   );
 }
@@ -509,13 +479,14 @@ const styles = StyleSheet.create({
   presenceGoText: { fontSize: 11.5, fontWeight: '600' },
 
   header: {
-    paddingHorizontal: space.xl,
-    paddingTop: space.lg,
-    paddingBottom: space.sm,
+    height: 46,
+    paddingHorizontal: space.sm,
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    alignItems: 'center',
     justifyContent: 'space-between',
   },
+  headerSide: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  headerTitle: { flex: 1, textAlign: 'center' },
   addBtn: {
     width: 34,
     height: 34,
@@ -525,17 +496,28 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 2,
   },
-  searchWrap: { paddingHorizontal: space.lg, paddingBottom: space.sm },
+  searchWrap: { paddingHorizontal: space.sm, paddingBottom: space.sm },
   searchBox: {
-    height: 38,
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
+    height: 34,
+    borderRadius: 6,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.md,
+    gap: 6,
+    paddingHorizontal: 10,
+    position: 'relative',
   },
-  searchInput: { flex: 1, fontSize: 14, paddingVertical: 0 },
+  searchPlaceholder: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  searchInput: { flex: 1, fontSize: 14.5, paddingVertical: 0 },
 
   skeletonWrap: { paddingHorizontal: space.lg, paddingTop: space.sm },
   skeletonRow: {
@@ -549,10 +531,12 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
+    gap: 12,
     height: rowH.conversation,
     paddingHorizontal: space.lg,
+    position: 'relative',
   },
+  rowDivider: { position: 'absolute', left: 76, right: 0, bottom: 0, height: StyleSheet.hairlineWidth },
   avatarCol: {
     width: 48,
     height: 48,
@@ -566,9 +550,9 @@ const styles = StyleSheet.create({
   badge: { position: 'absolute', top: -4, right: -6 },
   body: { flex: 1, justifyContent: 'center' },
   topLine: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { flex: 1, fontSize: 16, fontWeight: '500' },
-  time: { fontSize: 12.5 },
-  subtitle: { marginTop: 5, fontSize: 14 },
+  title: { flex: 1, fontSize: 16.5, fontWeight: '500' },
+  time: { fontSize: 11.5 },
+  subtitle: { marginTop: 4, fontSize: 13.5 },
 
   noResult: { paddingVertical: space.huge, alignItems: 'center' },
 

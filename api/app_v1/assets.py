@@ -34,10 +34,17 @@ def _url(request: Any, character_id: str, filename: str) -> str:
 
 
 def media_url(request: Any, character_id: str, key: str | None) -> str | None:
-    """image_key / photo_key → 绝对素材 URL；key 为空返回 None。"""
+    """image_key / photo_key → 绝对素材 URL；key 为空返回 None。
+
+    2026-12-15：自定义角色没有自己的素材目录时，生活场景图回落到 shisi 素材包
+    （life-* 是无脸通用场景，不再因为目录不存在而 404）。
+    """
     if not key:
         return None
-    return _url(request, character_id, f"{key}.jpg")
+    alias = asset_alias(character_id)
+    if not project_path("app", "assets", "characters", alias, f"{key}.jpg").is_file():
+        alias = "shisi"
+    return f"{_base(request)}/static/characters/{alias}/{key}.jpg"
 
 
 def avatar_url(request: Any, character_id: str, avatar: str | None) -> str:

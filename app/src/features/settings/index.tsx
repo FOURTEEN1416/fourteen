@@ -105,7 +105,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
               value={settings.reduce_motion}
               onValueChange={(v) => updateSettings({ reduce_motion: v })}
               trackColor={{ true: theme.her, false: theme.line }}
-              thumbColor="#FFFBF4"
+              thumbColor="#FFFFFF"
             />
           </View>
           <Divider />
@@ -121,7 +121,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
               disabled={!features.push}
               onValueChange={(v) => updateSettings({ notifications_enabled: v })}
               trackColor={{ true: theme.her, false: theme.line }}
-              thumbColor="#FFFBF4"
+              thumbColor="#FFFFFF"
             />
           </View>
         </View>
@@ -139,7 +139,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
               value={adult}
               onValueChange={(v) => updateSettings({ roleplay_mode: v ? 'on' : 'off' })}
               trackColor={{ true: theme.her, false: theme.line }}
-              thumbColor="#FFFBF4"
+              thumbColor="#FFFFFF"
             />
           </View>
         </View>
@@ -252,25 +252,26 @@ function Divider() {
 }
 
 const styles = StyleSheet.create({
-  body: { paddingBottom: 122, paddingHorizontal: space.lg },
-  section: { marginTop: space.lg, marginBottom: space.sm, letterSpacing: 0.4 },
-  card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  body: { paddingBottom: 122 },
+  section: { marginTop: 16, marginBottom: 6, paddingHorizontal: space.lg, letterSpacing: 0.2 },
+  card: { width: '100%', marginBottom: 8, overflow: 'hidden' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: space.md,
+    minHeight: 54,
     paddingHorizontal: space.lg,
-    paddingVertical: 14,
+    paddingVertical: 10,
   },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
   valueWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 46,
+    minHeight: 48,
     paddingHorizontal: space.lg,
-    paddingLeft: space.lg + 4,
+    paddingLeft: space.lg + 8,
     backgroundColor: 'transparent',
   },
 });

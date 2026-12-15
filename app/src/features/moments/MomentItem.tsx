@@ -32,6 +32,7 @@ import {
   getMomentComments,
 } from '../../api/appApi';
 import { Avatar } from '../../components/Avatar';
+import { ME_AVATAR } from '../../lib/meAvatar';
 import { characterImage } from '../../lib/characterImage';
 import type { AppMoment, AppMomentComment, CharacterPhotoKey } from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -159,7 +160,8 @@ export default function MomentItem({
   // 配图只认无脸场景（life-*）或服务端给的 image_url；远程挂了回退本地素材。
   const localImageSource =
     moment.image_key && moment.image_key.startsWith('life-')
-      ? characterImage(cid, moment.image_key as CharacterPhotoKey)
+      ? characterImage(cid, moment.image_key as CharacterPhotoKey) ??
+        characterImage('default', moment.image_key as CharacterPhotoKey)
       : null;
   const remoteImageSource =
     moment.image_url && !remoteImageFailed ? { uri: moment.image_url } : null;
@@ -189,11 +191,7 @@ export default function MomentItem({
     <View style={[styles.row, { borderBottomColor: P.divider }]}>
       <View style={styles.avatarCol}>
         {isMe ? (
-          <View style={[styles.meAvatar, { backgroundColor: P.meAvatarBg }]}>
-            <Text style={[styles.meAvatarText, { color: P.meAvatarText }]}>
-              {(myName || '我').trim().slice(0, 1)}
-            </Text>
-          </View>
+          <Image source={ME_AVATAR} style={styles.meAvatarImg} />
         ) : (
           <Avatar id={cid} name={authorName} size={42} radius={4} />
         )}
@@ -453,14 +451,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   avatarCol: { width: 42, marginRight: 10 },
-  meAvatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  meAvatarText: { fontSize: 17, fontWeight: '500' },
+  meAvatarImg: { width: 42, height: 42, borderRadius: 4 },
   content: { flex: 1, minWidth: 0 },
   name: { fontSize: 15.5, lineHeight: 21, fontWeight: '500' },
   body: { fontSize: 15.5, lineHeight: 22.5, marginTop: 4 },

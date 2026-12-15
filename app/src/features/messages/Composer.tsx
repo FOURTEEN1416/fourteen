@@ -151,7 +151,7 @@ export function Composer({
               { opacity: disabled ? 0.4 : pressed ? 0.7 : 1 },
             ]}
           >
-            <Ionicons name="add-outline" size={26} color={theme.text} />
+            <Ionicons name="add-circle-outline" size={29} color={theme.text} />
           </Pressable>
         )}
 
@@ -159,7 +159,7 @@ export function Composer({
           style={[
             styles.inputWrap,
             {
-              backgroundColor: theme.surface2,
+              backgroundColor: theme.surface,
               maxHeight: MAX_INPUT_HEIGHT,
               height: inputHeight,
             },
@@ -168,7 +168,7 @@ export function Composer({
           <TextInput
             value={value}
             onChangeText={handleChange}
-            placeholder={placeholder ?? '说点什么…'}
+            placeholder={placeholder ?? ''}
             placeholderTextColor={theme.text3}
             editable={!disabled}
             multiline
@@ -185,38 +185,30 @@ export function Composer({
           />
         </View>
 
-        {/* 语音占位：本轮不接语音，仅保留入口位 */}
-        <Pressable
-          disabled
-          accessibilityRole="button"
-          accessibilityLabel="语音（暂未开放）"
-          style={[styles.plus, { opacity: 0.35 }]}
-        >
-          <Ionicons name="mic-outline" size={24} color={theme.text2} />
-        </Pressable>
-
-        <Pressable
-          onPress={handleSend}
-          disabled={!canSend}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="发送"
-          style={({ pressed }) => [
-            styles.send,
-            canSend
-              ? { backgroundColor: theme.accent, opacity: pressed ? 0.85 : 1 }
-              : { backgroundColor: theme.surface2, opacity: 1 },
-          ]}
-        >
-          <Text
-            style={[
-              styles.sendText,
-              canSend ? { color: '#FFFFFF' } : { color: theme.text3 },
+        {/* 微信式：没输入时右侧是语音/更多占位，有输入才出现绿色「发送」 */}
+        {canSend ? (
+          <Pressable
+            onPress={handleSend}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="发送"
+            style={({ pressed }) => [
+              styles.send,
+              { backgroundColor: theme.accent, opacity: pressed ? 0.85 : 1 },
             ]}
           >
-            发送
-          </Text>
-        </Pressable>
+            <Text style={[styles.sendText, { color: '#FFFFFF' }]}>发送</Text>
+          </Pressable>
+        ) : (
+          <Pressable
+            disabled
+            accessibilityRole="button"
+            accessibilityLabel="语音（暂未开放）"
+            style={[styles.plus, { opacity: 0.6 }]}
+          >
+            <Ionicons name="mic-outline" size={24} color={theme.text2} />
+          </Pressable>
+        )}
       </View>
     </View>
   );
@@ -224,12 +216,12 @@ export function Composer({
 
 const styles = StyleSheet.create({
   bar: {
-    borderTopWidth: 0.5,
-    paddingHorizontal: space.sm,
-    paddingTop: space.sm,
-    paddingBottom: space.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 6,
+    paddingTop: 7,
+    paddingBottom: 7,
   },
-  row: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, minHeight: rowH.composer },
+  row: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, minHeight: 44 },
   replyBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -253,19 +245,20 @@ const styles = StyleSheet.create({
   },
   inputWrap: {
     flex: 1,
-    borderRadius: radius.input,
-    paddingHorizontal: space.md,
+    borderRadius: 4,
+    paddingHorizontal: 10,
     paddingVertical: INPUT_VERTICAL_PAD,
     justifyContent: 'center',
   },
   input: { fontSize: 16, padding: 0 },
   send: {
-    minHeight: 40,
-    minWidth: 56,
-    borderRadius: radius.button,
-    paddingHorizontal: space.md,
+    height: 36,
+    minWidth: 54,
+    borderRadius: 4,
+    paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 2,
   },
   sendText: { fontSize: 15, fontWeight: '500' },
 });

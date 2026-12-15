@@ -1,17 +1,19 @@
 /**
- * 角色库：一位「正在陪你的人」+ 她们 + 她身边的人。
+ * 通讯录（微信式）：搜索 + 白底分组列表。
  *
- * 数据只读 bootstrap（characters / groups / active_character_id）。
- * 点人物进单聊；长按把她设为「正在陪你的人」。所有入口都指向真实路由。
+ * - 顶部居中标题「通讯录」+ 右侧新建；下方白底圆角搜索框（按名字/关系/一句话过滤）。
+ * - 「她们」：全宽白底行，方形二次元头像 + 名字 + 一句话；正在陪你的人排第一并带绿色标记；
+ *   点进资料页，长按切换「正在陪你的人」。
+ * - 「群聊」：群头像叠层 + 群名 + 人数；底部「拉她们一起」入口。
  */
 
 import React, { useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { activateCharacter } from '../../api/appApi';
 import { Avatar } from '../../components/Avatar';
-import { EmptyState, ErrorState, Screen, Skeleton } from '../../components/ui';
+import { ErrorState, Screen, Skeleton } from '../../components/ui';
 import { useAppNavigate } from '../../navigation/appNavigate';
 import { useApp } from '../../store/appStore';
 import type { CharacterSummary, GroupSummary } from '../../shared/contracts';
@@ -26,6 +28,7 @@ export default function CastScreen() {
   const lastError = useApp((s) => s.lastError);
   const refresh = useApp((s) => s.refresh);
 
+  const [query, setQuery] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [activatingId, setActivatingId] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -39,8 +42,22 @@ export default function CastScreen() {
   const characters = useMemo(() => boot?.characters ?? [], [boot]);
   const groups = useMemo(() => boot?.groups ?? [], [boot]);
   const activeId = boot?.active_character_id ?? '';
-  const activeChar = characters.find((c) => c.id === activeId) ?? characters[0] ?? null;
-  const others = characters.filter((c) => c.id !== activeChar?.id);
+  const q = query.trim().toLowerCase();
+
+  const orderedChars = useMemo(() => {
+    const list = [...characters].sort((a, b) =>
+      a.id === activeId ? -1 : b.id === activeId ? 1 : 0,
+    );
+    if (!q) return list;
+    return list.filter((c) =>
+      [c.name, c.relationship, c.tagline].some((s) => String(s || '').toLowerCase().includes(q)),
+    );
+  }, [characters, activeId, q]);
+
+  const filteredGroups = useMemo(() => {
+    if (!q) return groups;
+    return groups.filter((g) => String(g.name || '').toLowerCase().includes(q));
+  }, [groups, q]);
 
   const openChat = (cid: string) => go(`/chat/${cid}`, () => showToast('她暂时不在'));
   const openProfile = (cid: string) => go(`/cast/${cid}`, () => showToast('资料页暂时没准备好'));
@@ -60,17 +77,58 @@ export default function CastScreen() {
     }
   };
 
+  const header = (
+    <View style={styles.header}>
+      <View style={styles.headerSide} />
+      <Text style={[type.nav, styles.headerTitle, { color: theme.text }]}>通讯录</Text>
+      {features.create_character ? (
+        <Pressable
+          onPress={openCreate}
+          hitSlop={space.sm}
+          accessibilityRole="button"
+          accessibilityLabel="创建角色"
+          style={styles.headerSide}
+        >
+          <Ionicons name="add" size={26} color={theme.text} />
+        </Pressable>
+      ) : (
+        <View style={styles.headerSide} />
+      )}
+    </View>
+  );
+
+  const searchBox = (
+    <View style={styles.searchWrap}>
+      <View style={[styles.searchBox, { backgroundColor: theme.surface }]}>
+        {query ? <Ionicons name="search" size={15} color={theme.text3} /> : null}
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder=""
+          placeholderTextColor={theme.text3}
+          style={[styles.searchInput, { color: theme.text }]}
+          returnKeyType="search"
+          autoCorrect={false}
+        />
+        {!query ? (
+          <View pointerEvents="none" style={styles.searchPlaceholder}>
+            <Ionicons name="search" size={15} color={theme.text3} />
+            <Text style={{ color: theme.text3, fontSize: 14.5 }}>搜索</Text>
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+
   if (!boot && !lastError) {
     return (
       <Screen padded={false}>
-        <View style={styles.header}>
-          <Text style={[type.h1, { color: theme.text }]}>角色</Text>
-        </View>
+        {header}
+        {searchBox}
         <View style={{ paddingHorizontal: space.lg, gap: space.md }}>
-          <Skeleton height={180} style={{ borderRadius: radius.card }} />
-          {[0, 1].map((i) => (
+          {[0, 1, 2].map((i) => (
             <View key={i} style={styles.skeletonRow}>
-              <Skeleton height={48} width={48} style={{ borderRadius: radius.avatar }} />
+              <Skeleton height={44} width={44} style={{ borderRadius: radius.avatar }} />
               <View style={{ flex: 1, gap: 6 }}>
                 <Skeleton height={15} width="40%" />
                 <Skeleton height={13} width="72%" />
@@ -85,102 +143,83 @@ export default function CastScreen() {
   if (!boot && lastError) {
     return (
       <Screen padded={false}>
-        <View style={styles.header}>
-          <Text style={[type.h1, { color: theme.text }]}>角色</Text>
-        </View>
+        {header}
         <ErrorState message={lastError} onRetry={() => void refresh()} />
       </Screen>
     );
   }
 
+  const nothing = orderedChars.length === 0 && filteredGroups.length === 0;
+
   return (
     <Screen padded={false}>
-      <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <Text style={[type.h1, { color: theme.text }]}>角色</Text>
-          <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
-            她们各自过着自己的日子
-          </Text>
-        </View>
-        {features.create_character ? (
-          <Pressable
-            onPress={openCreate}
-            hitSlop={space.sm}
-            accessibilityRole="button"
-            accessibilityLabel="创建角色"
-            style={[styles.addBtn, { borderColor: theme.line }]}
-          >
-            <Ionicons name="add" size={17} color={theme.text} />
-            <Text style={[type.meta, { color: theme.text, marginLeft: 2 }]}>新建</Text>
-          </Pressable>
+      {header}
+      {searchBox}
+      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+        {orderedChars.length > 0 ? (
+          <>
+            <Text style={[styles.sectionTitle, { color: theme.text2 }]}>她们</Text>
+            <View style={[styles.group, { backgroundColor: theme.surface }]}>
+              {orderedChars.map((c, i) => (
+                <CastRow
+                  key={c.id}
+                  c={c}
+                  active={c.id === activeId}
+                  last={i === orderedChars.length - 1}
+                  busy={activatingId === c.id}
+                  onPress={() => openProfile(c.id)}
+                  onLongPress={() => void onActivate(c)}
+                />
+              ))}
+            </View>
+          </>
         ) : null}
-      </View>
 
-      <ScrollView
-        contentContainerStyle={styles.body}
-        showsVerticalScrollIndicator={false}
-      >
-        {activeChar ? <Hero c={activeChar} onPress={() => openChat(activeChar.id)} /> : null}
-
-        <Section title="她们" count={others.length} />
-        {others.length === 0 ? (
-          <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-            <Text style={[type.body, { color: theme.text2 }]}>现在只有她一个人。</Text>
-            <Text style={[type.meta, { color: theme.text3, marginTop: 4 }]}>
-              等她们搬进来，这里会热闹一点。
-            </Text>
-          </View>
-        ) : (
-          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-            {others.map((c, i) => (
-              <CastRow
-                key={c.id}
-                c={c}
-                last={i === others.length - 1}
-                busy={activatingId === c.id}
-                onPress={() => openProfile(c.id)}
-                onLongPress={() => void onActivate(c)}
-              />
-            ))}
-          </View>
-        )}
-
-        <Section title="她身边的人" count={groups.length} />
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          {groups.map((g, i) => (
-            <GroupRow
-              key={g.room_id}
-              g={g}
-              last={i === groups.length - 1}
-              onPress={() => go(`/group/${g.room_id}`, () => showToast('这个还没连上，再试一次'))}
-              nameOf={(id) => characters.find((c) => c.id === id)?.name ?? ''}
-            />
-          ))}
-          <Pressable
-            onPress={() => go('/group/new', () => showToast('再等一下'))}
-            style={({ pressed }) => [
-              styles.row,
-              {
-                backgroundColor: pressed ? theme.surface2 : 'transparent',
-                borderTopWidth: groups.length ? StyleSheet.hairlineWidth : 0,
-                borderTopColor: theme.line,
-              },
-            ]}
-          >
-            <View style={[styles.plus, { borderColor: theme.line }]}>
-              <Ionicons name="add" size={20} color={theme.her} />
+        {filteredGroups.length > 0 || !q ? (
+          <>
+            <Text style={[styles.sectionTitle, { color: theme.text2 }]}>群聊</Text>
+            <View style={[styles.group, { backgroundColor: theme.surface }]}>
+              {filteredGroups.map((g, i) => (
+                <GroupRow
+                  key={g.room_id}
+                  g={g}
+                  last={i === filteredGroups.length - 1}
+                  onPress={() => go(`/group/${g.room_id}`, () => showToast('这个还没连上，再试一次'))}
+                  nameOf={(id) => characters.find((c) => c.id === id)?.name ?? ''}
+                />
+              ))}
+              <Pressable
+                onPress={() => go('/group/new', () => showToast('再等一下'))}
+                style={({ pressed }) => [
+                  styles.row,
+                  {
+                    backgroundColor: pressed ? '#E5E5E5' : 'transparent',
+                    borderTopWidth: filteredGroups.length ? StyleSheet.hairlineWidth : 0,
+                    borderTopColor: theme.line,
+                  },
+                ]}
+              >
+                <View style={[styles.plusCircle, { backgroundColor: theme.accent }]}>
+                  <Ionicons name="add" size={18} color="#FFFFFF" />
+                </View>
+                <Text style={[type.body, { color: theme.text, fontSize: 16.5, flex: 1 }]}>
+                  拉她们一起
+                </Text>
+                <Ionicons name="chevron-forward" size={16} color={theme.text3} />
+              </Pressable>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>拉她们一起</Text>
-              <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
-                把她们拉到一个屋子里
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={theme.text3} />
-          </Pressable>
-        </View>
+          </>
+        ) : null}
 
-        <View style={{ height: space.huge }} />
+        {nothing ? (
+          <View style={styles.noResult}>
+            <Text style={[type.meta, { color: theme.text3 }]}>没有找到相关联系人</Text>
+          </View>
+        ) : null}
+
+        <Text style={[type.meta, styles.footer, { color: theme.text3 }]}>
+          她们各自过着自己的日子
+        </Text>
       </ScrollView>
 
       {toast ? (
@@ -192,62 +231,16 @@ export default function CastScreen() {
   );
 }
 
-function Hero({ c, onPress }: { c: CharacterSummary; onPress: () => void }) {
-  const { theme, type } = useTheme();
-  // 1.3.0：Hero 不再用真人照片，改成「纸感信息卡」：信息卡头像 + 关系 + 一句话 + 去聊天。
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.hero, { backgroundColor: theme.surface, borderColor: theme.line }]}
-    >
-      <View style={styles.heroTop}>
-        <Avatar id={c.id} name={c.name} size={68} ring />
-        <View style={styles.heroMeta}>
-          <View style={styles.heroNameRow}>
-            <Text style={[styles.heroName, { color: theme.text }]} numberOfLines={1}>
-              {c.name}
-            </Text>
-            {c.relationship ? (
-              <Text style={[type.badge, { color: theme.text3 }]}>{c.relationship}</Text>
-            ) : null}
-          </View>
-          <Text style={[styles.heroTag, { color: theme.text2 }]} numberOfLines={2}>
-            {c.tagline || '她在这里'}
-          </Text>
-        </View>
-      </View>
-
-      <View style={[styles.heroFoot, { borderTopColor: theme.line }]}>
-        <Text style={[type.meta, { color: theme.text3 }]}>正在陪你的人</Text>
-        <View style={[styles.heroCta, { backgroundColor: theme.her }]}>
-          <Text style={styles.heroCtaText}>去聊天</Text>
-          <Ionicons name="arrow-forward" size={14} color="#1B1712" />
-        </View>
-      </View>
-    </Pressable>
-  );
-}
-
-function Section({ title, count }: { title: string; count: number }) {
-  const { theme, type } = useTheme();
-  return (
-    <View style={styles.section}>
-      <Text style={[type.meta, { color: theme.text3, letterSpacing: 0.6 }]}>{title}</Text>
-      {count > 0 ? (
-        <Text style={[type.meta, { color: theme.text3 }]}>{count}</Text>
-      ) : null}
-    </View>
-  );
-}
-
 function CastRow({
   c,
+  active,
   last,
   busy,
   onPress,
   onLongPress,
 }: {
   c: CharacterSummary;
+  active: boolean;
   last: boolean;
   busy: boolean;
   onPress: () => void;
@@ -261,36 +254,36 @@ function CastRow({
       delayLongPress={400}
       style={({ pressed }) => [
         styles.row,
-        {
-          backgroundColor: pressed ? theme.surface2 : 'transparent',
-          borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth,
-          borderBottomColor: theme.line,
-        },
+        { backgroundColor: pressed ? '#E5E5E5' : 'transparent' },
       ]}
     >
-      <Avatar id={c.id} name={c.name} size={48} online />
+      <Avatar id={c.id} name={c.name} size={44} online={active} />
       <View style={styles.rowBody}>
         <View style={styles.rowTop}>
-          <Text style={[type.body, { color: theme.text, fontSize: 16, fontWeight: '500' }]} numberOfLines={1}>
+          <Text style={[type.body, styles.rowName, { color: theme.text }]} numberOfLines={1}>
             {c.name}
           </Text>
           {c.relationship ? (
-            <Text style={[type.badge, { color: theme.text3 }]} numberOfLines={1}>
+            <Text style={[type.meta, { color: theme.text3, fontSize: 12 }]} numberOfLines={1}>
               {c.relationship}
             </Text>
           ) : null}
+          {active ? (
+            <View style={[styles.activeTag, { backgroundColor: theme.accentSoft }]}>
+              <Text style={[styles.activeTagText, { color: theme.accent }]}>正在陪你</Text>
+            </View>
+          ) : null}
         </View>
-        <Text style={[type.meta, { color: theme.text2, marginTop: 2 }]} numberOfLines={1}>
+        <Text style={[type.meta, styles.rowSub, { color: theme.text2 }]} numberOfLines={1}>
           {busy ? '正在过来…' : c.tagline || ''}
         </Text>
       </View>
       {c.unread > 0 ? (
-        <View style={[styles.unread, { backgroundColor: theme.her }]}>
+        <View style={[styles.unread, { backgroundColor: theme.danger }]}>
           <Text style={styles.unreadText}>{c.unread > 99 ? '99+' : c.unread}</Text>
         </View>
-      ) : (
-        <Ionicons name="chevron-forward" size={15} color={theme.text3} />
-      )}
+      ) : null}
+      {!last ? <View style={[styles.rowDivider, { backgroundColor: theme.line }]} /> : null}
     </Pressable>
   );
 }
@@ -312,130 +305,118 @@ function GroupRow({
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,
-        {
-          backgroundColor: pressed ? theme.surface2 : 'transparent',
-          borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth,
-          borderBottomColor: theme.line,
-        },
+        { backgroundColor: pressed ? '#E5E5E5' : 'transparent' },
       ]}
     >
       <View style={styles.stack}>
         {(g.avatar_stack || []).slice(0, 2).map((id, i) => (
           <View key={id} style={{ marginLeft: i === 0 ? 0 : -12 }}>
-            <Avatar id={id} name={nameOf(id)} size={30} />
+            <Avatar id={id} name={nameOf(id)} size={32} />
           </View>
         ))}
       </View>
       <View style={styles.rowBody}>
-        <Text style={[type.body, { color: theme.text, fontSize: 15, fontWeight: '500' }]} numberOfLines={1}>
+        <Text style={[type.body, styles.rowName, { color: theme.text }]} numberOfLines={1}>
           {g.name}
         </Text>
-        <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
+        <Text style={[type.meta, styles.rowSub, { color: theme.text2 }]} numberOfLines={1}>
           {g.member_count} 个人
         </Text>
       </View>
       {g.unread > 0 ? (
-        <View style={[styles.unread, { backgroundColor: theme.her }]}>
+        <View style={[styles.unread, { backgroundColor: theme.danger }]}>
           <Text style={styles.unreadText}>{g.unread}</Text>
         </View>
-      ) : (
-        <Ionicons name="chevron-forward" size={15} color={theme.text3} />
-      )}
+      ) : null}
+      {!last ? <View style={[styles.rowDivider, { backgroundColor: theme.line }]} /> : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: space.md, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
-  addBtn: {
+  header: {
+    height: 46,
+    paddingHorizontal: space.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerSide: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  headerTitle: { flex: 1, textAlign: 'center' },
+  searchWrap: { paddingHorizontal: space.sm, paddingBottom: space.sm },
+  searchBox: {
     height: 34,
-    paddingHorizontal: 12,
-    borderRadius: 17,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    position: 'relative',
+  },
+  searchPlaceholder: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 2,
+    gap: 6,
   },
-  body: { paddingBottom: space.huge },
-  hero: {
-    marginHorizontal: space.lg,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: 'hidden',
-  },
-  heroTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    padding: space.lg,
-  },
-  heroMeta: { flex: 1 },
-  heroNameRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
-  heroName: { fontSize: 22, fontWeight: '600', letterSpacing: 0.5 },
-  heroTag: { fontSize: 13, marginTop: 6, lineHeight: 19 },
-  heroFoot: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  searchInput: { flex: 1, fontSize: 14.5, paddingVertical: 0 },
+  body: { paddingBottom: 40 },
+  sectionTitle: {
+    fontSize: 12.5,
     paddingHorizontal: space.lg,
-    paddingVertical: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 14,
+    paddingBottom: 6,
   },
-  heroCta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-  },
-  heroCtaText: { color: '#1B1712', fontSize: 13, fontWeight: '600' },
-
-  section: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: space.xl,
-    marginBottom: space.sm,
-    marginHorizontal: space.xl,
-  },
-  card: {
-    marginHorizontal: space.lg,
-    borderRadius: radius.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: 'hidden',
-  },
-  emptyCard: {
-    marginHorizontal: space.lg,
-    padding: space.lg,
-    borderRadius: radius.card,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
+  group: { width: '100%' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 68,
-    paddingHorizontal: space.md,
-    gap: space.md,
+    minHeight: 62,
+    paddingHorizontal: space.lg,
+    gap: 12,
+    position: 'relative',
+  },
+  rowDivider: {
+    position: 'absolute',
+    left: 72,
+    right: 0,
+    bottom: 0,
+    height: StyleSheet.hairlineWidth,
   },
   rowBody: { flex: 1, minWidth: 0 },
-  rowTop: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  plus: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
+  rowTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  rowName: { fontSize: 16.5, fontWeight: '500' },
+  rowSub: { fontSize: 13.5, marginTop: 3 },
+  activeTag: { paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 3 },
+  activeTagText: { fontSize: 10.5, fontWeight: '600' },
+  plusCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stack: { flexDirection: 'row', width: 54, justifyContent: 'center' },
-  unread: { minWidth: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
-  unreadText: { color: '#FFF', fontSize: 10, fontWeight: '600' },
-  skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, height: 68 },
+  stack: { flexDirection: 'row', width: 52, justifyContent: 'center' },
+  unread: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 5,
+  },
+  unreadText: { color: '#FFFFFF', fontSize: 10, fontWeight: '600' },
+  skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 62 },
+  noResult: { paddingVertical: 48, alignItems: 'center' },
+  footer: { textAlign: 'center', marginTop: 24, letterSpacing: 0.4 },
   toast: {
     position: 'absolute',
-    bottom: space.huge,
+    bottom: 40,
     alignSelf: 'center',
     paddingHorizontal: 14,
     paddingVertical: 8,

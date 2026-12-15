@@ -174,7 +174,7 @@ Invoke-Step '登录测试账号' {
     Start-Sleep -Milliseconds 400
     Input-Text $env.Password
     if (-not (Tap-Text -Text '登录' -Retries 2)) { throw '未找到「登录」按钮' }
-    if (-not (Wait-For-Text '消息' -TimeoutSec $StepTimeoutSec)) { throw '登录后未进入首页' }
+    if (-not (Wait-For-Text '微信' -TimeoutSec $StepTimeoutSec)) { throw '登录后未进入首页' }
     [void](Screenshot '02-home' $OutDir)
     "已登录 $($env.Username)"
 }
@@ -185,7 +185,7 @@ Invoke-Step '进单聊' {
     if (-not (Tap-Text -Text $DirectSession -Retries 2 -DelaySec 1)) {
         if (-not (Tap-Text -Text '去找她' -Retries 2 -DelaySec 1)) { throw '进不了单聊（无会话行也无 presence 入口）' }
     }
-    if (-not (Wait-For-Text '说点什么' -TimeoutSec $StepTimeoutSec)) { throw '单聊输入框未出现' }
+    if (-not (Wait-For-EditText -TimeoutSec $StepTimeoutSec)) { throw '单聊输入框未出现' }
     [void](Screenshot '03-direct' $OutDir)
     '已进入单聊'
 }
@@ -202,7 +202,7 @@ Invoke-Step '重启后消息仍在' {
     Stop-App -Package $Package
     Start-Sleep -Seconds 1
     Launch-App -Package $Package
-    if (-not (Wait-For-Text '消息' -TimeoutSec $StepTimeoutSec)) { throw '重启后首页未出现' }
+    if (-not (Wait-For-Text '微信' -TimeoutSec $StepTimeoutSec)) { throw '重启后首页未出现' }
     if (-not (Tap-Text -Text $DirectSession -Retries 2 -DelaySec 1)) {
         if (-not (Tap-Text -Text '去找她' -Retries 2 -DelaySec 1)) { throw '重启后进不了单聊' }
     }
@@ -216,7 +216,7 @@ Invoke-Step '群会话发送 1 条' {
     Go-Back
     Start-Sleep -Seconds 1
     if (-not (Tap-Text -Text $GroupSession -Retries 3 -DelaySec 1)) { throw "群会话「$GroupSession」未定位到" }
-    if (-not (Wait-For-Text '说点什么' -TimeoutSec $StepTimeoutSec)) { throw '群输入框未出现' }
+    if (-not (Wait-For-EditText -TimeoutSec $StepTimeoutSec)) { throw '群输入框未出现' }
     Send-Message "smoke-$RunId-g"
     Start-Sleep -Seconds 3
     [void](Screenshot '06-group' $OutDir)
@@ -227,13 +227,17 @@ Invoke-Step '群会话发送 1 条' {
 Invoke-Step '生活页' {
     Go-Back
     Start-Sleep -Seconds 1
-    if (-not (Tap-Text -Text '生活' -Retries 3 -Exact)) { throw '「生活」tab 未定位到' }
-    if (-not (Wait-For-Text '今天的事' -TimeoutSec $StepTimeoutSec)) { throw '生活页签名缺失' }
+    if (-not (Tap-Text -Text '发现' -Retries 3 -Exact)) { throw '「发现」tab 未定位到' }
+    Start-Sleep -Milliseconds 800
+    if (-not (Tap-Text -Text '她的生活' -Retries 3 -Exact)) { throw '发现页「她的生活」未定位到' }
+    if (-not (Wait-For-Text '此刻' -TimeoutSec $StepTimeoutSec)) { throw '生活页签名缺失' }
     [void](Screenshot '07-life' $OutDir)
     '生活页 OK'
 }
 
 Invoke-Step '我页' {
+    Go-Back
+    Start-Sleep -Seconds 1
     if (-not (Tap-Text -Text '我' -Retries 3 -Exact)) { throw '「我」tab 未定位到' }
     if (-not (Wait-For-Text '关于我' -TimeoutSec $StepTimeoutSec)) { throw '我页签名缺失' }
     [void](Screenshot '08-me' $OutDir)

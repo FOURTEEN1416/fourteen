@@ -18,6 +18,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Alert,
   Modal,
   Platform,
@@ -43,6 +44,7 @@ import {
 import { getBaseUrl, refreshBaseUrl } from '../../api/client';
 import { getSavedApiBase, isValidApiBase, setApiBase } from '../../api/base';
 import { bindDevice } from '../../lib/notifications';
+import { ME_AVATAR } from '../../lib/meAvatar';
 import { useAppNavigate } from '../../navigation/appNavigate';
 import { Divider, Screen } from '../../components/ui';
 import { useApp } from '../../store/appStore';
@@ -361,29 +363,16 @@ export default function MeScreen() {
 
   return (
     <Screen scroll padded={false}>
-      <View style={styles.header}>
-        <Text style={[type.h1, { color: theme.text }]}>我</Text>
-        <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
-          把这里当成只属于你的地方
-        </Text>
-      </View>
-
-      <View
-        style={[
-          styles.profile,
-          { backgroundColor: theme.surface, borderColor: theme.line },
-        ]}
-      >
-        <View style={[styles.meTile, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
-          <Text style={{ color: theme.her, fontSize: 22, fontWeight: '500' }}>
-            {meName.slice(0, 1)}
-          </Text>
-        </View>
+      <View style={[styles.profile, { backgroundColor: theme.surface }]}>
+        <Image source={ME_AVATAR} style={styles.meAvatar} />
         <View style={{ flex: 1 }}>
-          <Text style={[type.title, { color: theme.text, fontSize: 20 }]} numberOfLines={1}>
+          <Text style={[type.title, { color: theme.text, fontSize: 21, fontWeight: '600' }]} numberOfLines={1}>
             {meName}
           </Text>
-          <Text style={[type.meta, { color: theme.text2, marginTop: 3 }]} numberOfLines={1}>
+          <Text style={[type.meta, { color: theme.text2, marginTop: 5, fontSize: 14 }]} numberOfLines={1}>
+            {`微信号：${boot?.user?.username || meName}`}
+          </Text>
+          <Text style={[type.meta, { color: theme.text3, marginTop: 3 }]} numberOfLines={1}>
             {status?.intimacy?.days_together
               ? `她陪了你 ${status.intimacy.days_together} 天`
               : [profile?.city, profile?.occupation].filter((x) => !!x && String(x).trim()).join(' · ') ||
@@ -410,11 +399,7 @@ export default function MeScreen() {
         ]}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-          <View style={[styles.meTile, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
-            <Text style={{ color: theme.her, fontSize: 20, fontWeight: '500' }}>
-              {(profile?.nickname || meName).slice(0, 1)}
-            </Text>
-          </View>
+          <Image source={ME_AVATAR} style={styles.aboutAvatar} />
           <View style={{ flex: 1 }}>
             <Text style={[type.body, { color: theme.text, fontSize: 16, fontWeight: '500' }]} numberOfLines={1}>
               {profile?.nickname || meName}
@@ -790,12 +775,12 @@ const styles = StyleSheet.create({
   profile: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginHorizontal: space.lg,
-    padding: space.lg,
-    gap: space.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: radius.card ?? 12,
+    paddingHorizontal: 20,
+    paddingVertical: 22,
+    gap: 14,
   },
+  meAvatar: { width: 64, height: 64, borderRadius: 6 },
+  aboutAvatar: { width: 46, height: 46, borderRadius: 4 },
   meTile: {
     width: 56,
     height: 56,
@@ -805,16 +790,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   section: {
-    marginTop: space.xl,
-    marginBottom: space.sm,
-    marginHorizontal: space.xl,
-    letterSpacing: 0.6,
+    marginTop: 18,
+    marginBottom: 6,
+    marginHorizontal: space.lg,
+    letterSpacing: 0.2,
   },
   card: {
-    marginHorizontal: space.lg,
-    marginBottom: space.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: radius.card ?? 12,
+    marginHorizontal: 0,
+    marginBottom: 8,
     overflow: 'hidden',
   },
   groupTitle: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.xs, letterSpacing: 0.4 },
@@ -866,7 +849,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E7E2D9',
+    borderTopColor: '#E5E5E5',
   },
   row: {
     height: 52,

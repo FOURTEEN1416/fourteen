@@ -8,11 +8,12 @@
  */
 
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { ChatMessage } from './model';
 import { bodyText, isRecalled } from './model';
+import { ME_AVATAR } from '../../lib/meAvatar';
 import { PortraitAvatar } from './PortraitAvatar';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
@@ -68,12 +69,12 @@ export function MessageBubble({
     <View
       style={[
         styles.row,
-        { justifyContent: mine ? 'flex-end' : 'flex-start', marginTop: tail ? space.sm : 2 },
+        { justifyContent: mine ? 'flex-end' : 'flex-start', marginTop: tail ? 10 : 3 },
       ]}
     >
       {!mine ? (
         <View style={styles.avatarCol}>
-          {kind === 'multi' && showAvatar ? (
+          {showAvatar ? (
             <PortraitAvatar cid={msg.characterId} name={msg.name} size={40} />
           ) : null}
         </View>
@@ -169,14 +170,21 @@ export function MessageBubble({
           </View>
         ) : null}
       </View>
+
+      {mine ? (
+        <View style={styles.avatarCol}>
+          {showAvatar ? <Image source={ME_AVATAR} style={styles.meAvatar} /> : null}
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  avatarCol: { width: 40 },
-  bubbleCol: { maxWidth: '76%', flexShrink: 1, minWidth: 0 },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingHorizontal: 12 },
+  avatarCol: { width: 40, height: 40 },
+  meAvatar: { width: 40, height: 40, borderRadius: 4 },
+  bubbleCol: { maxWidth: '72%', flexShrink: 1, minWidth: 0 },
   name: { marginBottom: 4, marginLeft: 2 },
   quote: {
     flexDirection: 'row',
@@ -191,7 +199,7 @@ const styles = StyleSheet.create({
   bubble: {
     paddingHorizontal: 12,
     paddingVertical: 9,
-    borderRadius: radius.bubble,
+    borderRadius: 4,
     maxWidth: '100%',
     flexShrink: 1,
   },

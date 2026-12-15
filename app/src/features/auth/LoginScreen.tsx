@@ -295,7 +295,7 @@ export default function LoginScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={[styles.hero, { backgroundColor: theme.bg }]}>
+          <View style={[styles.hero, { backgroundColor: theme.surface }]}>
             <Text style={[styles.wordmark, { color: theme.text2 }]}>唯一的你</Text>
 
             <View style={styles.heroCopy}>
@@ -306,7 +306,7 @@ export default function LoginScreen() {
             <View style={[styles.heroRule, { backgroundColor: theme.line }]} />
           </View>
 
-          <View style={[styles.sheet, { backgroundColor: theme.bg }]}>
+          <View style={[styles.sheet, { backgroundColor: theme.surface }]}>
             {mode === 'register' ? (
               <>
                 <Field
@@ -472,7 +472,7 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { flexGrow: 1, backgroundColor: '#F6F3ED' },
+  page: { flexGrow: 1, backgroundColor: '#FFFFFF' },
   hero: {
     height: 470,
     width: '100%',

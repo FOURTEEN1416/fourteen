@@ -250,3 +250,15 @@ function Find-EditText {
     }
     return $null
 }
+
+<# 轮询等待页面出现任意输入框（EditText）；微信式输入栏无占位文字时用它。 #>
+function Wait-For-EditText {
+    param([int]$TimeoutSec = 15)
+
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        if ($null -ne (Find-EditText)) { return $true }
+        Start-Sleep -Seconds 1
+    }
+    return $false
+}

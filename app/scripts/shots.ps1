@@ -146,29 +146,29 @@ Tap $fields[1].X $fields[1].Y
 Start-Sleep -Milliseconds 500
 Input-Text $cred.Password
 [void](Tap-Text -Text '进去' -Retries 3 -DelaySec 1)
-if (-not (Wait-For-Text '消息' -TimeoutSec 25)) { throw '登录后没进首页' }
+if (-not (Wait-For-Text '微信' -TimeoutSec 25)) { throw '登录后没进首页' }
 Start-Sleep -Seconds 3
 
 # 02 消息页：presence 卡（她现在 / 去找她）+ 会话列表
-Invoke-Capture '02-messages' @('她现在', '去找她') '消息页 presence 卡 + 会话'
+Invoke-Capture '02-messages' @('微信', '搜索') '微信会话列表'
 
 # 03 单聊：真实新风格对话
 Tap-Required $DirectSession '消息页会话行'
-Assert-Page -Name '03-direct-chat' -Signatures @('说点什么')
-Invoke-Capture '03-direct-chat' @('说点什么', '十四') "单聊 $DirectSession"
+Assert-Page -Name '03-direct-chat' -Signatures @($DirectSession)
+Invoke-Capture '03-direct-chat' @($DirectSession) "单聊 $DirectSession"
 
 # 04 多人会话
 Go-Back
 Start-Sleep -Seconds $SettleSec
 Tap-Required $GroupSession '消息页群会话行'
-Assert-Page -Name '04-group' -Signatures @('说点什么')
-Invoke-Capture '04-group' @('说点什么', $GroupSession) "群 $GroupSession"
+Assert-Page -Name '04-group' -Signatures @($GroupSession)
+Invoke-Capture '04-group' @($GroupSession) "群 $GroupSession"
 Go-Back
 Start-Sleep -Seconds $SettleSec
 
 # 05 发现页（微信式分组：她的生活 / 她的日常）——生活不再是底部 Tab
 Tap-Required '发现' '底部 tab'
-Invoke-Capture '05-discover' @('发现', '她的生活', '她的日常') '发现页'
+Invoke-Capture '05-discover' @('发现', '朋友圈', '她的生活') '发现页'
 
 # 06 她的生活：从发现页第一行进（栈页，带返回）
 Tap-Required '她的生活' '发现页第一行'
@@ -177,14 +177,14 @@ Go-Back
 Start-Sleep -Seconds $SettleSec
 
 # 07 她的日常（朋友圈）：从发现页第二行进，不用深链
-Tap-Required '她的日常' '发现页第二行'
-Invoke-Capture '07-moments' @('她的日常', '说点什么') '朋友圈（从发现页进入）'
+Tap-Required '朋友圈' '发现页第一行'
+Invoke-Capture '07-moments' @('十四') '朋友圈（从发现页进入）'
 Go-Back
 Start-Sleep -Seconds $SettleSec
 
 # 08 角色页：Hero（信息卡 + 正在陪你的人）
-Tap-Required '角色' '底部 tab'
-Invoke-Capture '08-character' @('正在陪你的人', '去聊天') '角色页 Hero'
+Tap-Required '通讯录' '底部 tab'
+Invoke-Capture '08-character' @('她们', '群聊') '通讯录页'
 
 # 12 创建角色：点「新建」进「带一个她回来」
 Tap-Required '新建' '角色页新建入口'

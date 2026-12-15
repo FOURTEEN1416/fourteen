@@ -592,7 +592,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
         kind: 'msg',
         key: m.key,
         msg: m,
-        showAvatar: !inGroup,
+        showAvatar: true,
         showName: !inGroup,
         inGroup,
       });
@@ -694,7 +694,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
           draftKey={threadId}
           disabled={sending}
           sending={sending}
-          placeholder="说点什么…"
+          placeholder=""
         />
 
         <PlusPanel

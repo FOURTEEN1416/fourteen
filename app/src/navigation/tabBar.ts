@@ -12,9 +12,9 @@ export function floatingTabBarStyle(theme: Theme, width: number) {
     backgroundColor: '#F7F7F7',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: theme.hair,
-    height: 64,
+    height: 58,
     paddingTop: 4,
-    paddingBottom: 6,
+    paddingBottom: 4,
     elevation: 0,
     shadowOpacity: 0,
   };
