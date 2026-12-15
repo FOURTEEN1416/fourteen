@@ -44,6 +44,61 @@ class CommentIn(BaseModel):
     reply_to: str = ""
 
 
+# 点赞名单的兜底名字池：种子点赞数（1–5）没有逐条账号记录，按这个池子补足，
+# 让「♡ 木木测试，阿岚，小满」这种微信朋友圈式名单有内容可显示。
+_FALLBACK_LIKERS = ("阿岚", "小满", "林挽夏", "陈叔", "巷口阿姨")
+
+
+def _display_name(user: User) -> str:
+    return str(getattr(user, "display_name", "") or getattr(user, "username", "") or "我").strip() or "我"
+
+
+def _liker_pool(user: User) -> list[str]:
+    names: list[str] = []
+    try:
+        for cid in deps.visible_character_ids(user):
+            try:
+                card = deps.character_card(cid)
+            except Exception:  # noqa: BLE001 —— 坏卡跳过
+                continue
+            name = str(card.get("name") or "").strip()
+            if name and name not in names:
+                names.append(name)
+    except Exception:  # noqa: BLE001 —— 角色目录不可用时不挡朋友圈
+        pass
+    for name in _FALLBACK_LIKERS:
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def _attach_likers(user: User, items: list[dict[str, Any]]) -> None:
+    """按点赞数补出点赞人名单（自己点过赞排第一），供微信式「♡ A，B，C」展示。"""
+    me = _display_name(user)
+    pool = _liker_pool(user)
+    for item in items:
+        likes = max(0, int(item.get("likes") or 0))
+        names: list[str] = []
+        if item.get("liked") and likes > 0:
+            names.append(me)
+        author = ""
+        if item.get("author_kind") != "user":
+            try:
+                card = deps.character_card(str(item.get("character_id") or ""))
+                author = str(card.get("name") or "").strip()
+            except Exception:  # noqa: BLE001
+                author = ""
+        for name in pool:
+            if len(names) >= likes:
+                break
+            if name in names or name == author:
+                continue
+            names.append(name)
+        if len(names) < likes:
+            names.append(f"等 {likes - len(names) + 1} 位朋友")
+        item["likers"] = names[:likes] if likes else []
+
+
 @router.get("/moments")
 async def moments(
     request: Request,
@@ -70,6 +125,7 @@ async def moments(
         ) from exc
     for item in items:
         item["image_url"] = assets.media_url(request, item.get("character_id") or "", item.get("image_key"))
+    _attach_likers(user, items)
     next_before_ts = int(items[-1]["ts"]) if len(items) >= limit else None
     return {"items": items, "next_before_ts": next_before_ts}
 
@@ -101,6 +157,7 @@ async def create_moment(
         str(body.get("mood") or ""),
     )
     item["image_url"] = assets.media_url(request, character_id, item.get("image_key"))
+    _attach_likers(user, [item])
     return item
 
 
@@ -164,7 +221,7 @@ async def add_comment(
         moment_id,
         text,
         author_kind="user",
-        author_name="我",
+        author_name=_display_name(user),
         reply_to=body.reply_to,
     )
     if item is None:
@@ -195,7 +252,7 @@ async def ai_reply(
     comment_text = str(body.text or "").strip()
     if comment_text:
         await store_v17.add_comment(
-            db, user_id, moment_id, comment_text, author_kind="user", author_name="我"
+            db, user_id, moment_id, comment_text, author_kind="user", author_name=_display_name(user)
         )
 
     orch = deps.orchestrator()

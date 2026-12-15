@@ -1,19 +1,27 @@
 /**
- * 朋友圈单条动态：作者 / 正文 / 无脸配图 / 地点心情 / 点赞与评论入口 / 可展开评论区。
+ * 微信朋友圈式单条动态（2026-12-15 视觉重做）。
  *
- * 评论区职责：拉取评论、发评论、「让她回一句」（AI 气泡依次落为她的评论）。
- * 点赞与删除由列表层统一做乐观更新 / 回滚，本组件只发事件。
+ * 结构对齐微信朋友圈：
+ * 方形头像 + 昵称（#576B95）+ 正文（长文折叠「全文」）+ 单图 + 地点 +
+ * 时间/删除 + 右侧「···」按钮（弹出深色 赞 | 评论 气泡）+ 灰底赞评块
+ * （「♡ 名单」与「名字：评论」内联排版）+ 底部评论输入条（发送 / 让她回一句）。
+ *
+ * 点赞与删除由列表层统一做乐观更新 / 回滚；评论由本组件维护，随动态一次下发。
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,44 +31,56 @@ import {
   aiReplyMoment,
   getMomentComments,
 } from '../../api/appApi';
+import { Avatar } from '../../components/Avatar';
 import { characterImage } from '../../lib/characterImage';
 import type { AppMoment, AppMomentComment, CharacterPhotoKey } from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
-import { radius, space, touch } from '../../theme/tokens';
-import { relative } from '../world/format';
+import { momentPalette, wechatTime } from './palette';
 
 interface Props {
   moment: AppMoment;
   cid: string;
   authorName: string;
+  myName: string;
+  isMe: boolean;
   onLike: (moment: AppMoment) => void;
-  onLongPress: (moment: AppMoment) => void;
+  onDelete: (moment: AppMoment) => void;
 }
 
-function commentFallback(id: string, momentId: string, text: string, ts: number): AppMomentComment {
-  return {
-    id,
-    moment_id: momentId,
-    author_kind: 'character',
-    author_name: '她',
-    text,
-    reply_to: '',
-    ts,
-  };
-}
+const POPUP_W = 148;
+const POPUP_H = 40;
 
-export default function MomentItem({ moment, cid, authorName, onLike, onLongPress }: Props) {
-  const { theme, type } = useTheme();
-  const [expanded, setExpanded] = useState(false);
-  const [comments, setComments] = useState<AppMomentComment[]>([]);
-  const [commentsLoaded, setCommentsLoaded] = useState(false);
+export default function MomentItem({
+  moment,
+  cid,
+  authorName,
+  myName,
+  isMe,
+  onLike,
+  onDelete,
+}: Props) {
+  const { theme } = useTheme();
+  const P = momentPalette(theme);
+  const { width: winW, height: winH } = useWindowDimensions();
+
+  const [expandedText, setExpandedText] = useState(false);
+  const [comments, setComments] = useState<AppMomentComment[]>(moment.comments ?? []);
+  const [commentsLoaded, setCommentsLoaded] = useState(Array.isArray(moment.comments));
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentsError, setCommentsError] = useState<string | null>(null);
+
+  const [actionOpen, setActionOpen] = useState(false);
+  const [popup, setPopup] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+
+  const [commentOpen, setCommentOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
+
   const [remoteImageFailed, setRemoteImageFailed] = useState(false);
   const [localImageFailed, setLocalImageFailed] = useState(false);
+  const actionRef = useRef<any>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const loadComments = useCallback(async () => {
     setCommentsLoading(true);
@@ -76,25 +96,24 @@ export default function MomentItem({ moment, cid, authorName, onLike, onLongPres
     }
   }, [moment.id]);
 
-  // 只在展开后拉一次：空评论也算「拉过了」。否则 comments.length === 0 会让
-  // 加载完成后的状态回到初始条件，effect 再次触发，形成请求风暴直到 429。
+  const openActions = () => {
+    setActionOpen(true);
+    actionRef.current?.measureInWindow((x: number, y: number, w: number, h: number) =>
+      setPopup({ x, y, w, h }),
+    );
+  };
+
+  const openComment = () => {
+    setCommentOpen(true);
+    if (!commentsLoaded && !commentsLoading && !commentsError) void loadComments();
+  };
+
+  // Modal 里的 autoFocus 在 Android 上常不生效：等弹层挂载后手动 focus。
   useEffect(() => {
-    if (expanded && !commentsLoaded && !commentsLoading && !commentsError) {
-      void loadComments();
-    }
-  }, [expanded, commentsLoaded, commentsLoading, commentsError, loadComments]);
-
-  const toggleComments = () => setExpanded((prev) => !prev);
-
-  // 配图只认无脸场景（life-*）或服务端给的 image_url；远程图挂了回退本地素材，本地也挂才隐藏。
-  const localImageSource =
-    moment.image_key && moment.image_key.startsWith('life-')
-      ? characterImage(cid, moment.image_key as CharacterPhotoKey)
-      : null;
-  const remoteImageSource =
-    moment.image_url && !remoteImageFailed ? { uri: moment.image_url } : null;
-  const imageSource =
-    remoteImageSource ?? (localImageFailed ? null : localImageSource);
+    if (!commentOpen) return;
+    const t = setTimeout(() => inputRef.current?.focus(), 180);
+    return () => clearTimeout(t);
+  }, [commentOpen]);
 
   const sendComment = async () => {
     const text = draft.trim();
@@ -104,8 +123,9 @@ export default function MomentItem({ moment, cid, authorName, onLike, onLongPres
       const res = await addMomentComment(moment.id, text);
       setComments((prev) => [...prev, res]);
       setDraft('');
+      setCommentOpen(false);
     } catch (err) {
-      Alert.alert('没发出去', err instanceof Error ? err.message : '再试一次。');
+      Alert.alert('评论没发出去', err instanceof Error ? err.message : '再试一次。');
     } finally {
       setSending(false);
     }
@@ -117,16 +137,18 @@ export default function MomentItem({ moment, cid, authorName, onLike, onLongPres
     setAiBusy(true);
     try {
       const res = await aiReplyMoment(moment.id, text);
-      const additions: AppMomentComment[] = [];
-      if (res.comment) additions.push(res.comment);
-      const now = Math.floor(Date.now() / 1000);
-      res.bubbles.forEach((b, idx) => {
-        additions.push(
-          commentFallback(`${moment.id}-ai-${now}-${idx}`, moment.id, b, now),
-        );
-      });
-      setComments((prev) => [...prev, ...additions]);
       setDraft('');
+      setCommentOpen(false);
+      // 后端会同时落「我的评论 + 她的回复」，优先以服务端列表为准。
+      try {
+        const list = await getMomentComments(moment.id);
+        setComments(list.items ?? []);
+        setCommentsLoaded(true);
+      } catch {
+        const extra: AppMomentComment[] = [];
+        if (res.comment) extra.push(res.comment);
+        if (extra.length > 0) setComments((prev) => [...prev, ...extra]);
+      }
     } catch (err) {
       Alert.alert('她暂时没接上', err instanceof Error ? err.message : '再试一次。');
     } finally {
@@ -134,220 +156,419 @@ export default function MomentItem({ moment, cid, authorName, onLike, onLongPres
     }
   };
 
+  // 配图只认无脸场景（life-*）或服务端给的 image_url；远程挂了回退本地素材。
+  const localImageSource =
+    moment.image_key && moment.image_key.startsWith('life-')
+      ? characterImage(cid, moment.image_key as CharacterPhotoKey)
+      : null;
+  const remoteImageSource =
+    moment.image_url && !remoteImageFailed ? { uri: moment.image_url } : null;
+  const imageSource = remoteImageSource ?? (localImageFailed ? null : localImageSource);
+
+  const longText = moment.text.length > 120;
   const placeMood = [moment.place, moment.mood].filter(Boolean).join(' · ');
-  const commentCount = moment.comment_count ?? comments.length;
+  const commentCount = Math.max(moment.comment_count ?? 0, comments.length);
+  const hasInteract = moment.likes > 0 || commentCount > 0 || comments.length > 0;
+  const likersText =
+    moment.likers && moment.likers.length > 0
+      ? moment.likers.join('，')
+      : moment.likes > 0
+        ? `${moment.likes} 人觉得赞`
+        : '';
+
+  const popupLeft = popup
+    ? Math.max(8, Math.min(popup.x + popup.w - POPUP_W, winW - POPUP_W - 8))
+    : 8;
+  const popupTop = popup
+    ? popup.y + popup.h + 6 + POPUP_H > winH - 32
+      ? Math.max(12, popup.y - POPUP_H - 6)
+      : popup.y + popup.h + 6
+    : 80;
 
   return (
-    <Pressable
-      style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}
-      onLongPress={() => onLongPress(moment)}
-      delayLongPress={400}
-    >
-      {/* 作者行 */}
-      <View style={styles.authorRow}>
-        <View style={[styles.avatar, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
-          <Text style={[type.body, { color: theme.her, fontWeight: '600' }]} numberOfLines={1}>
-            {authorName.trim().slice(0, 1) || '她'}
-          </Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={[type.body, { color: theme.text, fontSize: 15, fontWeight: '500' }]} numberOfLines={1}>
-            {authorName}
-          </Text>
-          <Text style={[type.meta, { color: theme.text3, marginTop: 1 }]} numberOfLines={1}>
-            {relative(moment.ts)}
-          </Text>
-        </View>
+    <View style={[styles.row, { borderBottomColor: P.divider }]}>
+      <View style={styles.avatarCol}>
+        {isMe ? (
+          <View style={[styles.meAvatar, { backgroundColor: P.meAvatarBg }]}>
+            <Text style={[styles.meAvatarText, { color: P.meAvatarText }]}>
+              {(myName || '我').trim().slice(0, 1)}
+            </Text>
+          </View>
+        ) : (
+          <Avatar id={cid} name={authorName} size={42} radius={4} />
+        )}
       </View>
 
-      {/* 正文 */}
-      {moment.text ? (
-        <Text style={[type.body, { color: theme.text, lineHeight: 23, marginTop: space.sm }]}>
-          {moment.text}
+      <View style={styles.content}>
+        <Text style={[styles.name, { color: P.link }]} numberOfLines={1}>
+          {authorName}
         </Text>
-      ) : null}
 
-      {/* 无脸配图（仅生活场景 key） */}
-      {imageSource ? (
-        <Image
-          source={imageSource}
-          style={styles.image}
-          resizeMode="cover"
-          onError={() => {
-            if (remoteImageSource) setRemoteImageFailed(true);
-            else setLocalImageFailed(true);
-          }}
-        />
-      ) : null}
-
-      {placeMood ? (
-        <Text style={[type.meta, { color: theme.text3, marginTop: space.sm }]} numberOfLines={1}>
-          {placeMood}
-        </Text>
-      ) : null}
-
-      {/* 点赞 / 评论入口 */}
-      <View style={styles.footer}>
-        <Pressable
-          onPress={() => onLike(moment)}
-          hitSlop={space.sm}
-          accessibilityRole="button"
-          accessibilityLabel={moment.liked ? '取消喜欢' : '喜欢'}
-          style={styles.actionBtn}
-        >
-          <Ionicons
-            name={moment.liked ? 'heart' : 'heart-outline'}
-            size={17}
-            color={moment.liked ? theme.her : theme.text3}
-          />
-          <Text style={[type.meta, { color: moment.liked ? theme.her : theme.text3 }]}>
-            {moment.likes > 0 ? moment.likes : ''}
-          </Text>
-        </Pressable>
-
-        <Pressable
-          onPress={toggleComments}
-          hitSlop={space.sm}
-          accessibilityRole="button"
-          accessibilityLabel="评论"
-          style={styles.actionBtn}
-        >
-          <Ionicons name="chatbubble-outline" size={16} color={theme.text3} />
-          <Text style={[type.meta, { color: theme.text3 }]}>
-            {commentCount > 0 ? commentCount : '评论'}
-          </Text>
-        </Pressable>
-      </View>
-
-      {/* 评论区（可展开） */}
-      {expanded ? (
-        <View style={[styles.comments, { borderTopColor: theme.line }]}>
-          {commentsLoading ? (
-            <View style={styles.commentsStatus}>
-              <ActivityIndicator size="small" color={theme.accent} />
-            </View>
-          ) : commentsError ? (
-            <View style={styles.commentsStatus}>
-              <Text style={[type.meta, { color: theme.danger }]}>{commentsError}</Text>
-              <Pressable
-                onPress={() => {
-                  setCommentsError(null);
-                  void loadComments();
-                }}
-                hitSlop={space.sm}
-              >
-                <Text style={[type.meta, { color: theme.her }]}>重试</Text>
+        {moment.text ? (
+          <>
+            <Text
+              style={[styles.body, { color: P.text }]}
+              numberOfLines={longText && !expandedText ? 6 : undefined}
+            >
+              {moment.text}
+            </Text>
+            {longText ? (
+              <Pressable onPress={() => setExpandedText((v) => !v)} hitSlop={6}>
+                <Text style={[styles.moreText, { color: P.link }]}>
+                  {expandedText ? '收起' : '全文'}
+                </Text>
               </Pressable>
-            </View>
-          ) : comments.length === 0 ? (
-            <Text style={[type.meta, { color: theme.text3 }]}>还没有评论，先说一句。</Text>
-          ) : (
-            comments.map((c) => (
-              <View key={c.id} style={styles.commentRow}>
-                <Text style={[type.meta, { color: c.author_kind === 'character' ? theme.her : theme.text2 }]}>
-                  {c.author_name}
-                </Text>
-                <Text style={[type.body, { color: theme.text, flex: 1, lineHeight: 21 }]}>
-                  {c.text}
-                </Text>
-              </View>
-            ))
-          )}
+            ) : null}
+          </>
+        ) : null}
 
-          {/* 评论输入：发送 + 让她回一句 */}
-          <View style={styles.commentInputRow}>
+        {imageSource ? (
+          <Image
+            source={imageSource}
+            style={styles.image}
+            resizeMode="cover"
+            onError={() => {
+              if (remoteImageSource) setRemoteImageFailed(true);
+              else setLocalImageFailed(true);
+            }}
+          />
+        ) : null}
+
+        {placeMood ? (
+          <Text style={[styles.place, { color: P.link }]} numberOfLines={1}>
+            {placeMood}
+          </Text>
+        ) : null}
+
+        <View style={styles.actionRow}>
+          <Text style={[styles.time, { color: P.sub }]}>{wechatTime(moment.ts)}</Text>
+          {isMe ? (
+            <Pressable onPress={() => onDelete(moment)} hitSlop={8} accessibilityLabel="删除">
+              <Text style={[styles.time, { color: P.link, marginLeft: 12 }]}>删除</Text>
+            </Pressable>
+          ) : null}
+          <View style={{ flex: 1 }} />
+          <Pressable
+            ref={actionRef}
+            onPress={openActions}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="赞和评论"
+            style={[styles.moreBtn, { backgroundColor: P.block }]}
+          >
+            <View style={[styles.moreDot, { backgroundColor: P.link }]} />
+            <View style={[styles.moreDot, { backgroundColor: P.link }]} />
+          </Pressable>
+        </View>
+
+        {hasInteract ? (
+          <View style={[styles.block, { backgroundColor: P.block }]}>
+            {moment.likes > 0 ? (
+              <View style={styles.likeRow}>
+                <Pressable
+                  onPress={() => onLike(moment)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={moment.liked ? '取消赞' : '赞'}
+                >
+                  <Ionicons
+                    name={moment.liked ? 'heart' : 'heart-outline'}
+                    size={14}
+                    color={P.link}
+                  />
+                </Pressable>
+                <Text style={[styles.likeNames, { color: P.link }]}>{likersText}</Text>
+              </View>
+            ) : null}
+
+            {moment.likes > 0 && commentCount > 0 ? (
+              <View style={[styles.blockDivider, { backgroundColor: P.divider }]} />
+            ) : null}
+
+            {commentsLoading ? (
+              <View style={styles.commentsStatus}>
+                <ActivityIndicator size="small" color={P.sub} />
+              </View>
+            ) : commentsError ? (
+              <View style={styles.commentsStatus}>
+                <Text style={[styles.commentText, { color: P.sub }]}>{commentsError}</Text>
+                <Pressable
+                  onPress={() => {
+                    setCommentsError(null);
+                    void loadComments();
+                  }}
+                  hitSlop={8}
+                >
+                  <Text style={[styles.commentText, { color: P.link, marginLeft: 8 }]}>重试</Text>
+                </Pressable>
+              </View>
+            ) : (
+              comments.map((c) => {
+                const target = c.reply_to ? comments.find((x) => x.id === c.reply_to) : null;
+                const who =
+                  c.author_name || (c.author_kind === 'user' ? myName || '我' : authorName);
+                return (
+                  <Text key={c.id} style={[styles.commentText, { color: P.text }]}>
+                    <Text style={{ color: P.link, fontWeight: '500' }}>{who}</Text>
+                    {target ? (
+                      <Text style={{ color: P.text }}>
+                        {' 回复 '}
+                        <Text style={{ color: P.link, fontWeight: '500' }}>
+                          {target.author_name || '她'}
+                        </Text>
+                      </Text>
+                    ) : null}
+                    <Text style={{ color: P.text }}>{`：${c.text}`}</Text>
+                  </Text>
+                );
+              })
+            )}
+          </View>
+        ) : null}
+      </View>
+
+      {/* 微信式深色 赞 | 评论 气泡 */}
+      <Modal
+        transparent
+        visible={actionOpen}
+        animationType="fade"
+        onRequestClose={() => setActionOpen(false)}
+      >
+        <Pressable style={styles.popupBackdrop} onPress={() => setActionOpen(false)}>
+          <View
+            style={[
+              styles.popup,
+              { backgroundColor: P.popupBg, left: popupLeft, top: popupTop },
+            ]}
+          >
+            <Pressable
+              style={styles.popupBtn}
+              onPress={() => {
+                setActionOpen(false);
+                onLike(moment);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={moment.liked ? '取消赞' : '赞'}
+            >
+              <Ionicons
+                name={moment.liked ? 'heart' : 'heart-outline'}
+                size={15}
+                color={P.popupText}
+              />
+              <Text style={[styles.popupText, { color: P.popupText }]}>
+                {moment.liked ? '取消' : '赞'}
+              </Text>
+            </Pressable>
+            <View style={styles.popupDivider} />
+            <Pressable
+              style={styles.popupBtn}
+              onPress={() => {
+                setActionOpen(false);
+                openComment();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="评论"
+            >
+              <Ionicons name="chatbubble-outline" size={14} color={P.popupText} />
+              <Text style={[styles.popupText, { color: P.popupText }]}>评论</Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Modal>
+
+      {/* 微信式底部评论输入条 */}
+      <Modal
+        transparent
+        visible={commentOpen}
+        animationType="fade"
+        onRequestClose={() => setCommentOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.commentModal}
+        >
+          <Pressable style={styles.commentBackdrop} onPress={() => setCommentOpen(false)} />
+          <View style={[styles.commentBar, { backgroundColor: P.block, borderTopColor: P.divider }]}>
             <TextInput
+              ref={inputRef}
               value={draft}
               onChangeText={setDraft}
-              placeholder="写下你的评论…"
-              placeholderTextColor={theme.text3}
+              placeholder="评论"
+              placeholderTextColor={P.placeholder}
+              style={[
+                styles.commentInput,
+                { backgroundColor: P.page, color: P.text, borderColor: P.inputBorder },
+              ]}
               multiline
-              style={[styles.commentInput, { color: theme.text, borderColor: theme.line, backgroundColor: theme.surface2 }]}
-              returnKeyType="send"
-              onSubmitEditing={sendComment}
+              maxLength={500}
             />
             <Pressable
-              onPress={sendComment}
-              disabled={!draft.trim() || sending}
-              hitSlop={space.sm}
+              onPress={() => void askHerReply()}
+              disabled={!draft.trim() || aiBusy}
+              hitSlop={6}
               accessibilityRole="button"
-              style={[styles.sendBtn, { backgroundColor: theme.accent, opacity: draft.trim() && !sending ? 1 : 0.4 }]}
+              accessibilityLabel="让她回一句"
+              style={styles.aiBtn}
             >
-              {sending ? (
-                <ActivityIndicator size="small" color="#FFF" />
+              {aiBusy ? (
+                <ActivityIndicator size="small" color={P.link} />
               ) : (
-                <Ionicons name="send" size={15} color="#FFF" />
+                <Ionicons
+                  name="sparkles-outline"
+                  size={20}
+                  color={draft.trim() ? P.link : P.sub}
+                />
               )}
             </Pressable>
             <Pressable
-              onPress={askHerReply}
-              disabled={!draft.trim() || aiBusy}
-              hitSlop={space.sm}
+              onPress={() => void sendComment()}
+              disabled={!draft.trim() || sending}
               accessibilityRole="button"
-              style={[styles.sendBtn, { backgroundColor: theme.her, opacity: draft.trim() && !aiBusy ? 1 : 0.4 }]}
+              accessibilityLabel="发送评论"
+              style={[
+                styles.sendBtn,
+                { backgroundColor: draft.trim() && !sending ? P.green : P.greenDisabled },
+              ]}
             >
-              {aiBusy ? (
-                <ActivityIndicator size="small" color="#FFF" />
+              {sending ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Ionicons name="sparkles" size={15} color="#FFF" />
+                <Text style={styles.sendText}>发送</Text>
               )}
             </Pressable>
           </View>
-        </View>
-      ) : null}
-    </Pressable>
+        </KeyboardAvoidingView>
+      </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    marginHorizontal: space.lg,
-    marginBottom: space.md,
-    padding: space.lg,
-    borderRadius: radius.card,
-    borderWidth: StyleSheet.hairlineWidth,
+  row: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  authorRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  avatar: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.avatar,
-    borderWidth: StyleSheet.hairlineWidth,
+  avatarCol: { width: 42, marginRight: 10 },
+  meAvatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  meAvatarText: { fontSize: 17, fontWeight: '500' },
+  content: { flex: 1, minWidth: 0 },
+  name: { fontSize: 15.5, lineHeight: 21, fontWeight: '500' },
+  body: { fontSize: 15.5, lineHeight: 22.5, marginTop: 4 },
+  moreText: { fontSize: 15, lineHeight: 21, marginTop: 2 },
   image: {
-    width: '100%',
-    height: 180,
-    borderRadius: radius.bubble,
-    marginTop: space.md,
+    width: 200,
+    height: 150,
+    borderRadius: 3,
+    marginTop: 8,
+    backgroundColor: '#F2F2F2',
   },
-  footer: {
+  place: { fontSize: 13, lineHeight: 18, marginTop: 7 },
+  actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.xl,
-    marginTop: space.md,
+    marginTop: 9,
+    minHeight: 24,
   },
-  actionBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: touch.min, paddingVertical: 4 },
-  comments: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: space.md, paddingTop: space.md, gap: space.sm },
-  commentsStatus: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
-  commentRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
-  commentInputRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.sm },
+  time: { fontSize: 12.5, lineHeight: 17 },
+  moreBtn: {
+    width: 30,
+    height: 21,
+    borderRadius: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  moreDot: { width: 4, height: 4, borderRadius: 2 },
+  block: {
+    marginTop: 8,
+    borderRadius: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    gap: 3,
+  },
+  likeRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 5 },
+  likeNames: { flex: 1, fontSize: 13.5, lineHeight: 19.5, fontWeight: '500' },
+  blockDivider: { height: StyleSheet.hairlineWidth, marginVertical: 3 },
+  commentText: { fontSize: 13.5, lineHeight: 19.5 },
+  commentsStatus: { flexDirection: 'row', alignItems: 'center', paddingVertical: 2 },
+
+  popupBackdrop: { flex: 1 },
+  popup: {
+    position: 'absolute',
+    width: POPUP_W,
+    height: POPUP_H,
+    borderRadius: 5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    overflow: 'hidden',
+    elevation: 8,
+    shadowColor: '#000000',
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  popupBtn: {
+    flex: 1,
+    height: POPUP_H,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  popupDivider: { width: StyleSheet.hairlineWidth, height: 22, backgroundColor: 'rgba(255,255,255,0.28)' },
+  popupText: { fontSize: 14.5, fontWeight: '500' },
+
+  commentModal: { flex: 1, justifyContent: 'flex-end' },
+  commentBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.12)',
+  },
+  commentBar: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   commentInput: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 36,
     maxHeight: 96,
-    borderRadius: radius.input,
+    borderRadius: 4,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    fontSize: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    fontSize: 15,
+    lineHeight: 21,
   },
-  sendBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.input,
+  aiBtn: {
+    width: 32,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  sendBtn: {
+    height: 36,
+    paddingHorizontal: 13,
+    borderRadius: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sendText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '500' },
 });

@@ -7,6 +7,15 @@
 
 ---
 
+## 2026-12-15 — 朋友圈微信化改造（APK 1.3.8 · 封面/全宽动态/赞评块/深色气泡/评论条/发表页）
+
+- **视觉重做**（`app/src/features/moments/{index,MomentItem,palette}.tsx`）：顶部全宽生活场景封面 + 渐变压暗 + 右下方形白边头像压在封面交界 + 白色昵称；左上返回/右上相机，下滑后顶栏变白底黑字 + 「朋友圈」标题；全宽白底动态列表（方形头像、`#576B95` 昵称、正文 6 行折叠「全文」、200×150 单图、蓝色地点、微信式时间、自己动态「删除」、灰底「···」按钮）；灰底 `#F7F7F7` 赞评块（`♡ 名单` + 内联 `名字：内容`）；深色半透明「赞/取消 | 评论」气泡（按按钮位置自动上下翻转）；底部灰条评论输入（白输入框 + 绿色发送 + 星标「让她回一句」，挂载后自动 focus）；微信式全屏发表页（取消 / 绿色发表 / 正文 / 三图选择 / 所在位置 / 心情，发表后回顶部）；浅色走微信经典色，墨色主题走深色对应值。
+- **后端**（`api/app_v1/{routes_moments,store_v17}.py`）：`GET/POST /moments` 增加 `likers`（自己 + 可见角色 + 兜底池，长度对齐 likes）与 `comments`（单条 SQL 批量查询，无 N+1）；评论 `author_name` 改为账号昵称；云端已部署重启。
+- **测试**：`test_moments.py` 新增 `test_moments_carry_inline_comments_and_likers`（并修正 `_MOMENT_KEYS`）；`app/src/shared/contracts.ts` 增 `likers/comments`。
+- **实机（1.3.8）**：封面头像不再裁切/背景不穿透；点赞/取消、深色气泡、评论输入聚焦与发送、AI 回复「让她回一句」、发表（文字+图+位置/心情）回顶、删除自己的动态（列表与云端同步消失）全部通过；截图见 `.workbuddy-ai/device-test/wx-*.png`。
+- **门禁（新鲜实跑）**：后端 `pytest tests/app_v1 tests/rules -q` **175 passed**；App tsc 0 / jest **45 passed**；前端 tsc 0 / vitest **286 passed**；云端 `verify_cloud_p0.py` **7/7 PASS**；`ruff check .` 全绿；云端 journalctl 0 ERROR。
+- **说明**：中间测试包 1.3.5–1.3.7 已删；`release/` 保留 1.3.0 与 1.3.8；1.3.8 为 debug 签名；未 push。
+
 ## 2026-12-15 — 工作区清理 + MuMu 实机测试与优化（APK 1.3.4 · 双 ABI · 云端已同步修复）
 
 - **工作区清理**：删 `.browser_profile`(169M)、缓存/旧日志、`app/android/{build,app/build,app/.cxx}`、`app/.expo`/`dist`/`scripts/out`、旧 1.0.0 APK、旧发布包 1.1.0/1.1.1/1.2.0（先备份 `Temp/agf_tree_cleanup_20261215/old_releases_and_logs_20261215.tar.gz`）；`release/` 仅留 1.3.0 与 1.3.4。

@@ -1,15 +1,17 @@
 /**
- * 朋友圈（F04–F08）：完整动态流。
+ * 她的朋友圈（微信朋友圈式，2026-12-15 视觉重做）。
  *
- * 链路：
- * - 首屏 / 下拉刷新：`getMoments(cid, 10, 0)`；触底加载用 `next_before_ts` 游标分页。
- * - 发布：`createMoment`；配图只允许 life-tomato / life-desk / life-dusk 三张无脸场景。
- * - 点赞：乐观更新，失败回滚（`likeMoment`）。
- * - 评论：`addMomentComment`；「让她回一句」走 `aiReplyMoment`，气泡依次落为她的评论。
- * - 删除：长按自己的动态，`deleteMoment`，二次确认。
+ * 还原微信朋友圈的关键结构：
+ * - 顶部大封面（生活场景图）+ 右下角方形头像与昵称；左上返回、右上相机发表；
+ *   下滑后顶栏渐变为白底 + 「朋友圈」标题。
+ * - 动态全宽白底列表（无卡片、无外边距），方形头像 + #576B95 昵称 + 正文 +
+ *   单图 + 地点 + 时间/删除 + 「···」按钮 + 灰底赞评块（赞名单 / 内联评论）。
+ * - 点「···」弹出微信式深色「赞 | 评论」气泡；评论在底部输入条发送（微信绿按钮），
+ *   旁边保留「让她回一句」（AI 回复）。
+ * - 发表为微信式全屏编辑页：左上取消、右上绿色发表、正文、配图、所在位置、心情。
  *
- * 错误态必须可见：首屏失败显示「她的日常暂时没加载出来」+ 重试，禁止静默空列表；
- * 空态给一句人话 + 「发一条」。
+ * 数据链：首屏 / 下拉刷新 getMoments；触底 next_before_ts 分页；点赞乐观更新失败回滚；
+ * 评论 / 点赞名单随动态一次下发；发布 createMoment；删除仅自己的动态。
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -18,16 +20,24 @@ import {
   Alert,
   FlatList,
   Image,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   createMoment,
@@ -35,14 +45,16 @@ import {
   getMoments,
   likeMoment,
 } from '../../api/appApi';
-import { AppBar, EmptyState, ErrorState, PrimaryButton, Screen } from '../../components/ui';
+import { Avatar } from '../../components/Avatar';
 import { characterImage } from '../../lib/characterImage';
 import type { AppMoment, CharacterPhotoKey } from '../../shared/contracts';
 import { useApp } from '../../store/appStore';
-import { radius, space, touch } from '../../theme/tokens';
+import { useTheme } from '../../theme/ThemeProvider';
 import MomentItem from './MomentItem';
+import { momentPalette } from './palette';
 
 const PAGE = 10;
+const COVER_H = 240;
 
 /** 仅允许三张无脸生活场景；真人脸 key 会被后端 422 拒绝。 */
 const IMAGE_OPTIONS: ReadonlyArray<{ key: CharacterPhotoKey; label: string }> = [
@@ -53,9 +65,14 @@ const IMAGE_OPTIONS: ReadonlyArray<{ key: CharacterPhotoKey; label: string }> = 
 
 export default function MomentsScreen() {
   const navigation = useNavigation();
+  const { theme } = useTheme();
+  const P = momentPalette(theme);
+  const insets = useSafeAreaInsets();
   const boot = useApp((s) => s.boot);
   const cid = boot?.active_character_id || boot?.characters?.[0]?.id || '';
   const herName = boot?.characters.find((c) => c.id === cid)?.name ?? '她';
+  const myName =
+    (boot?.user?.display_name || boot?.user?.username || '我').trim() || '我';
 
   const [items, setItems] = useState<AppMoment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -63,6 +80,7 @@ export default function MomentsScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nextBefore, setNextBefore] = useState<number | null>(null);
+  const [scrolled, setScrolled] = useState(false);
 
   const [composerOpen, setComposerOpen] = useState(false);
   const [text, setText] = useState('');
@@ -73,6 +91,9 @@ export default function MomentsScreen() {
 
   const nextBeforeRef = useRef<number | null>(null);
   nextBeforeRef.current = nextBefore;
+  const scrolledRef = useRef(false);
+  const listRef = useRef<FlatList<AppMoment>>(null);
+  const composerInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const load = useCallback(
     async (first: boolean) => {
@@ -102,6 +123,13 @@ export default function MomentsScreen() {
     void load(true);
   }, [load]);
 
+  // Modal 里的 autoFocus 在 Android 上常不生效：发表页挂载后手动 focus。
+  useEffect(() => {
+    if (!composerOpen) return;
+    const t = setTimeout(() => composerInputRef.current?.focus(), 220);
+    return () => clearTimeout(t);
+  }, [composerOpen]);
+
   const onRefresh = async () => {
     setRefreshing(true);
     await load(true);
@@ -112,49 +140,75 @@ export default function MomentsScreen() {
     if (nextBefore != null && !loadingMore && !loading && !error) void load(false);
   };
 
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const y = e.nativeEvent.contentOffset.y;
+    const next = y > COVER_H - 46;
+    if (next !== scrolledRef.current) {
+      scrolledRef.current = next;
+      setScrolled(next);
+    }
+  };
+
   const onLike = useCallback(
     async (moment: AppMoment) => {
       const prev = items.find((i) => i.id === moment.id);
       if (!prev) return;
       const nextLiked = !prev.liked;
-      const optimistic = {
+      const prevLikers = prev.likers ?? [];
+      const nextLikes = Math.max(0, prev.likes + (nextLiked ? 1 : -1));
+      const nextLikers = (
+        nextLiked
+          ? [myName, ...prevLikers.filter((n) => n !== myName)]
+          : prevLikers.filter((n) => n !== myName)
+      ).slice(0, nextLikes);
+      const optimistic: AppMoment = {
         ...prev,
         liked: nextLiked,
-        likes: Math.max(0, prev.likes + (nextLiked ? 1 : -1)),
+        likes: nextLikes,
+        likers: nextLikers,
       };
       setItems((prevItems) => prevItems.map((i) => (i.id === moment.id ? optimistic : i)));
       try {
         const res = await likeMoment(moment.id, nextLiked);
         setItems((prevItems) =>
-          prevItems.map((i) => (i.id === moment.id ? { ...i, liked: res.liked, likes: res.likes } : i)),
+          prevItems.map((i) =>
+            i.id === moment.id
+              ? {
+                  ...i,
+                  liked: res.liked,
+                  likes: res.likes,
+                  likers: (res.liked
+                    ? [myName, ...(i.likers ?? []).filter((n) => n !== myName)]
+                    : (i.likers ?? []).filter((n) => n !== myName)
+                  ).slice(0, res.likes),
+                }
+              : i,
+          ),
         );
       } catch {
         setItems((prevItems) => prevItems.map((i) => (i.id === moment.id ? prev : i)));
       }
     },
-    [items],
+    [items, myName],
   );
 
-  const onDelete = useCallback(
-    (moment: AppMoment) => {
-      Alert.alert('删除这条动态', '删了就找不回来了，确定？', [
-        { text: '取消', style: 'cancel' },
-        {
-          text: '删除',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await deleteMoment(moment.id);
-              setItems((prev) => prev.filter((i) => i.id !== moment.id));
-            } catch (err) {
-              Alert.alert('没删掉', err instanceof Error ? err.message : '再试一次。');
-            }
-          },
+  const onDelete = useCallback((moment: AppMoment) => {
+    Alert.alert('删除这条动态', '删了就找不回来了，确定？', [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '删除',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteMoment(moment.id);
+            setItems((prev) => prev.filter((i) => i.id !== moment.id));
+          } catch (err) {
+            Alert.alert('没删掉', err instanceof Error ? err.message : '再试一次。');
+          }
         },
-      ]);
-    },
-    [],
-  );
+      },
+    ]);
+  }, []);
 
   const openComposer = () => {
     setText('');
@@ -178,6 +232,8 @@ export default function MomentsScreen() {
       });
       setItems((prev) => [created, ...prev]);
       setComposerOpen(false);
+      // 发表后回到顶部，第一条就是刚发的动态（与微信一致）
+      requestAnimationFrame(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
     } catch (err) {
       Alert.alert('没发出去', err instanceof Error ? err.message : '再试一次。');
     } finally {
@@ -189,197 +245,372 @@ export default function MomentsScreen() {
     <MomentItem
       moment={item}
       cid={cid}
-      authorName={item.author_kind === 'user' ? '我' : herName}
+      authorName={item.author_kind === 'user' ? myName : herName}
+      myName={myName}
+      isMe={item.author_kind === 'user'}
       onLike={onLike}
-      onLongPress={item.author_kind === 'user' ? onDelete : () => undefined}
+      onDelete={onDelete}
     />
   );
 
+  const coverSource =
+    characterImage(cid, 'life-dusk') ?? characterImage('default', 'life-dusk');
+
   const listHeader = (
-    <View style={styles.composeEntry}>
-      <Pressable onPress={openComposer} style={styles.composeBtn}>
-        <Ionicons name="create-outline" size={18} color="#FFF" />
-        <Text style={styles.composeBtnText}>说点什么</Text>
+    <View>
+      <View style={styles.coverHeader}>
+        <View style={[styles.coverWrap, { backgroundColor: P.block }]}>
+          {coverSource ? (
+            <Image source={coverSource} style={styles.coverImage} resizeMode="cover" />
+          ) : null}
+          <LinearGradient
+            colors={['rgba(0,0,0,0.34)', 'rgba(0,0,0,0.02)', 'rgba(0,0,0,0.32)']}
+            locations={[0, 0.45, 1]}
+            style={styles.coverImage}
+          />
+          <Text style={[styles.coverName, { color: P.coverName }]} numberOfLines={1}>
+            {herName}
+          </Text>
+        </View>
+        <View style={styles.coverAvatar}>
+          <Avatar id={cid} name={herName} size={62} radius={4} slot="moment-cover" />
+        </View>
+      </View>
+      <View style={{ height: 36 }} />
+    </View>
+  );
+
+  const listEmpty = loading ? (
+    <View style={styles.emptyBox}>
+      <ActivityIndicator size="large" color={P.green} />
+    </View>
+  ) : error ? (
+    <View style={styles.emptyBox}>
+      <Text style={[styles.emptyTitle, { color: P.text }]}>她的朋友圈暂时没加载出来</Text>
+      <Text style={[styles.emptyHint, { color: P.sub }]}>{error}</Text>
+      <Pressable
+        onPress={() => void load(true)}
+        style={[styles.retryBtn, { borderColor: P.link }]}
+      >
+        <Text style={{ color: P.link, fontSize: 14 }}>再试一次</Text>
       </Pressable>
+    </View>
+  ) : (
+    <View style={styles.emptyBox}>
+      <Ionicons name="camera-outline" size={34} color={P.sub} />
+      <Text style={[styles.emptyTitle, { color: P.text }]}>这里还静悄悄的</Text>
+      <Text style={[styles.emptyHint, { color: P.sub }]}>点右上角相机，发第一条朋友圈</Text>
     </View>
   );
 
   const footer = loadingMore ? (
     <View style={styles.footerStatus}>
-      <ActivityIndicator size="small" color="#B4703F" />
-      <Text style={styles.footerText}>正在翻更早的…</Text>
+      <ActivityIndicator size="small" color={P.green} />
+      <Text style={[styles.footerText, { color: P.sub }]}>正在翻更早的…</Text>
     </View>
   ) : (
-    <View />
+    <></>
   );
 
+  const iconColor = scrolled ? P.icon : '#FFFFFF';
+
   return (
-    <Screen padded={false}>
-      <AppBar title="她的日常" subtitle="你们一起路过的日子" onBack={() => navigation.goBack()} />
+    <View style={[styles.root, { backgroundColor: P.page }]}>
+      <StatusBar style={scrolled ? 'dark' : 'light'} />
+      <FlatList
+        ref={listRef}
+        data={items}
+        renderItem={renderItem}
+        keyExtractor={(item) => item.id}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        onEndReached={onEndReached}
+        onEndReachedThreshold={0.4}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        ListFooterComponent={footer}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.listContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={P.green}
+            colors={[P.green]}
+          />
+        }
+      />
 
-      {loading && !refreshing ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color="#B4703F" />
-        </View>
-      ) : error && items.length === 0 ? (
-        <ErrorState
-          title="她的日常暂时没加载出来"
-          description={error}
-          retryLabel="再试一次"
-          onRetry={() => void load(true)}
-        />
-      ) : items.length === 0 ? (
-        <EmptyState
-          title="这里还静悄悄的"
-          description="发一条日常，让她记得你们的今天。"
-          action={<PrimaryButton label="发一条" onPress={openComposer} />}
-        />
-      ) : (
-        <FlatList
-          data={items}
-          renderItem={renderItem}
-          keyExtractor={(item) => item.id}
-          onRefresh={onRefresh}
-          refreshing={refreshing}
-          onEndReached={onEndReached}
-          onEndReachedThreshold={0.4}
-          ListHeaderComponent={listHeader}
-          ListFooterComponent={footer}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.listContent}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#B4703F" />
-          }
-        />
-      )}
-
-      {/* 发布弹层：文字 + 可选无脸配图 + 地点 / 心情 */}
-      <Modal transparent visible={composerOpen} animationType="fade" onRequestClose={() => setComposerOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setComposerOpen(false)}>
-          <Pressable style={styles.sheet} onPress={() => undefined}>
-            <View style={styles.sheetHead}>
-              <Text style={styles.sheetTitle}>说点什么</Text>
-              <Pressable onPress={() => setComposerOpen(false)} hitSlop={space.sm}>
-                <Ionicons name="close" size={20} color="#9A948C" />
-              </Pressable>
-            </View>
-
-            <TextInput
-              value={text}
-              onChangeText={setText}
-              placeholder="今天过得怎么样…"
-              placeholderTextColor="#9A948C"
-              multiline
-              autoFocus
-              style={styles.textArea}
-            />
-
-            <Text style={styles.pickerLabel}>配图（可选，无脸场景）</Text>
-            <View style={styles.imageRow}>
-              {IMAGE_OPTIONS.map((opt) => {
-                const source = characterImage(cid, opt.key);
-                const active = imageKey === opt.key;
-                return (
-                  <Pressable
-                    key={opt.key}
-                    onPress={() => setImageKey(active ? '' : opt.key)}
-                    style={[styles.imagePick, active ? styles.imagePickActive : null]}
-                  >
-                    {source ? (
-                      <Image source={source} style={styles.imagePickImg} resizeMode="cover" />
-                    ) : (
-                      <View style={styles.imagePickEmpty} />
-                    )}
-                    <Text style={styles.imagePickLabel}>{opt.label}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <View style={styles.metaRow}>
-              <TextInput
-                value={place}
-                onChangeText={setPlace}
-                placeholder="地点（可选）"
-                placeholderTextColor="#9A948C"
-                style={styles.metaInput}
-              />
-              <TextInput
-                value={mood}
-                onChangeText={setMood}
-                placeholder="心情（可选）"
-                placeholderTextColor="#9A948C"
-                style={styles.metaInput}
-              />
-            </View>
-
-            <PrimaryButton
-              label={posting ? '发布中…' : '发布'}
-              disabled={!text.trim() || posting}
-              onPress={() => void post()}
-            />
-          </Pressable>
+      {/* 顶部悬浮栏：封面阶段白字，下滑后白底黑字 + 「朋友圈」 */}
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.topBar,
+          { height: 48 + insets.top, paddingTop: insets.top },
+          scrolled
+            ? {
+                backgroundColor: P.page,
+                borderBottomColor: P.divider,
+                borderBottomWidth: StyleSheet.hairlineWidth,
+              }
+            : null,
+        ]}
+      >
+        <Pressable
+          onPress={() => navigation.goBack()}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="返回"
+          style={styles.topBtn}
+        >
+          <Ionicons name="chevron-back" size={27} color={iconColor} />
         </Pressable>
+        {scrolled ? (
+          <Text style={[styles.topTitle, { color: P.text }]}>朋友圈</Text>
+        ) : (
+          <View />
+        )}
+        <Pressable
+          onPress={openComposer}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="发表动态"
+          style={styles.topBtn}
+        >
+          <Ionicons name="camera-outline" size={25} color={iconColor} />
+        </Pressable>
+      </View>
+
+      {/* 微信式全屏发表页 */}
+      <Modal
+        visible={composerOpen}
+        animationType="slide"
+        onRequestClose={() => setComposerOpen(false)}
+      >
+        <SafeAreaView edges={['top']} style={[styles.root, { backgroundColor: P.page }]}>
+          <View style={[styles.composeBar, { borderBottomColor: P.divider }]}>
+            <Pressable onPress={() => setComposerOpen(false)} hitSlop={10}>
+              <Text style={[styles.cancelText, { color: P.text }]}>取消</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => void post()}
+              disabled={!text.trim() || posting}
+              accessibilityRole="button"
+              accessibilityLabel="发表"
+              style={[
+                styles.publishBtn,
+                { backgroundColor: text.trim() && !posting ? P.green : P.greenDisabled },
+              ]}
+            >
+              <Text style={styles.publishText}>{posting ? '发表中…' : '发表'}</Text>
+            </Pressable>
+          </View>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={{ flex: 1 }}
+          >
+            <ScrollView
+              contentContainerStyle={styles.composeBody}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <TextInput
+                ref={composerInputRef}
+                value={text}
+                onChangeText={setText}
+                placeholder="这一刻的想法..."
+                placeholderTextColor={P.placeholder}
+                multiline
+                maxLength={1000}
+                style={[styles.composeInput, { color: P.text }]}
+              />
+
+              <Text style={[styles.composeLabel, { color: P.sub }]}>配图（无脸生活场景）</Text>
+              <View style={styles.imageRow}>
+                {IMAGE_OPTIONS.map((opt) => {
+                  const source = characterImage(cid, opt.key);
+                  const active = imageKey === opt.key;
+                  return (
+                    <Pressable
+                      key={opt.key}
+                      onPress={() => setImageKey(active ? '' : opt.key)}
+                      style={styles.imagePick}
+                    >
+                      <View
+                        style={[
+                          styles.imagePickBox,
+                          { borderColor: active ? P.green : 'transparent' },
+                        ]}
+                      >
+                        {source ? (
+                          <Image source={source} style={styles.imagePickImg} resizeMode="cover" />
+                        ) : (
+                          <View style={[styles.imagePickImg, { backgroundColor: P.block }]} />
+                        )}
+                        {active ? (
+                          <View style={[styles.pickCheck, { backgroundColor: P.green }]}>
+                            <Ionicons name="checkmark" size={12} color="#FFFFFF" />
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={[styles.imagePickLabel, { color: P.sub }]}>{opt.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={[styles.composeRow, { borderTopColor: P.divider }]}>
+                <Ionicons name="location-outline" size={19} color={P.sub} />
+                <TextInput
+                  value={place}
+                  onChangeText={setPlace}
+                  placeholder="所在位置"
+                  placeholderTextColor={P.placeholder}
+                  style={[styles.composeRowInput, { color: P.link }]}
+                />
+              </View>
+              <View style={[styles.composeRow, { borderTopColor: P.divider }]}>
+                <Ionicons name="happy-outline" size={19} color={P.sub} />
+                <TextInput
+                  value={mood}
+                  onChangeText={setMood}
+                  placeholder="这一刻的心情"
+                  placeholderTextColor={P.placeholder}
+                  style={[styles.composeRowInput, { color: P.text }]}
+                />
+              </View>
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
       </Modal>
-    </Screen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  listContent: { paddingBottom: space.huge },
-  composeEntry: { paddingHorizontal: space.lg, marginBottom: space.md },
-  composeBtn: {
+  root: { flex: 1 },
+  listContent: { paddingBottom: 48 },
+
+  coverHeader: { height: COVER_H, width: '100%', position: 'relative' },
+  coverWrap: { height: COVER_H, width: '100%', overflow: 'hidden' },
+  coverImage: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  coverName: {
+    position: 'absolute',
+    right: 90,
+    bottom: 12,
+    fontSize: 16.5,
+    fontWeight: '600',
+    textShadowColor: 'rgba(0,0,0,0.35)',
+    textShadowRadius: 4,
+    textShadowOffset: { width: 0, height: 1 },
+  },
+  coverAvatar: {
+    position: 'absolute',
+    right: 16,
+    bottom: -26,
+    padding: 2,
+    borderRadius: 6,
+    backgroundColor: '#FFFFFF',
+  },
+
+  topBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 48,
+    paddingHorizontal: 6,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
-    height: touch.min,
-    borderRadius: radius.button,
-    backgroundColor: '#B4703F',
-    paddingHorizontal: space.lg,
+    justifyContent: 'space-between',
+    zIndex: 20,
   },
-  composeBtnText: { color: '#FFF', fontSize: 15, fontWeight: '600' },
-  footerStatus: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingVertical: space.lg },
-  footerText: { fontSize: 12.5, color: '#9A948C' },
+  topBtn: {
+    width: 42,
+    height: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topTitle: { fontSize: 17, fontWeight: '600' },
 
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(23,22,20,0.32)' },
-  sheet: {
-    backgroundColor: '#FBF7EC',
-    borderTopLeftRadius: radius.card,
-    borderTopRightRadius: radius.card,
-    padding: space.xl,
-    gap: space.md,
+  emptyBox: {
+    alignItems: 'center',
+    paddingVertical: 64,
+    paddingHorizontal: 32,
+    gap: 8,
   },
-  sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sheetTitle: { fontSize: 18, fontWeight: '600', color: '#171614' },
-  textArea: {
-    minHeight: 96,
-    maxHeight: 220,
-    backgroundColor: '#F2EFE9',
-    borderRadius: radius.input,
+  emptyTitle: { fontSize: 16, fontWeight: '500', marginTop: 6 },
+  emptyHint: { fontSize: 13.5, textAlign: 'center', lineHeight: 20 },
+  retryBtn: {
+    marginTop: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+    borderRadius: 4,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#E7E2D9',
-    padding: space.md,
-    fontSize: 15,
-    color: '#171614',
   },
-  pickerLabel: { fontSize: 12, color: '#9A948C', letterSpacing: 0.3 },
-  imageRow: { flexDirection: 'row', gap: space.md },
-  imagePick: { width: 84, alignItems: 'center', gap: space.xs },
-  imagePickActive: { opacity: 0.85 },
-  imagePickImg: { width: 84, height: 84, borderRadius: radius.bubble },
-  imagePickEmpty: { width: 84, height: 84, borderRadius: radius.bubble, backgroundColor: '#E7E2D9' },
-  imagePickLabel: { fontSize: 11, color: '#6B6660' },
-  metaRow: { flexDirection: 'row', gap: space.md },
-  metaInput: {
-    flex: 1,
-    height: 44,
-    backgroundColor: '#F2EFE9',
-    borderRadius: radius.input,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#E7E2D9',
-    paddingHorizontal: space.md,
-    fontSize: 14,
-    color: '#171614',
+  footerStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 18,
   },
+  footerText: { fontSize: 12.5 },
+
+  composeBar: {
+    height: 48,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  cancelText: { fontSize: 15.5 },
+  publishBtn: {
+    paddingHorizontal: 14,
+    height: 30,
+    borderRadius: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  publishText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '500' },
+  composeBody: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 48 },
+  composeInput: {
+    minHeight: 110,
+    fontSize: 16,
+    lineHeight: 24,
+    paddingVertical: 0,
+    textAlignVertical: 'top',
+  },
+  composeLabel: { fontSize: 12.5, marginTop: 18, marginBottom: 8 },
+  imageRow: { flexDirection: 'row', gap: 10 },
+  imagePick: { width: 82, alignItems: 'center', gap: 4 },
+  imagePickBox: {
+    width: 82,
+    height: 82,
+    borderRadius: 3,
+    borderWidth: 2,
+    padding: 2,
+  },
+  imagePickImg: { width: '100%', height: '100%', borderRadius: 2 },
+  pickCheck: {
+    position: 'absolute',
+    right: 4,
+    bottom: 4,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  imagePickLabel: { fontSize: 11 },
+  composeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 18,
+    paddingTop: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  composeRowInput: { flex: 1, fontSize: 15, paddingVertical: 4 },
 });

@@ -219,6 +219,10 @@ def _moment_row(row: sqlite3.Row, liked: bool, comment_count: int = 0) -> dict[s
         "place": str(row["place"] or ""),
         "mood": str(row["mood"] or ""),
         "comment_count": int(comment_count),
+        # 微信朋友圈口径：评论随动态一次下发（单条 SQL 批量查，不产生 N+1），
+        # 点赞名单由路由层按可见角色/账号昵称补齐。
+        "comments": [],
+        "likers": [],
     }
 
 
@@ -262,10 +266,23 @@ async def list_moments(
 
     with _connect() as conn:
         rows = conn.execute(sql, tuple(params)).fetchall()
-    return [
-        _moment_row(row, bool(row["liked"]), int(row["comment_count"] or 0))
-        for row in rows
-    ]
+        ids = [str(r["id"]) for r in rows]
+        comments_by: dict[str, list[dict[str, Any]]] = {i: [] for i in ids}
+        if ids:
+            marks = ",".join("?" * len(ids))
+            crows = conn.execute(
+                "SELECT * FROM app_moment_comments "
+                f"WHERE user_id=? AND moment_id IN ({marks}) ORDER BY ts ASC, id ASC",
+                (user_id, *ids),
+            ).fetchall()
+            for cr in crows:
+                comments_by.setdefault(str(cr["moment_id"]), []).append(_comment_row(cr))
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        item = _moment_row(row, bool(row["liked"]), int(row["comment_count"] or 0))
+        item["comments"] = comments_by.get(item["id"], [])
+        out.append(item)
+    return out
 
 
 async def create_moment(

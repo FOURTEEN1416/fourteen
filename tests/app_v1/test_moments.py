@@ -25,6 +25,8 @@ _MOMENT_KEYS = {
     "place", "mood",
     # 契约扩展（P0-4）：作者类型 + 评论数
     "author_kind", "comment_count",
+    # 2026-12-15 微信朋友圈化：评论内联 + 点赞名单
+    "comments", "likers",
 }
 
 
@@ -170,5 +172,50 @@ def test_moments_before_ts_pagination() -> None:
             assert len(rest) == 5
             assert all(m["id"] != newest["id"] for m in rest)
             assert all(m["ts"] < newest["ts"] for m in rest)
+
+    asyncio.run(_run())
+
+
+def test_moments_carry_inline_comments_and_likers() -> None:
+    """微信朋友圈化：动态列表内联评论，并按点赞数给出点赞人名单（自己排第一）。"""
+
+    async def _run() -> None:
+        async with await _client() as c:
+            headers = await _auth(c)
+            from api.consent import CURRENT_AGREEMENT_VERSION
+
+            consent = await c.post(
+                f"{API_PREFIX}/me/consent",
+                headers=headers,
+                json={"agreement_version": CURRENT_AGREEMENT_VERSION},
+            )
+            assert consent.status_code == 200, consent.text
+            items = (await c.get(f"{API_PREFIX}/moments?cid=default", headers=headers)).json()["items"]
+            first = items[0]
+            assert first["comments"] == []
+            assert len(first["likers"]) == first["likes"]
+            assert all(isinstance(n, str) and n.strip() for n in first["likers"])
+
+            on = await c.post(
+                f"{API_PREFIX}/moments/{first['id']}/like", headers=headers, json={"on": True}
+            )
+            assert on.status_code == 200, on.text
+            liked_items = (await c.get(f"{API_PREFIX}/moments?cid=default", headers=headers)).json()["items"]
+            hit = next(m for m in liked_items if m["id"] == first["id"])
+            assert hit["liked"] is True
+            assert len(hit["likers"]) == hit["likes"] == first["likes"] + 1
+            assert hit["likers"][0].startswith("mom_")
+
+            posted = await c.post(
+                f"{API_PREFIX}/moments/{first['id']}/comments",
+                headers=headers,
+                json={"text": "好看"},
+            )
+            assert posted.status_code == 200, posted.text
+            assert posted.json()["author_name"].startswith("mom_")
+            after = (await c.get(f"{API_PREFIX}/moments?cid=default", headers=headers)).json()["items"]
+            hit2 = next(m for m in after if m["id"] == first["id"])
+            assert hit2["comment_count"] == 1
+            assert [x["text"] for x in hit2["comments"]] == ["好看"]
 
     asyncio.run(_run())

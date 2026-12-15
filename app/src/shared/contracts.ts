@@ -440,6 +440,10 @@ export interface AppMoment {
   place?: string;
   mood?: string;
   comment_count?: number;
+  /** 点赞人名单（微信式「♡ A，B，C」展示；长度与 likes 对齐） */
+  likers?: string[];
+  /** 内联评论（列表接口一次下发，避免每行再拉一次） */
+  comments?: AppMomentComment[];
 }
 
 export interface AppMomentList {
