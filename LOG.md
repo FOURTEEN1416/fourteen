@@ -7,6 +7,18 @@
 
 ---
 
+## 2026-12-16 — 1.4.1 实机复测 + 云端同步部署 + 仓库整理
+
+- **实机（MuMu 模拟器 1，Android 15，1.4.1 versionCode 17）**：冒烟 `app/scripts/smoke.ps1` **11/11 PASS**（冷启动→登录→单聊 2 条→重启持久化→群聊→生活→我→清线程）；截图 `app/scripts/shots.ps1` **12/12 命中签名且哈希不重复**（落 `docs/app/screenshots/1.4.1/`）；logcat 0 条 JS Error / FATAL。
+- **诊断（脚本过期非 App 缺陷）**：1.4.1 改登录页/通讯录文案，脚本首轮全 FAIL；修 `smoke.ps1`/`shots.ps1`：登录断言「你来了/进去」+ 新账号同意书；单聊入口 `-Exact`（群副标题「十四、小满」会误进群）；群名 `周五晚饭局`；生活页签名「她的生活/此刻/今天」；创建角色改按 `content-desc=创建角色`（右上角 +）；设置先上滑；截图目录改 `1.4.1`。
+- **云端**：服务器原 HEAD `905310ec` + 18 tracked 修改 + 8 组 untracked（哈希实证均为本地 HEAD 已含内容，无独有改动，备份 `/root/backups/agf-sync-20261216/`）→ `git merge --ff-only origin/main` 到 `fc22ea90` → `remote_deploy.sh` 成功（前端 828ms）→ active、health/ready 200、OpenAPI **213/259**、nginx 前端 200、2 分钟 journal 0 ERROR、关键 blob 4/4 一致；外网 login + bootstrap（4 角色 / 2 群）200。
+- **GitHub**：`72c326a..fc22ea9` 已推送（含本批脚本修复提交）。
+- **测试账号**：临时注册 smoke_bot(64)/demo_show(65) + 清理 12-15 残留 mumu_c2d34d(63)，`delete_account_everywhere` 3/3 completed，另清 app_v1 残留 50 行；生产 users 28。备份 `/root/backups/agf-testacct-purge-20261216/`。
+- **仓库整理**：删 23 个 `__pycache__`、`.ruff_cache`、`.pytest_cache`、`app/scripts/out`、`app/.expo`（误删的 tracked `cache/*.py` 已恢复）；另一会话在制文件（LoginScreen/tokens/app.json/package.json/dist-preview）未动未提交。
+- **说明**：APK 未重打包（`release/唯一的你-1.4.1.apk` 沿用，sha256 `cee76804…`）。详情 `docs/app/2026-12-16-实机复测与云端同步.md`。
+
+---
+
 ## 2026-12-15 — 全局微信体验还原（微信四格 / 聊天列表 / 双侧头像 / 通讯录 / 发现 / 我 / 设置 · APK 1.4.1）
 
 - **全局配色**（`theme/tokens.ts` daylight）：灰底 `#EDEDED`、白行、正文 `#191919`、次文字 `#7F7F7F`、分割线 `#E5E5E5`、主色/开关微信绿 `#07C160`、警示红 `#FA5151`；气泡自己 `#95EC69` / 对方 `#FFFFFF`。

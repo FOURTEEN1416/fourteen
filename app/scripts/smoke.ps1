@@ -27,7 +27,7 @@ param(
     [string]$Apk,
     [string]$Package = 'com.fourteen.aigirlfriend',
     [string]$DirectSession = '十四',
-    [string]$GroupSession = '周末晚饭局',
+    [string]$GroupSession = '周五晚饭局',
     [int]$StepTimeoutSec = 20
 )
 
@@ -156,8 +156,8 @@ Invoke-Step '冷启动 App / 等首页' {
     Invoke-Adb @('shell', 'pm', 'clear', $Package) | Out-Null
     Start-Sleep -Seconds 1
     Launch-App -Package $Package
-    if (-not (Wait-For-Text '登录' -TimeoutSec $StepTimeoutSec)) {
-        throw '首屏「登录」未出现（超时）'
+    if (-not (Wait-For-Text '你来了' -TimeoutSec $StepTimeoutSec)) {
+        throw '首屏「你来了」未出现（超时）'
     }
     [void](Screenshot '01-login' $OutDir)
     "前台包：$(Get-FocusedPackage)"
@@ -173,7 +173,13 @@ Invoke-Step '登录测试账号' {
     Tap $fields[1].X $fields[1].Y
     Start-Sleep -Milliseconds 400
     Input-Text $env.Password
-    if (-not (Tap-Text -Text '登录' -Retries 2)) { throw '未找到「登录」按钮' }
+    if (-not (Tap-Text -Text '进去' -Retries 2)) { throw '未找到「进去」按钮' }
+    # 新注册测试账号首次登录会进同意书页：勾选并同意
+    if (Wait-For-Text '用户协议与隐私' -TimeoutSec 3) {
+        if (-not (Tap-Text -Text '我已阅读并同意上述内容' -Retries 2 -DelaySec 1)) { throw '未找到同意勾选框' }
+        Start-Sleep -Milliseconds 400
+        if (-not (Tap-Text -Text '同意并进入' -Retries 2 -DelaySec 1)) { throw '未找到「同意并进入」按钮' }
+    }
     if (-not (Wait-For-Text '微信' -TimeoutSec $StepTimeoutSec)) { throw '登录后未进入首页' }
     [void](Screenshot '02-home' $OutDir)
     "已登录 $($env.Username)"
@@ -182,7 +188,8 @@ Invoke-Step '登录测试账号' {
 # ---------- 4. 单聊 ----------
 Invoke-Step '进单聊' {
     # 测试账号第一次进来可能没有会话，先从消息页 presence 卡「去找她」进
-    if (-not (Tap-Text -Text $DirectSession -Retries 2 -DelaySec 1)) {
+    # 会话列表的群行副标题会带「十四、小满」，必须精确匹配会话名，避免误进群聊
+    if (-not (Tap-Text -Text $DirectSession -Exact -Retries 2 -DelaySec 1)) {
         if (-not (Tap-Text -Text '去找她' -Retries 2 -DelaySec 1)) { throw '进不了单聊（无会话行也无 presence 入口）' }
     }
     if (-not (Wait-For-EditText -TimeoutSec $StepTimeoutSec)) { throw '单聊输入框未出现' }
@@ -203,7 +210,7 @@ Invoke-Step '重启后消息仍在' {
     Start-Sleep -Seconds 1
     Launch-App -Package $Package
     if (-not (Wait-For-Text '微信' -TimeoutSec $StepTimeoutSec)) { throw '重启后首页未出现' }
-    if (-not (Tap-Text -Text $DirectSession -Retries 2 -DelaySec 1)) {
+    if (-not (Tap-Text -Text $DirectSession -Exact -Retries 2 -DelaySec 1)) {
         if (-not (Tap-Text -Text '去找她' -Retries 2 -DelaySec 1)) { throw '重启后进不了单聊' }
     }
     if (-not (Wait-For-Text 'smoke-' -TimeoutSec $StepTimeoutSec)) { throw '重启后找不到刚发的消息' }

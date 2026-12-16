@@ -27,7 +27,7 @@
 param(
     [string]$Package = 'com.fourteen.aigirlfriend',
     [string]$DirectSession = '十四',
-    [string]$GroupSession = '周末晚饭局',
+    [string]$GroupSession = '周五晚饭局',
     [switch]$Reset = $true,
     [int]$SettleSec = 2
 )
@@ -36,7 +36,7 @@ param(
 
 $AppDir = Split-Path $PSScriptRoot -Parent
 $RepoRoot = Split-Path $AppDir -Parent
-$ShotDir = Join-Path $RepoRoot (Join-Path 'docs/app/screenshots' '1.3.0')
+$ShotDir = Join-Path $RepoRoot (Join-Path 'docs/app/screenshots' '1.4.1')
 if (Test-Path $ShotDir) { Get-ChildItem $ShotDir -Filter '*.png' | Remove-Item -Force }
 if (-not (Test-Path $ShotDir)) { New-Item -ItemType Directory -Force $ShotDir | Out-Null }
 $ReportPath = Join-Path $ShotDir 'shots-report.txt'
@@ -146,14 +146,21 @@ Tap $fields[1].X $fields[1].Y
 Start-Sleep -Milliseconds 500
 Input-Text $cred.Password
 [void](Tap-Text -Text '进去' -Retries 3 -DelaySec 1)
+# 新账号首次登录会进同意书页：勾选并同意
+if (Wait-For-Text '用户协议与隐私' -TimeoutSec 3) {
+    [void](Tap-Text -Text '我已阅读并同意上述内容' -Retries 2 -DelaySec 1)
+    Start-Sleep -Milliseconds 400
+    [void](Tap-Text -Text '同意并进入' -Retries 2 -DelaySec 1)
+}
 if (-not (Wait-For-Text '微信' -TimeoutSec 25)) { throw '登录后没进首页' }
 Start-Sleep -Seconds 3
 
 # 02 消息页：presence 卡（她现在 / 去找她）+ 会话列表
 Invoke-Capture '02-messages' @('微信', '搜索') '微信会话列表'
 
-# 03 单聊：真实新风格对话
-Tap-Required $DirectSession '消息页会话行'
+# 03 单聊：真实新风格对话（精确匹配会话名，避免命中群副标题里的「十四、小满」）
+if (-not (Tap-Text -Text $DirectSession -Exact -Retries 4 -DelaySec 1)) { throw "找不到会话「$DirectSession」" }
+Start-Sleep -Seconds $SettleSec
 Assert-Page -Name '03-direct-chat' -Signatures @($DirectSession)
 Invoke-Capture '03-direct-chat' @($DirectSession) "单聊 $DirectSession"
 
@@ -172,7 +179,7 @@ Invoke-Capture '05-discover' @('发现', '朋友圈', '她的生活') '发现页
 
 # 06 她的生活：从发现页第一行进（栈页，带返回）
 Tap-Required '她的生活' '发现页第一行'
-Invoke-Capture '06-life' @('她的生活', '今天的事') '她的生活（栈页）'
+Invoke-Capture '06-life' @('她的生活', '此刻', '今天') '她的生活（栈页）'
 Go-Back
 Start-Sleep -Seconds $SettleSec
 
@@ -186,8 +193,15 @@ Start-Sleep -Seconds $SettleSec
 Tap-Required '通讯录' '底部 tab'
 Invoke-Capture '08-character' @('她们', '群聊') '通讯录页'
 
-# 12 创建角色：点「新建」进「带一个她回来」
-Tap-Required '新建' '角色页新建入口'
+# 12 创建角色：点右上角「+」（accessibilityLabel=创建角色）进「带一个她回来」
+$createNode = $null
+for ($i = 0; $i -lt 4 -and $null -eq $createNode; $i++) {
+    $createNode = Find-Node -Text '创建角色' -UseDesc
+    if ($null -eq $createNode) { Start-Sleep -Seconds 1 }
+}
+if ($null -eq $createNode) { throw "找不到入口「创建角色」（通讯录右上角加号）" }
+Tap $createNode.X $createNode.Y
+Start-Sleep -Seconds $SettleSec
 Invoke-Capture '12-create-role' @('带一个她回来') '创建角色页'
 Go-Back
 Start-Sleep -Seconds $SettleSec
@@ -202,7 +216,9 @@ Invoke-Capture '11-profile-edit' @('我是谁', '保存') '关于我编辑页'
 Go-Back
 Start-Sleep -Seconds $SettleSec
 
-# 10 设置页：我 → 设置（唯一入口，独立页）
+# 10 设置页：我 → 设置（在「状态中心」下方，需上滑露出）
+Swipe 450 1300 450 500 300
+Start-Sleep -Seconds $SettleSec
 Tap-Required '设置' '我页设置入口'
 Invoke-Capture '10-settings' @('显示', '动效与提醒', '关于') '设置页'
 Go-Back
