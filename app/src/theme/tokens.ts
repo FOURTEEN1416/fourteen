@@ -223,14 +223,45 @@ export const paper = {
   inkBar: { width: 40, height: 3, radius: 999 },
 } as const;
 
-// ---- 影像前景 / 遮罩（与主题无关：照片区域恒为深色渐变遮罩 + 白字） ----
-export const onPhoto = {
-  text: '#FFFFFF',
-  subtext: 'rgba(255,255,255,0.86)',
-  scrimTop: 'rgba(18,13,10,0.36)',
-  scrimMid: 'rgba(18,13,10,0.42)',
-  scrimBottom: 'rgba(18,13,10,0.76)',
-  textShadow: 'rgba(0,0,0,0.35)',
+// ---- 纸间扉页（登录页专用色板 · 与主题无关） ----
+// 取值对齐《工程制图学习系统 · 纸间（Paper Atelier）设计系统》（design/2026-11-27-frontend-redesign/04-设计系统.md）：
+// 纸面 #FAF7F1 / 墨 #2D2B27 / 青石墨 #46606F + #DDE8ED / 陶土 #8A4F39·#B06A4F / 印章 #EFE1D8；
+// 角色命名而非色阶命名；深色只用于文字与 1–2px 细线，不做深色实心块、胶囊与投影塑料感。
+export const cover = {
+  paper: '#FAF7F1',
+  paperBase: '#FFFDF9',
+  card: '#FFFFFF',
+  oat: '#F3EEE4',
+  hairline: '#E5DFD2',
+  ink: '#2D2B27',
+  ink2: '#4A463F',
+  pencil: '#5C584F',
+  graphite: '#6F6B63',
+  lineDraft: '#6E7A85',
+  lineStrong: '#8C867A',
+  rule: 'rgba(122,110,88,0.32)',
+  ruleSoft: 'rgba(122,110,88,0.18)',
+  indigoInk: '#46606F',
+  indigoFill: '#DDE8ED',
+  indigoFillHover: '#D3E1E8',
+  clay: '#B06A4F',
+  clayInk: '#8A4F39',
+  clayFill: '#F2E3DA',
+  stampInk: '#8A4F39',
+  stampFill: '#EFE1D8',
+  mossInk: '#5F6E4C',
+  mossFill: '#E9EDDF',
+  vellum: 'rgba(255,253,249,0.72)',
+  vellumLift: 'rgba(255,253,249,0.88)',
+  vellumEdge: 'rgba(45,43,39,0.10)',
+  vellumEdgeBottom: 'rgba(45,43,39,0.16)',
+  vellumHi: 'rgba(255,255,255,0.65)',
+  tape: 'rgba(233,237,223,0.85)',
+  tapeEdge: 'rgba(95,110,76,0.18)',
+  arc: 'rgba(110,122,133,0.16)',
+  shadow: 'rgba(45,43,39,0.16)',
+  overlay: 'rgba(45,43,39,0.42)',
+  white: '#FFFFFF',
 } as const;
 
 // ---- 行高（契约 §1） ----

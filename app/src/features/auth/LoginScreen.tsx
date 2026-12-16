@@ -1,9 +1,12 @@
 /**
- * 登录门：她的照片、一句轻声的话、两个输入框。
- * 连不上时可以直接换服务器地址，不必为了改一个地址重新打包。
+ * 登录门 · 纸间扉页（Paper Atelier）
  *
- * 2026-12-16 打磨：顶部整幅角色立绘（沉浸式，压在状态栏下）+ 底部渐变遮罩 +
- * 圆角白色表单片；标题去掉原来的全角句号「。」（34px 下渲成大空心圆，像大逗号，已改掉）。
+ * 视觉基线：《工程制图学习系统》纸间设计系统（纸纹底 + 淡彩水彩角 + 撕纸页眉 + 宋体骨架 +
+ * 青石墨 / 陶土批注色 + 硫酸纸信笺 + 纸上的墨线输入）。
+ * 一张纸、一封写着「你来了」的信、一张贴在信上的她的印刷小像；不用大图渐变、胶囊按钮与塑料投影。
+ *
+ * 素材：assets/paper/（纸纹 / 水彩角 / 撕边）、assets/characters/shisi/portrait-print.jpg（压印印刷稿）、
+ * assets/fonts/NotoSerifSC-SemiBold.ttf（思源宋体子集，仅扉页固定文案用字，SIL OFL）。
  */
 
 import React, { useEffect, useState } from 'react';
@@ -23,7 +26,7 @@ import {
 } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -32,11 +35,22 @@ import { ApiError, getBaseUrl, refreshBaseUrl } from '../../api/client';
 import { useApp } from '../../store/appStore';
 import { Screen } from '../../components/ui';
 import { useTheme } from '../../theme/ThemeProvider';
-import { onPhoto, radius, shadow, space } from '../../theme/tokens';
+import { cover, space } from '../../theme/tokens';
 
 const LAST_LOGIN_KEY = 'agf.last_login';
 const IS_WEB = Platform.OS === 'web';
-const HERO_IMAGE = require('../../../assets/characters/shisi/portrait.jpg');
+
+const PAPER_GRAIN = require('../../../assets/paper/paper-grain.webp');
+const WATERCOLOR = require('../../../assets/paper/watercolor-corner.webp');
+const TORN_EDGE = require('../../../assets/paper/torn-edge.webp');
+const PORTRAIT = require('../../../assets/characters/shisi/portrait-print.jpg');
+const SERIF_FONT = require('../../../assets/fonts/NotoSerifSC-SemiBold.ttf');
+const SERIF_FAMILY = 'NotoSerifSC-SemiBold';
+const SERIF_FALLBACK = Platform.select({
+  ios: 'Songti SC',
+  android: 'serif',
+  default: '"Songti SC", "Noto Serif SC", serif',
+});
 
 function readLastLogin(): string | null {
   if (IS_WEB) {
@@ -103,7 +117,8 @@ function errorMessage(err: LoginError): string {
 }
 
 function Field({
-  icon,
+  label,
+  serifFamily,
   secure,
   value,
   onChangeText,
@@ -111,7 +126,8 @@ function Field({
   onSubmitEditing,
   returnKeyType,
 }: {
-  icon: React.ComponentProps<typeof Ionicons>['name'];
+  label: string;
+  serifFamily: string;
   secure?: boolean;
   value: string;
   onChangeText: (text: string) => void;
@@ -119,56 +135,67 @@ function Field({
   onSubmitEditing?: () => void;
   returnKeyType?: 'next' | 'go';
 }) {
-  const { theme, type } = useTheme();
+  const { type } = useTheme();
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(Boolean(secure));
   return (
-    <View
-      style={[
-        styles.field,
-        {
-          backgroundColor: focused ? theme.surface : theme.surface2,
-          borderColor: focused ? theme.accent : 'transparent',
-        },
-      ]}
-    >
-      <Ionicons name={icon} size={18} color={focused ? theme.accent : theme.text3} />
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        secureTextEntry={hidden}
-        autoCapitalize="none"
-        autoCorrect={false}
-        returnKeyType={returnKeyType}
-        onSubmitEditing={onSubmitEditing}
-        placeholder={placeholder}
-        placeholderTextColor={theme.text3}
-        style={[
-          type.body,
-          styles.input,
-          { color: theme.text },
-          Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as object) : null,
-        ]}
-      />
-      {secure ? (
-        <Pressable onPress={() => setHidden((v) => !v)} hitSlop={12}>
-          <Ionicons
-            name={hidden ? 'eye-off-outline' : 'eye-outline'}
-            size={18}
-            color={theme.text3}
-          />
-        </Pressable>
-      ) : null}
+    <View style={styles.field}>
+      <Text style={[styles.fieldLabel, { fontFamily: serifFamily }]}>{label}</Text>
+      <View style={styles.inputRow}>
+        <TextInput
+          value={value}
+          onChangeText={onChangeText}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          secureTextEntry={hidden}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType={returnKeyType}
+          onSubmitEditing={onSubmitEditing}
+          placeholder={placeholder}
+          placeholderTextColor={cover.graphite}
+          selectionColor={cover.indigoInk}
+          style={[
+            type.body,
+            styles.input,
+            { color: cover.ink },
+            Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as object) : null,
+          ]}
+        />
+        {secure ? (
+          <Pressable
+            onPress={() => setHidden((v) => !v)}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel={hidden ? '显示密码' : '隐藏密码'}
+          >
+            <Ionicons
+              name={hidden ? 'eye-off-outline' : 'eye-outline'}
+              size={18}
+              color={cover.graphite}
+            />
+          </Pressable>
+        ) : null}
+      </View>
+      <View style={styles.inputLineSlot}>
+        <View
+          style={[
+            styles.inputLine,
+            focused ? styles.inputLineFocus : null,
+          ]}
+        />
+      </View>
     </View>
   );
 }
 
 export default function LoginScreen() {
-  const { theme, type } = useTheme();
+  const { type } = useTheme();
   const insets = useSafeAreaInsets();
   const { width: winWidth, height: winHeight } = useWindowDimensions();
+  const [fontsLoaded] = useFonts({ [SERIF_FAMILY]: SERIF_FONT });
+  const serifFamily = fontsLoaded ? SERIF_FAMILY : (SERIF_FALLBACK as string);
+
   const login = useApp((s) => s.login);
   const register = useApp((s) => s.register);
 
@@ -302,16 +329,8 @@ export default function LoginScreen() {
   };
 
   const isRegister = mode === 'register';
-  const dark = theme.name === 'ink';
   const offlineError = Boolean(
     error && (error.code === 'APP_OFFLINE' || (error.status === 0 && error.code !== 'APP_VALIDATION')),
-  );
-  // 竖版立绘 2:3，顶部对齐裁切：保证脸和上半身始终在画面里；
-  // 注册态字段多两个，收一点立绘让表单尽量一屏放下
-  const columnWidth = Math.min(winWidth, 560);
-  const heroHeight = Math.max(
-    isRegister ? 300 : 330,
-    Math.min(Math.round(winHeight * (isRegister ? 0.42 : 0.56)), 520),
   );
   const submitLabel = submitting
     ? isRegister
@@ -320,370 +339,585 @@ export default function LoginScreen() {
     : isRegister
       ? '创建账号'
       : '进去';
+  const columnWidth = Math.min(winWidth, 560);
+  const wcWidth = columnWidth * 0.96;
+  const wcHeight = (wcWidth * 470) / 540;
+  // 纸纹铺满整屏：显式平铺网格（不依赖各端对 resizeMode="repeat" 的实现差异）
+  const TILE = 360;
+  const tileCols = Math.ceil((winWidth + TILE - 1) / TILE);
+  const tileRows = Math.ceil((winHeight + TILE - 1) / TILE);
 
   return (
     <Screen padded={false} edges={[]}>
-      <StatusBar style="light" />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
-      >
-        <ScrollView
-          contentContainerStyle={[styles.page, { backgroundColor: theme.bg }]}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={[styles.hero, { height: heroHeight, backgroundColor: theme.surface2 }]}>
-            <Image
-              source={HERO_IMAGE}
-              style={[styles.heroImage, { height: columnWidth * 1.5 }]}
-              resizeMode="cover"
-            />
-            <LinearGradient
-              pointerEvents="none"
-              style={StyleSheet.absoluteFill}
-              colors={[onPhoto.scrimTop, 'transparent']}
-              locations={[0, 0.34]}
-            />
-            <LinearGradient
-              pointerEvents="none"
-              style={StyleSheet.absoluteFill}
-              colors={['transparent', onPhoto.scrimMid, onPhoto.scrimBottom]}
-              locations={[0.2, 0.56, 1]}
-            />
-
-            <Text style={[styles.wordmark, { marginTop: insets.top + 16 }]}>唯一的你</Text>
-
-            <View style={styles.heroCopy}>
-              <View style={[styles.inkBar, { backgroundColor: theme.accent }]} />
-              <Text style={styles.heroLine}>你来了</Text>
-              <Text style={styles.heroSub}>有些话，只想说给你听。</Text>
+      <StatusBar style="dark" />
+      <View style={styles.root}>
+        {/* 纸面层：整张纸纹 + 右上角水彩与制图弧 + 左下角圆规细弧 */}
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.grainWrap]}>
+          {Array.from({ length: tileRows }).map((_, row) => (
+            <View key={row} style={styles.grainRow}>
+              {Array.from({ length: tileCols }).map((__, col) => (
+                <Image key={col} source={PAPER_GRAIN} style={styles.grainTile} />
+              ))}
             </View>
-          </View>
+          ))}
+        </View>
+        <Image
+          source={WATERCOLOR}
+          style={{ position: 'absolute', top: 0, right: 0, width: wcWidth, height: wcHeight }}
+          resizeMode="contain"
+          pointerEvents="none"
+        />
+        <View pointerEvents="none" style={styles.arcOuter} />
+        <View pointerEvents="none" style={styles.arcInner} />
 
-          <View
-            style={[
-              styles.sheet,
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={{ flex: 1 }}
+        >
+          <ScrollView
+            contentContainerStyle={[
+              styles.page,
               {
-                backgroundColor: theme.surface,
-                paddingBottom: Math.max(insets.bottom, 16) + 20,
+                paddingTop: insets.top + 2,
+                paddingBottom: Math.max(insets.bottom, 14) + 16,
               },
             ]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
           >
-            {isRegister ? (
-              <>
-                <Field
-                  icon="happy-outline"
-                  value={displayName}
-                  onChangeText={(text) => {
-                    setDisplayName(text);
-                    if (error) setError(null);
-                  }}
-                  placeholder="她怎么叫你"
-                  returnKeyType="next"
+            <View style={styles.column}>
+              {/* 撕纸页眉 */}
+              <View style={styles.masthead}>
+                <Image
+                  source={TORN_EDGE}
+                  style={styles.tornStrip}
+                  resizeMode="stretch"
+                  pointerEvents="none"
                 />
-                <Field
-                  icon="mail-outline"
-                  value={email}
-                  onChangeText={(text) => {
-                    setEmail(text);
-                    if (error) setError(null);
-                  }}
-                  placeholder="邮箱"
-                  returnKeyType="next"
-                />
-              </>
-            ) : null}
-            <Field
-              icon="person-outline"
-              value={loginId}
-              onChangeText={(text) => {
-                setLoginId(text);
-                if (error) setError(null);
-              }}
-              placeholder="账号"
-              returnKeyType="next"
-            />
-            <Field
-              icon="lock-closed-outline"
-              secure
-              value={password}
-              onChangeText={(text) => {
-                setPassword(text);
-                if (error) setError(null);
-              }}
-              placeholder="密码"
-              returnKeyType="go"
-              onSubmitEditing={() => void onSubmit()}
-            />
-
-            {error ? (
-              <View style={[styles.error, { backgroundColor: theme.surface2 }]}>
-                <Ionicons name="alert-circle-outline" size={15} color={theme.danger} />
-                <Text style={[type.meta, { color: theme.danger, flex: 1 }]}>
-                  {errorMessage(error)}
-                </Text>
+                <View style={styles.mastheadRow}>
+                  <View style={styles.brandSeal}>
+                    <Text style={[styles.brandSealText, { fontFamily: serifFamily }]}>你</Text>
+                  </View>
+                  <Text style={[styles.brandName, { fontFamily: serifFamily }]}>唯一的你</Text>
+                  <View style={{ flex: 1 }} />
+                  <Text style={styles.brandMeta}>见字如面</Text>
+                </View>
               </View>
-            ) : null}
 
-            {offlineError ? (
-              <Pressable onPress={openServer} hitSlop={10}>
-                <Text
-                  style={[
-                    type.meta,
-                    { color: theme.accent, textAlign: 'center', marginTop: 10, fontWeight: '600' },
-                  ]}
-                >
-                  连不上？换个地址
-                </Text>
-              </Pressable>
-            ) : null}
+              {/* 扉页题字 + 贴片小像 */}
+              <View style={styles.hero}>
+                <View style={styles.heroText}>
+                  <Text style={[styles.eyebrow, { fontFamily: serifFamily }]}>写给她的信</Text>
+                  <Text
+                    style={[
+                      styles.title,
+                      { fontFamily: serifFamily },
+                      isRegister ? styles.titleCompact : null,
+                    ]}
+                  >
+                    你来了
+                  </Text>
+                  <View style={styles.inkUnderline} />
+                  <Text style={[styles.lede, { fontFamily: serifFamily }]}>
+                    有些话，只想说给你听。
+                  </Text>
+                </View>
 
-            <Pressable
-              onPress={() => void onSubmit()}
-              disabled={submitting}
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.buttonPress,
-                { opacity: submitting ? 0.72 : pressed ? 0.9 : 1 },
-              ]}
-            >
-              <View
-                style={[
-                  styles.button,
-                  { backgroundColor: theme.accent },
-                  shadow('pressed', dark),
-                ]}
-              >
-                {submitting ? (
-                  <ActivityIndicator size="small" color={onPhoto.text} style={{ marginRight: 8 }} />
-                ) : null}
-                <Text style={styles.buttonText}>{submitLabel}</Text>
-                {!submitting ? (
-                  <Ionicons
-                    name="arrow-forward"
-                    size={17}
-                    color={onPhoto.text}
-                    style={{ marginLeft: 6 }}
-                  />
-                ) : null}
-              </View>
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                setMode((m) => (m === 'login' ? 'register' : 'login'));
-                setError(null);
-              }}
-              hitSlop={8}
-              accessibilityRole="button"
-              style={styles.switchWrap}
-            >
-              <Text style={[type.meta, { color: theme.text2 }]}>
-                {isRegister ? '已经有账号了，' : '还没有账号？'}
-                <Text style={{ color: theme.accent, fontWeight: '600' }}>
-                  {isRegister ? '去登录' : '创建一个'}
-                </Text>
-              </Text>
-            </Pressable>
-
-            {retryAfter > 0 ? (
-              <Text style={[type.meta, { color: theme.text3, textAlign: 'center', marginTop: 10 }]}>
-                {`请等待 ${retryAfter} 秒`}
-              </Text>
-            ) : null}
-
-            <View style={styles.quiet}>
-              <View style={[styles.quietDot, { backgroundColor: theme.accent }]} />
-              <Text style={[type.badge, { color: theme.text3, letterSpacing: 0.4 }]}>
-                只属于你 · 不对外可见 · 随时可以离开
-              </Text>
-            </View>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-
-      <Modal transparent visible={serverOpen} animationType="fade" onRequestClose={() => setServerOpen(false)}>
-        <Pressable
-          style={[styles.serverBackdrop, { backgroundColor: theme.overlay }]}
-          onPress={() => setServerOpen(false)}
-        >
-          <Pressable
-            style={[styles.serverCard, { backgroundColor: theme.surface, borderColor: theme.line }]}
-            onPress={(e) => e.stopPropagation()}
-          >
-            <View style={styles.serverHead}>
-              <Text style={[type.title, { color: theme.text, fontSize: 19 }]}>她的服务器</Text>
-              <Pressable onPress={() => setServerOpen(false)} hitSlop={12}>
-                <Ionicons name="close" size={20} color={theme.text3} />
-              </Pressable>
-            </View>
-            <Text style={[type.meta, { color: theme.text2, lineHeight: 19, marginTop: 6 }]}>
-              填你部署后端的地址。连上后，这台设备会记住它。
-            </Text>
-            <TextInput
-              value={serverUrl}
-              onChangeText={(text) => {
-                setServerUrl(text);
-                setServerMsg(null);
-              }}
-              placeholder="https://…"
-              placeholderTextColor={theme.text3}
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={[
-                styles.serverInput,
-                { color: theme.text, backgroundColor: theme.surface2 },
-              ]}
-            />
-            {serverMsg ? (
-              <Text style={[type.meta, { color: theme.danger, marginTop: 8 }]}>{serverMsg}</Text>
-            ) : null}
-            <Pressable onPress={() => void saveServer()} disabled={serverBusy}>
-              <View
-                style={[
-                  styles.serverBtn,
-                  { backgroundColor: theme.accent, opacity: serverBusy ? 0.6 : 1 },
-                ]}
-              >
-                {serverBusy ? (
-                  <ActivityIndicator color={onPhoto.text} size="small" />
-                ) : (
-                  <Text style={styles.serverBtnText}>连接</Text>
+                {isRegister ? null : (
+                  <View style={styles.plateWrap}>
+                    <View style={styles.plate}>
+                      <Image source={PORTRAIT} style={styles.plateImg} resizeMode="cover" />
+                    </View>
+                    <View style={styles.tape} pointerEvents="none" />
+                    <View style={styles.stamp} pointerEvents="none">
+                      <Text style={[styles.stampText, { fontFamily: serifFamily }]}>在</Text>
+                    </View>
+                    <Text style={styles.plateCaption}>十四 · 窗边</Text>
+                  </View>
                 )}
               </View>
+
+              {/* 硫酸纸信笺 */}
+              <View style={styles.sheet}>
+                <View style={styles.sheetHi} pointerEvents="none" />
+                <View style={styles.sheetHead}>
+                  <Text style={[styles.sheetTitle, { fontFamily: serifFamily }]}>信笺</Text>
+                  <View style={styles.sheetRule} />
+                  <Text style={styles.sheetNo}>第 01 封</Text>
+                </View>
+
+                {isRegister ? (
+                  <>
+                    <Field
+                      label="她怎么称呼你"
+                      serifFamily={serifFamily}
+                      value={displayName}
+                      onChangeText={(text) => {
+                        setDisplayName(text);
+                        if (error) setError(null);
+                      }}
+                      placeholder="她平时怎么叫你"
+                      returnKeyType="next"
+                    />
+                    <Field
+                      label="邮箱"
+                      serifFamily={serifFamily}
+                      value={email}
+                      onChangeText={(text) => {
+                        setEmail(text);
+                        if (error) setError(null);
+                      }}
+                      placeholder="用来收她的信"
+                      returnKeyType="next"
+                    />
+                  </>
+                ) : null}
+                <Field
+                  label="账号"
+                  serifFamily={serifFamily}
+                  value={loginId}
+                  onChangeText={(text) => {
+                    setLoginId(text);
+                    if (error) setError(null);
+                  }}
+                  placeholder="写下你的账号"
+                  returnKeyType="next"
+                />
+                <Field
+                  label="密码"
+                  serifFamily={serifFamily}
+                  secure
+                  value={password}
+                  onChangeText={(text) => {
+                    setPassword(text);
+                    if (error) setError(null);
+                  }}
+                  placeholder="写下你的密码"
+                  returnKeyType="go"
+                  onSubmitEditing={() => void onSubmit()}
+                />
+
+                {error ? (
+                  <View style={styles.error}>
+                    <Text style={styles.errorText}>{errorMessage(error)}</Text>
+                  </View>
+                ) : null}
+
+                {offlineError ? (
+                  <Pressable onPress={openServer} hitSlop={10} style={styles.offlineWrap}>
+                    <Text style={styles.offlineLink}>连不上？换个地址</Text>
+                  </Pressable>
+                ) : null}
+
+                <Pressable
+                  onPress={() => void onSubmit()}
+                  disabled={submitting}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.primary,
+                    {
+                      backgroundColor: pressed ? cover.indigoFillHover : cover.indigoFill,
+                      opacity: submitting ? 0.72 : 1,
+                      transform: [{ translateY: pressed && !submitting ? 1 : 0 }],
+                    },
+                  ]}
+                >
+                  {submitting ? (
+                    <ActivityIndicator size="small" color={cover.indigoInk} style={{ marginRight: 8 }} />
+                  ) : null}
+                  <Text style={styles.primaryText}>{submitLabel}</Text>
+                  {!submitting ? (
+                    <Ionicons
+                      name="arrow-forward"
+                      size={16}
+                      color={cover.indigoInk}
+                      style={{ marginLeft: 6 }}
+                    />
+                  ) : null}
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    setMode((m) => (m === 'login' ? 'register' : 'login'));
+                    setError(null);
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  style={styles.switchWrap}
+                >
+                  <Text style={styles.switchText}>
+                    {isRegister ? '已经有账号了，' : '还没有账号？'}
+                    <Text style={{ color: cover.clayInk, fontWeight: '600' }}>
+                      {isRegister ? '去登录' : '创建一个'}
+                    </Text>
+                  </Text>
+                </Pressable>
+
+                {retryAfter > 0 ? (
+                  <Text style={styles.retryText}>{`请等待 ${retryAfter} 秒`}</Text>
+                ) : null}
+              </View>
+
+              {/* 页脚 */}
+              <View style={styles.footer}>
+                <View style={styles.footerDot} />
+                <Text style={styles.footerText}>只属于你 · 不对外可见 · 随时可以离开</Text>
+              </View>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+
+        <Modal transparent visible={serverOpen} animationType="fade" onRequestClose={() => setServerOpen(false)}>
+          <Pressable style={styles.serverBackdrop} onPress={() => setServerOpen(false)}>
+            <Pressable style={styles.serverCard} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.serverHead}>
+                <Text style={[styles.serverTitle, { fontFamily: serifFamily }]}>她的服务器</Text>
+                <Pressable onPress={() => setServerOpen(false)} hitSlop={12}>
+                  <Ionicons name="close" size={20} color={cover.graphite} />
+                </Pressable>
+              </View>
+              <Text style={styles.serverDesc}>填你部署后端的地址。连上后，这台设备会记住它。</Text>
+              <TextInput
+                value={serverUrl}
+                onChangeText={(text) => {
+                  setServerUrl(text);
+                  setServerMsg(null);
+                }}
+                placeholder="https://…"
+                placeholderTextColor={cover.graphite}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={[styles.serverInput, { color: cover.ink }]}
+              />
+              {serverMsg ? <Text style={styles.serverMsg}>{serverMsg}</Text> : null}
+              <Pressable onPress={() => void saveServer()} disabled={serverBusy}>
+                <View style={[styles.serverBtn, { opacity: serverBusy ? 0.6 : 1 }]}>
+                  {serverBusy ? (
+                    <ActivityIndicator color={cover.indigoInk} size="small" />
+                  ) : (
+                    <Text style={styles.serverBtnText}>连接</Text>
+                  )}
+                </View>
+              </Pressable>
             </Pressable>
           </Pressable>
-        </Pressable>
-      </Modal>
+        </Modal>
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: cover.paper, overflow: 'hidden' },
+  grainWrap: { overflow: 'hidden' },
+  grainRow: { flexDirection: 'row' },
+  grainTile: { width: 360, height: 360 },
   page: { flexGrow: 1 },
+  column: { width: '100%', maxWidth: 560, alignSelf: 'center' },
+
+  arcOuter: {
+    position: 'absolute',
+    width: 330,
+    height: 330,
+    borderRadius: 165,
+    borderWidth: 1,
+    borderColor: cover.arc,
+    left: -200,
+    bottom: -60,
+  },
+  arcInner: {
+    position: 'absolute',
+    width: 210,
+    height: 210,
+    borderRadius: 105,
+    borderWidth: 1,
+    borderColor: cover.arc,
+    left: -120,
+    bottom: 42,
+  },
+
+  masthead: {
+    height: 56,
+    justifyContent: 'center',
+  },
+  tornStrip: {
+    position: 'absolute',
+    left: -10,
+    right: -10,
+    top: -6,
+    height: 68,
+  },
+  mastheadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 22,
+    gap: 9,
+  },
+  brandSeal: {
+    width: 25,
+    height: 25,
+    borderWidth: 1,
+    borderColor: cover.lineDraft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,253,249,0.55)',
+  },
+  brandSealText: { fontSize: 13, color: cover.ink, lineHeight: 17 },
+  brandName: { fontSize: 18, color: cover.ink, letterSpacing: 1.5, lineHeight: 24 },
+  brandMeta: { fontSize: 11.5, color: cover.graphite, letterSpacing: 2 },
 
   hero: {
-    width: '100%',
-    overflow: 'hidden',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingHorizontal: 24,
+    marginTop: 12,
   },
-  heroImage: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: '100%',
+  heroText: { flex: 1, paddingTop: 16 },
+  eyebrow: {
+    fontSize: 13,
+    color: cover.clayInk,
+    letterSpacing: 2.5,
+    lineHeight: 18,
   },
-  wordmark: {
-    width: '100%',
-    textAlign: 'center',
-    color: onPhoto.text,
-    fontSize: 14,
-    fontWeight: '600',
-    letterSpacing: 6,
-    textShadowColor: onPhoto.textShadow,
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 8,
+  title: {
+    fontSize: 46,
+    lineHeight: 56,
+    color: cover.ink,
+    letterSpacing: 1,
+    marginTop: 6,
   },
-  heroCopy: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 48,
-    paddingHorizontal: space.xxl,
-  },
-  inkBar: {
-    width: 28,
+  titleCompact: { fontSize: 36, lineHeight: 44 },
+  inkUnderline: {
+    width: 54,
     height: 3,
-    borderRadius: radius.pill,
-    marginBottom: space.md2,
+    borderRadius: 2,
+    backgroundColor: cover.clay,
+    opacity: 0.85,
+    marginTop: 8,
+    transform: [{ rotate: '-1.2deg' }],
   },
-  heroLine: {
-    color: onPhoto.text,
-    fontSize: 34,
-    lineHeight: 44,
-    fontWeight: '700',
-    letterSpacing: 2,
-    textShadowColor: onPhoto.textShadow,
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 10,
+  lede: {
+    fontSize: 15.5,
+    lineHeight: 26,
+    color: cover.ink2,
+    letterSpacing: 0.6,
+    marginTop: 12,
   },
-  heroSub: {
-    color: onPhoto.subtext,
-    fontSize: 14.5,
-    lineHeight: 21,
-    marginTop: space.sm,
-    letterSpacing: 0.4,
+
+  plateWrap: {
+    width: 126,
+    marginLeft: 10,
+    alignItems: 'center',
+    paddingTop: 4,
+  },
+  plate: {
+    width: 122,
+    padding: 5,
+    backgroundColor: cover.paperBase,
+    borderWidth: 1,
+    borderColor: cover.hairline,
+    shadowColor: '#2D2B27',
+    shadowOpacity: 0.16,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 3,
+    transform: [{ rotate: '2.4deg' }],
+  },
+  plateImg: {
+    width: 112,
+    height: 149,
+    borderRadius: 1,
+  },
+  tape: {
+    position: 'absolute',
+    top: -7,
+    left: 14,
+    width: 44,
+    height: 13,
+    backgroundColor: cover.tape,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: cover.tapeEdge,
+    transform: [{ rotate: '-7deg' }],
+  },
+  stamp: {
+    position: 'absolute',
+    right: -2,
+    bottom: 28,
+    width: 34,
+    height: 34,
+    borderWidth: 1.5,
+    borderColor: cover.stampInk,
+    backgroundColor: cover.stampFill,
+    borderRadius: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    transform: [{ rotate: '-6deg' }],
+    opacity: 0.94,
+  },
+  stampText: { fontSize: 17, lineHeight: 22, color: cover.stampInk },
+  plateCaption: {
+    fontSize: 11,
+    color: cover.graphite,
+    letterSpacing: 0.6,
+    marginTop: 11,
   },
 
   sheet: {
-    flex: 1,
-    marginTop: -26,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingHorizontal: space.xxl,
-    paddingTop: 26,
-    overflow: 'hidden',
-  },
-  field: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 54,
-    gap: 10,
-    paddingHorizontal: 14,
-    marginBottom: space.md,
-    borderRadius: radius.card,
+    marginTop: 20,
+    marginHorizontal: 20,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 18,
+    backgroundColor: cover.vellum,
     borderWidth: 1,
+    borderColor: cover.vellumEdge,
+    borderBottomColor: cover.vellumEdgeBottom,
+    borderRadius: 3,
+    shadowColor: '#2D2B27',
+    shadowOpacity: 0.10,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
   },
-  input: { flex: 1, height: '100%', paddingVertical: 0, fontSize: 16 },
-  error: {
+  sheetHi: {
+    position: 'absolute',
+    top: 0,
+    left: 1,
+    right: 1,
+    height: 1,
+    backgroundColor: cover.vellumHi,
+  },
+  sheetHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: radius.card,
+    gap: 10,
+    marginBottom: 12,
   },
-  buttonPress: { marginTop: space.xl2 },
-  button: {
-    height: 52,
-    borderRadius: radius.pill,
+  sheetTitle: { fontSize: 14, color: cover.clayInk, letterSpacing: 4, lineHeight: 20 },
+  sheetRule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: cover.hairline },
+  sheetNo: { fontSize: 11, color: cover.graphite, letterSpacing: 1 },
+
+  field: { marginBottom: 13 },
+  fieldLabel: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: cover.pencil,
+    letterSpacing: 0.8,
+    marginBottom: 2,
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 42,
+  },
+  input: {
+    flex: 1,
+    height: '100%',
+    paddingVertical: 0,
+    paddingHorizontal: 0,
+    fontSize: 16,
+  },
+  inputLineSlot: { height: 2, justifyContent: 'center' },
+  inputLine: { height: 1, backgroundColor: cover.rule },
+  inputLineFocus: { height: 2, backgroundColor: cover.indigoInk },
+
+  error: {
+    borderLeftWidth: 2,
+    borderLeftColor: cover.clayInk,
+    paddingLeft: 9,
+    marginTop: 2,
+    justifyContent: 'center',
+  },
+  errorText: { fontSize: 12.5, lineHeight: 19, color: cover.clayInk },
+  offlineWrap: { alignSelf: 'center', marginTop: 8, paddingVertical: 4 },
+  offlineLink: {
+    fontSize: 12.5,
+    color: cover.clayInk,
+    textDecorationLine: 'underline',
+    letterSpacing: 0.3,
+  },
+
+  primary: {
+    marginTop: 18,
+    height: 48,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: cover.indigoInk,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  buttonText: {
-    color: onPhoto.text,
-    fontSize: 16.5,
-    fontWeight: '700',
+  primaryText: {
+    color: cover.ink,
+    fontSize: 16,
+    fontWeight: '600',
     letterSpacing: 2,
   },
-  switchWrap: { marginTop: space.lg, alignItems: 'center' },
-  quiet: {
-    marginTop: 'auto',
-    paddingTop: space.xl2,
+  switchWrap: { marginTop: 13, alignSelf: 'center', paddingVertical: 5 },
+  switchText: { fontSize: 12.5, color: cover.graphite, letterSpacing: 0.3 },
+  retryText: {
+    fontSize: 12.5,
+    color: cover.graphite,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+
+  footer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    marginTop: 16,
+    paddingHorizontal: 20,
   },
-  quietDot: { width: 4, height: 4, borderRadius: 2 },
+  footerDot: {
+    width: 3.5,
+    height: 3.5,
+    borderRadius: 2,
+    backgroundColor: cover.mossInk,
+    opacity: 0.8,
+  },
+  footerText: { fontSize: 11, color: cover.graphite, letterSpacing: 0.4 },
 
-  serverBackdrop: { flex: 1, justifyContent: 'center', paddingHorizontal: space.lg },
-  serverCard: { borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, padding: space.xl },
+  serverBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: space.lg,
+    backgroundColor: cover.overlay,
+  },
+  serverCard: {
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: cover.hairline,
+    backgroundColor: cover.paperBase,
+    padding: space.xl,
+    shadowColor: '#2D2B27',
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
+  },
   serverHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  serverTitle: { fontSize: 20, lineHeight: 28, color: cover.ink },
+  serverDesc: { fontSize: 12.5, lineHeight: 20, color: cover.graphite, marginTop: 6 },
   serverInput: {
     marginTop: 14,
-    height: 48,
-    borderRadius: radius.card,
-    paddingHorizontal: 14,
-    fontSize: 14,
+    height: 44,
+    borderBottomWidth: 1,
+    borderBottomColor: cover.rule,
+    paddingHorizontal: 0,
+    fontSize: 15,
   },
+  serverMsg: { fontSize: 12.5, color: cover.clayInk, marginTop: 8 },
   serverBtn: {
     marginTop: 16,
     height: 46,
-    borderRadius: radius.pill,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: cover.indigoInk,
+    backgroundColor: cover.indigoFill,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  serverBtnText: { color: onPhoto.text, fontSize: 15, fontWeight: '700', letterSpacing: 1 },
+  serverBtnText: { color: cover.ink, fontSize: 15, fontWeight: '600', letterSpacing: 1.5 },
 });

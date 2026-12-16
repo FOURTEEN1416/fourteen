@@ -7,6 +7,19 @@
 
 ---
 
+## 2026-12-16 — 登录页「纸间」改版（参考工程制图学习系统 · APK 1.4.3）
+
+- **反馈驱动**：1.4.2 登录页被判「塑料感强 / 吸引力不足 / AI 感强」，指定参考 `D:\Desktop\工程制图学习系统` 并补一轮搜索调研（skills + 开源项目）。
+- **视觉基线**：读入工程制图「纸间（Paper Atelier）」设计系统（`04-设计系统.md` / `styles.css` v6 / `assets/` 真实纸纹水彩素材）：纸 `#FAF7F1`、墨 `#2D2B27`、青石墨 `#46606F/#DDE8ED`、陶土 `#8A4F39/#B06A4F`、印章 `#EFE1D8`；宋体标题 + 系统黑体 + 墨线输入 + 硫酸纸片 + 淡彩纸片按钮（禁胶囊 / 深色实心块 / 渐变 / 投影 / 玻璃）。
+- **调研**：skills（morandi-cinematic-poster / scene-distillation-zine / guizang 电子杂志×电子墨水 / doubao-creative-design）；竞品（单读、读库、每日故宫、E-Ink/Paper 原则）；开源（`adobe-fonts/source-han-serif` OFL、`lxgw/LxgwWenKai`、`@dendelion/paper-ui`、`diagram-design`）。
+- **实现**：`tokens.ts` 新增 `cover` 色板（删 1.4.2 的 `onPhoto`）；`LoginScreen.tsx` 重写：纸纹显式平铺满屏、水彩右上角（羽化裁切）、左下圆规细弧、撕纸页眉（方印「你」+ 唯一的你 + 见字如面）、宋体「写给她的信 / 你来了 / 有些话，只想说给你听。」（无句号）、贴片印刷小像（`portrait-print.jpg` 暖墨双色压印 + 胶带 + 陶土「在」印 + 「十四 · 窗边」）、硫酸纸信笺（「信笺 —— 第 01 封」）、标签在上 + 墨线输入、青石墨淡彩纸片「进去 →」、注册态隐小像并收题字；服务器弹窗同步纸片化。
+- **新素材**：`assets/paper/{paper-grain.webp, watercolor-corner.webp, torn-edge.webp}`（取自工程制图真实素材；水彩角裁切羽化）、`assets/characters/shisi/portrait-print.jpg`（印刷化立绘）、`assets/fonts/NotoSerifSC-SemiBold.ttf`（本机 NotoSerifSC-VF 实例 wght=600 + 80 字子集 28KB，OFL，经 expo-font useFonts 加载）。
+- **门禁（新鲜实跑）**：`tsc --noEmit` 0；`jest --ci` **49 passed**；Web 预览三态无溢出。
+- **实机（MuMu，APK 1.4.3 versionCode 19，sha256 `fd6691d2…`，52.2 MB）**：登录 / 注册 / 校验错误 / 输入聚焦四态截图核对（`docs/app/screenshots/1.4.3/`）；uiautomator 文本与无句号确认；空提交「请输入账号和密码」/「昵称、账号、邮箱和密码都要填」；logcat 无 JS Error。详情 `docs/app/2026-12-16-登录页纸间改版.md`。
+- **产物**：`release/唯一的你-1.4.3.apk`；`release/` 保留 1.3.0 / 1.4.1 / 1.4.2 / 1.4.3。
+
+---
+
 ## 2026-12-16 — 登录页打磨 + 「大逗号」修复（APK 1.4.2）
 
 - **「大逗号」定位**：`app/src/features/auth/LoginScreen.tsx:302`（改前）标题 `你来了。` + 样式 `heroLine`（:491，34px/600）——末尾全角句号「。」在 Android 默认 sans-serif 34px 加粗下渲成大空心圆；已删句号，标题改「你来了」+ 主题色墨笔短条落点。
