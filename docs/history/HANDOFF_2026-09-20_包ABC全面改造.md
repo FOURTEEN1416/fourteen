@@ -272,7 +272,7 @@ git commit -m "fix(prompt+memory+tools): 包ABC——身份唯一/上下文预�
 4. 更新 AGENTS 修订历史 / CODE_GRAPH 增量 / LOG / DECISION_LEDGER  
 5. **A 档部署**（服务器 SSH 已在项目记忆）：
    ```
-   ssh swu-prod
+   ssh agf-prod
    cd /opt/ai-girlfriend && git pull origin main && bash deploy/remote_deploy.sh
    systemctl is-active ai-girlfriend
    curl -sS http://127.0.0.1:8000/api/health
@@ -280,7 +280,7 @@ git commit -m "fix(prompt+memory+tools): 包ABC——身份唯一/上下文预�
    三端以 **git HEAD** 为准（Windows CRLF 致 md5 不同属预期）  
 6. B 档文档：commit → push 即可  
 
-**SSH**：`C:\Users\FOUR\.ssh\config` → `swu-prod` = `root@139.199.199.174:28222`
+**SSH**：`C:\Users\FOUR\.ssh\config` → `agf-prod` = `root@139.199.199.174:28222`
 
 ---
 

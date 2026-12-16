@@ -29,7 +29,7 @@
 - ⚠️ **禁 `git add -A` / `git commit -a`** → 一律显式路径；`git commit -- <paths>` 会静默回滚 staged 删除，**先 add 全再 commit（不带路径）**。
 - ⚠️ **墙钟语义一律 `utils/local_time.now_local()`**；时间差运算必须 UTC；SQL 的 `date('now')` 是 UTC（本地日 = 08:00→次日 08:00）。
 - ⚠️ **状态文件只能走 `utils/json_state`**；**会话键只能走 `utils/session_key`**（禁 `split(":", 1)`）；**同步→异步桥只能走 `utils/async_utils`**。
-- ⚠️ **格式类事实（会话键/凭证/路径/时钟格式）禁止推断，必须生产取样**（`ssh swu-prod`）。
+- ⚠️ **格式类事实（会话键/凭证/路径/时钟格式）禁止推断，必须生产取样**（`ssh agf-prod`）。
 - ⚠️ **「没抛异常」≠「真实达成」** —— 本项目「谎报/谎言家族」是最高频缺陷；机制性注释（"已加锁"/"已降级"）**必须读实现核对**（项目已知该类注释常与实现相反）。
 - ⚠️ **生产入口是 `uvicorn api.run_api:app`**，`main.py` 预检不执行。
 - ⚠️ 排查日志看 `/opt/ai-girlfriend/data/app.log`（**不在 journald**，grep 加 `-a`）。

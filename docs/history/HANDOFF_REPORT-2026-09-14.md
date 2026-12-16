@@ -119,9 +119,9 @@ pytest -k cache -q          # → 31 passed, 1 skipped, 1016 deselected
 
 # A 档三端核验
 git hash-object cache/llm_cache.py                    # 本地 7fded71e30677a3667b6d7b298cbd376adcf34d5
-ssh swu-prod 'cd /opt/ai-girlfriend && git hash-object cache/llm_cache.py'  # 服务器 同 7fded71e…（一致）
-ssh swu-prod 'curl -s http://127.0.0.1:8000/api/health'  # → {"status":"ok",...,"version":"3.1.0"}
-ssh swu-prod 'systemctl is-active ai-girlfriend'          # → active
+ssh agf-prod 'cd /opt/ai-girlfriend && git hash-object cache/llm_cache.py'  # 服务器 同 7fded71e…（一致）
+ssh agf-prod 'curl -s http://127.0.0.1:8000/api/health'  # → {"status":"ok",...,"version":"3.1.0"}
+ssh agf-prod 'systemctl is-active ai-girlfriend'          # → active
 ```
 
 **未运行 / 未验证**
@@ -135,7 +135,7 @@ ssh swu-prod 'systemctl is-active ai-girlfriend'          # → active
 
 ## 运行状态
 
-**云服务器 `swu-prod`（139.199.199.174，端口 28222，User=root）**
+**云服务器 `agf-prod`（139.199.199.174，端口 28222，User=root）**
 ```text
 应用目录: /opt/ai-girlfriend    服务: ai-girlfriend = active（2026-09-14 22:06:24 CST 重启）
 HEAD: f158e82c
@@ -155,7 +155,7 @@ HEAD: f158e82c
 
 | 级 | 项 | 现状 |
 |----|----|------|
-| 🔴 | **微信图片/语音是否真能到云端 —— 未实测** | 代码链路成立（`_handle_message` 已解析 type 3/34）；云端凭据+锁都在；**但当前日志（9/13–9/14）`wechat_direct` 记录 0 条**，而 `wechat_state.json` 说 connected:true → **两证据矛盾**。**60 秒验证法**：给 bot 发语音+图 → `ssh swu-prod 'tail -f /var/log/ai-girlfriend.log \| grep -E "wx\|wechat"'` 看有无 `[wx][step=receive]`。**此结果决定下一步** |
+| 🔴 | **微信图片/语音是否真能到云端 —— 未实测** | 代码链路成立（`_handle_message` 已解析 type 3/34）；云端凭据+锁都在；**但当前日志（9/13–9/14）`wechat_direct` 记录 0 条**，而 `wechat_state.json` 说 connected:true → **两证据矛盾**。**60 秒验证法**：给 bot 发语音+图 → `ssh agf-prod 'tail -f /var/log/ai-girlfriend.log \| grep -E "wx\|wechat"'` 看有无 `[wx][step=receive]`。**此结果决定下一步** |
 | 🔴 | **`MIMO_API_KEY` 本机与云端均缺** | `config/system.yaml` 的 `engine: mimo-tts` 是**唯一 TTS 引擎**（08-28 MiMo-only 收敛）却引用它 → **语音输出可用性未验证**。用户去 `platform.xiaomimimo.com` 取 key（TTS 限免）→ 填本机 + 云端两处 `.env` |
 | 🟠 | **`asr.enabled: false` + `api_base: ""` + 无 `ASR_API_KEY`** | ASR 已实现已接线，**只是没开**（零代码，纯配置）。用户已确认 **MiMo 有 ASR**（`Xiaomi MiMo-V2.5-ASR`，GitHub `XiaomiMiMo/MiMo-V2.5-ASR` 开源）→ 可直接用 MiMo |
 | 🟠 | **`image_data` 零消费者** | 图片收到即丢；`VisionHandler` 已实现却**未接线** → 缺口 = **1 处接线 + 补测试** |
