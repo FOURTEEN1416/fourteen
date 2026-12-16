@@ -57,6 +57,8 @@ export interface ScreenProps {
   paperBackdrop?: boolean;
   /** 底衬右上角是否叠水彩（根 Tab 页用）。 */
   watercolor?: boolean;
+  /** 纸纹消皱罩（聊天页用：压淡皱褶，让气泡与纸面衔接更柔和）。 */
+  paperCalm?: boolean;
 }
 
 export function Screen({
@@ -69,6 +71,7 @@ export function Screen({
   onRefresh,
   paperBackdrop = true,
   watercolor = false,
+  paperCalm = false,
 }: ScreenProps) {
   const { theme } = useTheme();
   const inner: ViewStyle = padded
@@ -80,7 +83,9 @@ export function Screen({
       style={[{ flex: 1, backgroundColor: theme.bg, overflow: 'hidden' }, style]}
       edges={edges}
     >
-      {paperBackdrop && theme.name !== 'ink' ? <PaperBackdrop watercolor={watercolor} /> : null}
+      {paperBackdrop && theme.name !== 'ink' ? (
+        <PaperBackdrop watercolor={watercolor} calm={paperCalm} />
+      ) : null}
       <View style={styles.column}>
         {scroll ? (
           <ScrollView

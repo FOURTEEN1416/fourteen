@@ -18,7 +18,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 
 import { useTheme } from '../../theme/ThemeProvider';
-import { radius, rowH, space, touch } from '../../theme/tokens';
+import { cover, radius, rowH, space, touch } from '../../theme/tokens';
 
 /** 模块级草稿表：key = draftKey，value = 未发送文本。 */
 const drafts = new Map<string, string>();
@@ -113,7 +113,11 @@ export function Composer({
     <View
       style={[
         styles.bar,
-        { backgroundColor: 'transparent', borderTopColor: theme.line },
+        {
+          // 1.4.5 输入条＝一条半透明纸带（与顶栏呼应），输入框是更亮的硫酸纸片；墨色夜间仍用实底
+          backgroundColor: theme.name === 'ink' ? theme.bg : cover.barVellum,
+          borderTopColor: theme.line,
+        },
       ]}
     >
       {reply ? (
@@ -159,7 +163,7 @@ export function Composer({
           style={[
             styles.inputWrap,
             {
-              backgroundColor: theme.surface,
+              backgroundColor: theme.name === 'ink' ? theme.surface : cover.vellumLift,
               borderColor: theme.line,
               maxHeight: MAX_INPUT_HEIGHT,
               height: inputHeight,

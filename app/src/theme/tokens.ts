@@ -42,8 +42,14 @@ export interface Theme {
   accentSoft: string;
   bubbleMe: string;
   bubbleMeAlt: string;
+  /** 1.4.5 气泡描边（柔和透明暖墨 / 青石墨线） */
+  bubbleMeBorder: string;
+  /** 1.4.5 气泡尾巴实体色（与半透气泡混合后的等效色，尾三角与气泡无缝） */
+  bubbleMeSolid: string;
   bubbleMeText: string;
   bubbleThem: string;
+  bubbleThemBorder: string;
+  bubbleThemSolid: string;
   bubbleThemText: string;
   hair: string;
   borderStrong: string;
@@ -81,10 +87,14 @@ export const themes: Record<ThemeName, Theme> = {
     brand: '#46606F',
     brandSoft: '#DDE8ED',
     accentSoft: '#DDE8ED',
-    bubbleMe: '#DDE8ED',
+    bubbleMe: 'rgba(221,232,237,0.86)',
     bubbleMeAlt: '#D3E1E8',
+    bubbleMeBorder: 'rgba(70,96,111,0.22)',
+    bubbleMeSolid: '#E0E9EC',
     bubbleMeText: '#2D2B27',
-    bubbleThem: '#FFFDF9',
+    bubbleThem: 'rgba(255,253,249,0.86)',
+    bubbleThemBorder: 'rgba(45,43,39,0.13)',
+    bubbleThemSolid: '#FDFBF6',
     bubbleThemText: '#2D2B27',
     hair: '#E5DFD2',
     borderStrong: '#8C867A',
@@ -121,8 +131,12 @@ export const themes: Record<ThemeName, Theme> = {
     accentSoft: 'rgba(63,174,114,0.16)',
     bubbleMe: '#2C5143',
     bubbleMeAlt: '#224137',
+    bubbleMeBorder: '#224137',
+    bubbleMeSolid: '#2C5143',
     bubbleMeText: '#F4FAF5',
     bubbleThem: '#1B2025',
+    bubbleThemBorder: '#26282D',
+    bubbleThemSolid: '#1B2025',
     bubbleThemText: '#F0ECE5',
     hair: '#26282D',
     borderStrong: 'rgba(255,255,255,0.18)',
@@ -159,8 +173,12 @@ export const themes: Record<ThemeName, Theme> = {
     accentSoft: 'rgba(180,112,63,0.14)',
     bubbleMe: '#CBD9B8',
     bubbleMeAlt: '#BACDA5',
+    bubbleMeBorder: '#BACDA5',
+    bubbleMeSolid: '#CBD9B8',
     bubbleMeText: '#1C2B1B',
     bubbleThem: '#FFFDF7',
+    bubbleThemBorder: '#E3D8C4',
+    bubbleThemSolid: '#FFFDF7',
     bubbleThemText: '#1B1A16',
     hair: '#E3D8C4',
     borderStrong: 'rgba(90,70,40,0.22)',
@@ -254,6 +272,12 @@ export const cover = {
   mossFill: '#E9EDDF',
   vellum: 'rgba(255,253,249,0.72)',
   vellumLift: 'rgba(255,253,249,0.88)',
+  /** 1.4.5 聊天「消皱」罩：压淡纸纹对比度，让气泡 / 文字 / 输入条与纸面衔接更柔和 */
+  paperWash: 'rgba(250,247,241,0.44)',
+  /** 1.4.5 顶栏 / 输入条半透明纸带 */
+  barVellum: 'rgba(252,249,244,0.82)',
+  /** 1.4.5 聊天时间纸签底 */
+  timeChip: 'rgba(255,253,249,0.66)',
   vellumEdge: 'rgba(45,43,39,0.10)',
   vellumEdgeBottom: 'rgba(45,43,39,0.16)',
   vellumHi: 'rgba(255,255,255,0.65)',

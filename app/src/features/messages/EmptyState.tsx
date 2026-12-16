@@ -9,7 +9,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { InfoCardPortrait } from '../../components/InfoCard';
 import { usePortrait } from '../../lib/portrait';
 import { useTheme } from '../../theme/ThemeProvider';
-import { radius, space, touch } from '../../theme/tokens';
+import { cover, radius, space, touch } from '../../theme/tokens';
 
 interface EmptyStateProps {
   cid: string;
@@ -40,7 +40,8 @@ export function EmptyState({ cid, name, status, prompts, onPick }: EmptyStatePro
             style={({ pressed }) => [
               styles.chip,
               {
-                backgroundColor: theme.surface,
+                // 1.4.5 纸签半透硫酸纸底：透一点纸纹，不再像白色贴纸
+                backgroundColor: theme.name === 'ink' ? theme.surface : cover.vellum,
                 borderColor: theme.line,
                 opacity: pressed ? 0.7 : 1,
                 minHeight: touch.min,

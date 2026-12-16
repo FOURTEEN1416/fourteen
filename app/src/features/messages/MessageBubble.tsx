@@ -117,8 +117,8 @@ export function MessageBubble({
                 style={[
                   styles.bubble,
                   mine
-                    ? { backgroundColor: theme.bubbleMe, borderColor: theme.bubbleMeAlt }
-                    : { backgroundColor: theme.bubbleThem, borderColor: theme.line },
+                    ? { backgroundColor: theme.bubbleMe, borderColor: theme.bubbleMeBorder }
+                    : { backgroundColor: theme.bubbleThem, borderColor: theme.bubbleThemBorder },
                   i === lastIndex ? null : styles.bubbleNotTail,
                 ]}
               >
@@ -132,13 +132,29 @@ export function MessageBubble({
                   {streaming ? <Text style={{ opacity: 0.7 }}> ▍</Text> : null}
                 </Text>
                 {i === lastIndex ? (
-                  <View
-                    style={[
-                      styles.tail,
-                      mine ? styles.tailMine : styles.tailThem,
-                      mine ? { borderLeftColor: theme.bubbleMe } : { borderRightColor: theme.bubbleThem },
-                    ]}
-                  />
+                  <>
+                    {/* 1.4.5 尾巴描边层：与气泡描边同色，接缝连续 */}
+                    <View
+                      style={[
+                        styles.tail,
+                        styles.tailOuter,
+                        mine ? styles.tailOuterMine : styles.tailOuterThem,
+                        mine
+                          ? { borderLeftColor: theme.bubbleMeBorder }
+                          : { borderRightColor: theme.bubbleThemBorder },
+                      ]}
+                    />
+                    {/* 尾巴填充层：与气泡半透纸面的等效实色，盖住气泡边线，无断线 */}
+                    <View
+                      style={[
+                        styles.tail,
+                        mine ? styles.tailMine : styles.tailThem,
+                        mine
+                          ? { borderLeftColor: theme.bubbleMeSolid }
+                          : { borderRightColor: theme.bubbleThemSolid },
+                      ]}
+                    />
+                  </>
                 ) : null}
               </View>
             </Pressable>
@@ -207,16 +223,18 @@ const styles = StyleSheet.create({
   bubbleNotTail: { borderWidth: StyleSheet.hairlineWidth },
   tail: {
     position: 'absolute',
-    top: 13,
     width: 0,
     height: 0,
-    borderTopWidth: 4,
-    borderBottomWidth: 4,
     borderTopColor: 'transparent',
     borderBottomColor: 'transparent',
   },
-  tailMine: { right: -5, borderLeftWidth: 6 },
-  tailThem: { left: -5, borderRightWidth: 6 },
+  // 内层填充三角：高 8（4+4）/ 长 6，根部压进气泡 1px 盖住边线
+  tailMine: { top: 13, borderTopWidth: 4, borderBottomWidth: 4, right: -5, borderLeftWidth: 6 },
+  tailThem: { top: 13, borderTopWidth: 4, borderBottomWidth: 4, left: -5, borderRightWidth: 6 },
+  // 外层描边三角：整体大 1px（高 10 / 长 8），与气泡描边连成一线
+  tailOuter: { top: 12, borderTopWidth: 5, borderBottomWidth: 5 },
+  tailOuterMine: { right: -7, borderLeftWidth: 8 },
+  tailOuterThem: { left: -7, borderRightWidth: 8 },
   mentionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: 5, marginLeft: 2 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 4, minHeight: 14 },
   metaAction: { flexDirection: 'row', alignItems: 'center', gap: 3, minHeight: 44, minWidth: 44, justifyContent: 'center' },

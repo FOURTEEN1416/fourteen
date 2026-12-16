@@ -10,6 +10,8 @@
 import React from 'react';
 import { Image, StyleSheet, View, useWindowDimensions } from 'react-native';
 
+import { cover } from '../theme/tokens';
+
 const PAPER_GRAIN = require('../../assets/paper/paper-grain.webp');
 const WATERCOLOR = require('../../assets/paper/watercolor-corner.webp');
 const TILE = 360;
@@ -17,9 +19,11 @@ const TILE = 360;
 export interface PaperBackdropProps {
   /** 是否在右上角叠一层水彩（根 Tab 页用）。 */
   watercolor?: boolean;
+  /** 消皱罩：在纸纹上再压一层纸色半透膜，降低皱褶对比度（聊天页用，让气泡与纸面衔接更柔和）。 */
+  calm?: boolean;
 }
 
-export function PaperBackdrop({ watercolor = false }: PaperBackdropProps) {
+export function PaperBackdrop({ watercolor = false, calm = false }: PaperBackdropProps) {
   const { width, height } = useWindowDimensions();
   const tileCols = Math.ceil((width + TILE - 1) / TILE);
   const tileRows = Math.ceil((height + TILE) / TILE);
@@ -37,6 +41,9 @@ export function PaperBackdrop({ watercolor = false }: PaperBackdropProps) {
           ))}
         </View>
       ))}
+      {calm ? (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: cover.paperWash }]} />
+      ) : null}
       {watercolor ? (
         <Image
           source={WATERCOLOR}

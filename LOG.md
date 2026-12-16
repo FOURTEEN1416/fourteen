@@ -7,6 +7,20 @@
 
 ---
 
+## 2026-12-17 — 聊天衔接优化（气泡硫酸纸 / 双层尾巴 / 纸带 / 纸签 · APK 1.4.5）
+
+- **反馈**：「聊天气泡等组件与背景的衔接需要优化一下！」——1.4.4 气泡是不透明实块压皱纸纹、尾巴单层三角与描边接不上、时间戳裸字浮纹、顶栏/输入条透明穿过皱纸、空态 chip 纯白贴纸感。
+- **消皱罩**：`cover.paperWash rgba(250,247,241,0.44)`；`PaperBackdrop` 加 `calm`、`Screen` 加 `paperCalm`；`ChatShell` 三态与 `CallScreen` 挂载，保留纸纹、压低皱褶对比。
+- **气泡**：`daylight` 改半透硫酸纸——`bubbleThem rgba(255,253,249,0.86)`+`bubbleThemBorder rgba(45,43,39,0.13)`+`bubbleThemSolid #FDFBF6`；`bubbleMe rgba(221,232,237,0.86)`+`bubbleMeBorder rgba(70,96,111,0.22)`+`bubbleMeSolid #E0E9EC`；ink/paper 主题补新字段；`MessageBubble` 描边/尾巴改用新 token。
+- **尾巴**：双层三角（外层描边三角高 10/长 8 + 内层等效实色三角高 8/长 6、根部压进 1px），描边连续、无断线无接缝。
+- **纸带/纸签**：`ChatHeader` 与 `Composer` 条改 `cover.barVellum rgba(252,249,244,0.82)` 半透明纸带 + 发丝线；输入框 `cover.vellumLift`；`MessageList` 时间戳改 `cover.timeChip` 纸签（圆角 3）、回到底浮标 vellumLift + elevation 2；`EmptyState` chip 改 `cover.vellum` 半透纸签。
+- **门禁（新鲜实跑）**：`tsc --noEmit` 0；`jest --ci` **49 passed**；Web 预览 3 张核对。
+- **实机（MuMu Android 15，APK 1.4.5 versionCode 21，sha256 `38203c68…`，52.19 MB）**：截图 5 张 `docs/app/screenshots/1.4.5/`（消息列表 / 气泡 / 空态 / 群聊 / 输入态）；尾巴双层描边放大核对无断线；versionName 1.4.5 / versionCode 21；logcat 0 条 JS Error / FATAL。
+- **删测试号（用户批注「删除吧」）**：云端预览账号 `paper_check12` uid 66 经 `delete_account_everywhere(66)` 清除（15/15 步 done & verified，residual 0，job `acct-66`），补清 `app_v1.sqlite3` 残留 35 行（7 表），`users.db` 复核 0 行、总用户回到 28，登录返回 401，health 200；备份 `/root/backups/agf-purge-20261217/`。
+- **产物**：`release/唯一的你-1.4.5.apk`；新增 `docs/app/2026-12-17-聊天衔接优化.md`；`release/` 保留 1.3.0 / 1.4.1 / 1.4.2 / 1.4.3 / 1.4.4 / 1.4.5。
+
+---
+
 ## 2026-12-16 — 内页「纸间」换皮（微信结构不动 · APK 1.4.4）
 
 - **指令**：登录页 1.4.3 验收后，内页「视觉效果用登录页这一套（纸间），组件 / 结构 / 分布照微信」——只换皮不动骨。

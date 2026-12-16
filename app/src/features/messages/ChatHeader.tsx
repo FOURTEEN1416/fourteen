@@ -8,7 +8,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useTheme } from '../../theme/ThemeProvider';
-import { rowH, serifFamily, space, touch } from '../../theme/tokens';
+import { cover, rowH, serifFamily, space, touch } from '../../theme/tokens';
 
 interface ChatHeaderProps {
   title: string;
@@ -22,7 +22,16 @@ export function ChatHeader({ title, subtitle, showCall, onBack, onOpenCall }: Ch
   const { theme, type } = useTheme();
 
   return (
-    <View style={[styles.bar, { backgroundColor: 'transparent', borderBottomColor: theme.line }]}>
+    <View
+      style={[
+        styles.bar,
+        {
+          // 1.4.5 顶栏＝一条半透明纸带（压住纸纹、底发丝线），与内容和纸面柔和衔接；墨色夜间仍用实底
+          backgroundColor: theme.name === 'ink' ? theme.bg : cover.barVellum,
+          borderBottomColor: theme.line,
+        },
+      ]}
+    >
       <Pressable
         onPress={onBack}
         hitSlop={12}

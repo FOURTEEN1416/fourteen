@@ -101,7 +101,7 @@ export default function CallScreen({
 
   if (!session && !error) {
     return (
-      <Screen>
+      <Screen paperCalm>
         <Loading label="正在接通…" />
       </Screen>
     );
@@ -109,14 +109,14 @@ export default function CallScreen({
 
   if (error && !session) {
     return (
-      <Screen>
+      <Screen paperCalm>
         <ErrorState message={error} onRetry={() => void openSession()} />
       </Screen>
     );
   }
 
   return (
-    <Screen padded={false}>
+    <Screen padded={false} paperCalm>
       <View style={styles.header}>
         <Pressable onPress={onBack} hitSlop={12} style={styles.back}>
           <Text style={[type.body, { color: theme.text }]}>‹</Text>

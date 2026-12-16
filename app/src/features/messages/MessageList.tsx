@@ -21,7 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ChatMessage } from './model';
 import { MessageBubble } from './MessageBubble';
 import { useTheme } from '../../theme/ThemeProvider';
-import { space } from '../../theme/tokens';
+import { cover, space } from '../../theme/tokens';
 
 export type ListRow =
   | { kind: 'divider'; key: string; label: string }
@@ -156,7 +156,15 @@ export function MessageList({
     if (item.kind === 'divider') {
       return (
         <View style={styles.divider}>
-          <Text style={[type.meta, { color: theme.text3, fontSize: 12.5 }]}>{item.label}</Text>
+          {/* 1.4.5 时间戳从「裸字浮在皱纸上」改一枚纸签：小圆角纸色底，和纸面有过渡 */}
+          <View
+            style={[
+              styles.timeChip,
+              { backgroundColor: theme.name === 'ink' ? theme.surface2 : cover.timeChip },
+            ]}
+          >
+            <Text style={[type.meta, { color: theme.text3, fontSize: 12.5 }]}>{item.label}</Text>
+          </View>
         </View>
       );
     }
@@ -206,7 +214,13 @@ export function MessageList({
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="回到最新消息"
-          style={[styles.float, { backgroundColor: theme.surface, borderColor: theme.line }]}
+          style={[
+            styles.float,
+            {
+              backgroundColor: theme.name === 'ink' ? theme.surface : cover.vellumLift,
+              borderColor: theme.line,
+            },
+          ]}
         >
           <Ionicons name="arrow-down" size={16} color={theme.brand} />
         </Pressable>
@@ -242,6 +256,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   listContent: { paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.md },
   divider: { alignItems: 'center', marginVertical: space.md },
+  timeChip: { paddingHorizontal: 9, paddingVertical: 2, borderRadius: 3 },
   prepend: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: space.sm },
   typingRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.xl, paddingVertical: space.sm },
   typingDots: { flexDirection: 'row', gap: 4 },
@@ -256,6 +271,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
-    elevation: 4,
+    elevation: 2,
   },
 });

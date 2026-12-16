@@ -627,7 +627,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
   // ── 三态 ─────────────────────────────────────────────
   if (loading) {
     return (
-      <Screen padded={false}>
+      <Screen padded={false} paperCalm>
         <ChatHeader title={title} subtitle={kind === 'multi' ? multiSubtitle : directPresence} onBack={onBack} onOpenCall={onOpenCall} />
         <View style={styles.skeleton}>
           <Skeleton height={18} width="62%" />
@@ -641,7 +641,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
 
   if (loadError) {
     return (
-      <Screen padded={false}>
+      <Screen padded={false} paperCalm>
         <ChatHeader title={title} subtitle={kind === 'multi' ? multiSubtitle : directPresence} onBack={onBack} onOpenCall={onOpenCall} />
         <ErrorState message={loadError} onRetry={() => void loadHistory(false)} />
       </Screen>
@@ -649,7 +649,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
   }
 
   return (
-    <Screen padded={false}>
+    <Screen padded={false} paperCalm>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
