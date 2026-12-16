@@ -3,7 +3,7 @@
     "name": "唯一的你",
     "slug": "ai-girlfriend",
     "scheme": "agf",
-    "version": "1.4.5",
+    "version": "1.4.6",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -24,7 +24,7 @@
     },
     "android": {
       "package": "com.fourteen.aigirlfriend",
-      "versionCode": 21,
+      "versionCode": 22,
       "permissions": ["RECORD_AUDIO", "CAMERA", "INTERNET"],
       "adaptiveIcon": {
         "backgroundColor": "#F6F3ED",

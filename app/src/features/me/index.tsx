@@ -369,10 +369,8 @@ export default function MeScreen() {
           <Text style={[type.title, { color: theme.text, fontSize: 22, fontWeight: '600', fontFamily: serifFamily, letterSpacing: 0.5 }]} numberOfLines={1}>
             {meName}
           </Text>
-          <Text style={[type.meta, { color: theme.text2, marginTop: 5, fontSize: 14 }]} numberOfLines={1}>
-            {`微信号：${boot?.user?.username || meName}`}
-          </Text>
-          <Text style={[type.meta, { color: theme.text3, marginTop: 3 }]} numberOfLines={1}>
+          {/* 不出现「微信号」字段：资料块只留名字 + 一句状态（1.4.6 按用户反馈移除） */}
+          <Text style={[type.meta, { color: theme.text3, marginTop: 8, fontSize: 13.5 }]} numberOfLines={1}>
             {status?.intimacy?.days_together
               ? `她陪了你 ${status.intimacy.days_together} 天`
               : [profile?.city, profile?.occupation].filter((x) => !!x && String(x).trim()).join(' · ') ||

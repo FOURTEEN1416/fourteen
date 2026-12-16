@@ -7,6 +7,18 @@
 
 ---
 
+## 2026-12-17 「我」页移除「微信号」字段（APK 1.4.6）
+
+- **反馈**：用户指出 App 界面里又出现了「微信」这个字段（`微信号：xxx`），要求解决。
+- **定位**：`app/src/features/me/index.tsx` 「我」页资料块第二行 `微信号：${boot?.user?.username || meName}`（1.4.1 `fc22ea9` 微信体验还原时引入，1.4.4 换皮沿用）；`app/src` JSX/字符串复查后仅剩 Tab 标题与消息页页眉的 `微信`（微信体验还原结构命名，保留），无其他 `微信号` 字段。
+- **修复**：删除该行；资料块只留 昵称（宋体 22/600）+ 一句状态行（text3 13.5px / marginTop 8）；版本 1.4.6 / versionCode 22。
+- **门禁（新鲜实跑）**：`tsc --noEmit` 0；`jest --ci` **49 passed**。
+- **实机（MuMu Android 15，APK 1.4.6 versionCode 22，sha256 `4041f620…`，52.19 MB）**：清数据冷启动→登录→「我」页，`uiautomator dump` `has_wechat_id=False`，截图 `docs/app/screenshots/1.4.6/01-me.png` 资料块只有「林深 / 把这里当成只属于你的地方」；dumpsys versionName=1.4.6 / versionCode=22；logcat 0 条 JS Error / FATAL。
+- **临时验证号**：`paper_fix17`（uid 67）经 `delete_account_everywhere(67)` 清除（completed，无失败步），`app_v1.sqlite3` 补清残留 9 行（device 1 / group_meta 2 / thread 6），`users.db` 0 行、总用户 28。
+- **产物**：`release/唯一的你-1.4.6.apk`；新增 `docs/app/2026-12-17-我页移除微信号字段.md`；`release/` 保留 1.3.0 / 1.4.1 / 1.4.2 / 1.4.3 / 1.4.4 / 1.4.5 / 1.4.6。
+
+---
+
 ## 2026-12-17 — 聊天衔接优化（气泡硫酸纸 / 双层尾巴 / 纸带 / 纸签 · APK 1.4.5）
 
 - **反馈**：「聊天气泡等组件与背景的衔接需要优化一下！」——1.4.4 气泡是不透明实块压皱纸纹、尾巴单层三角与描边接不上、时间戳裸字浮纹、顶栏/输入条透明穿过皱纸、空态 chip 纯白贴纸感。
