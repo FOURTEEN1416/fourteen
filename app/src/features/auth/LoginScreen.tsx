@@ -348,7 +348,7 @@ export default function LoginScreen() {
   const tileRows = Math.ceil((winHeight + TILE - 1) / TILE);
 
   return (
-    <Screen padded={false} edges={[]}>
+    <Screen padded={false} edges={[]} paperBackdrop={false}>
       <StatusBar style="dark" />
       <View style={styles.root}>
         {/* 纸面层：整张纸纹 + 右上角水彩与制图弧 + 左下角圆规细弧 */}

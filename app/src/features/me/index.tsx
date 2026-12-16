@@ -49,7 +49,7 @@ import { useAppNavigate } from '../../navigation/appNavigate';
 import { Divider, Screen } from '../../components/ui';
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
-import { radius, space } from '../../theme/tokens';
+import { radius, serifFamily, space } from '../../theme/tokens';
 import type { AppMemory, StatusCenter, UserProfile } from '../../shared/contracts';
 
 const APP_VERSION = Constants.expoConfig?.version ?? '1.3.1';
@@ -362,11 +362,11 @@ export default function MeScreen() {
     : 0;
 
   return (
-    <Screen scroll padded={false}>
+    <Screen scroll padded={false} watercolor>
       <View style={[styles.profile, { backgroundColor: theme.surface }]}>
         <Image source={ME_AVATAR} style={styles.meAvatar} />
         <View style={{ flex: 1 }}>
-          <Text style={[type.title, { color: theme.text, fontSize: 21, fontWeight: '600' }]} numberOfLines={1}>
+          <Text style={[type.title, { color: theme.text, fontSize: 22, fontWeight: '600', fontFamily: serifFamily, letterSpacing: 0.5 }]} numberOfLines={1}>
             {meName}
           </Text>
           <Text style={[type.meta, { color: theme.text2, marginTop: 5, fontSize: 14 }]} numberOfLines={1}>
@@ -492,7 +492,11 @@ export default function MeScreen() {
         )}
 
         {memories.length < memTotal ? (
-          <Pressable onPress={loadMoreMemories} style={styles.loadMore} disabled={memLoading}>
+          <Pressable
+            onPress={loadMoreMemories}
+            style={[styles.loadMore, { borderTopColor: theme.line }]}
+            disabled={memLoading}
+          >
             {memLoading ? (
               <ActivityIndicator size="small" color={theme.accent} />
             ) : (
@@ -849,7 +853,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E5E5E5',
   },
   row: {
     height: 52,

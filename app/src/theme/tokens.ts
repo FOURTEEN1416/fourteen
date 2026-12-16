@@ -5,8 +5,8 @@
  * 颜色、字号、行高、圆角、行高、间距、阴影一律从本文件导出。
  *
  * 用色边界（契约 §1）：
- *  - accent（微信绿）只给动作 / 未读 / 发送键；
- *  - her（暖铜）只给「她」的存在感：名字、引用条、封面叠色，不用于按钮；
+ *  - accent（青石墨 #46606F，暗色/纸感主题为铜色）只给动作 / 选态 / 发送键；
+ *  - her（陶土 #8A4F39）只给「她」的存在感：名字、引用条、未读印章，不用于主按钮；
  *  - 正文对比度 ≥ 4.5:1；可点区域 ≥ 44。
  */
 
@@ -57,39 +57,40 @@ export interface Theme {
 export const themes: Record<ThemeName, Theme> = {
   daylight: {
     name: 'daylight',
-    // 契约 §1：微信浅色（2026-12-15 全局对齐微信：灰底 #EDEDED + 白行 + 微信绿）
-    bg: '#EDEDED',
-    surface: '#FFFFFF',
-    surface2: '#F7F7F7',
-    text: '#191919',
-    text2: '#7F7F7F',
-    text3: '#B2B2B2',
-    line: '#E5E5E5',
-    accent: '#07C160',
-    her: '#07C160',
-    danger: '#FA5151',
-    overlay: 'rgba(0,0,0,0.45)',
-    chatBgTint: '#EDEDED',
+    // 1.4.4 纸间微信（Paper Atelier × 微信结构）：结构/分布照搬微信，视觉换登录页同一套纸间皮肤。
+    // 纸 #FAF7F1 / 纸面 #FFFDF9 / 发丝线 #E5DFD2 / 墨 #2D2B27 / 青石墨 #46606F+#DDE8ED / 陶土 #8A4F39。
+    bg: '#F4EFE4',
+    surface: '#FFFDF9',
+    surface2: '#F3EEE4',
+    text: '#2D2B27',
+    text2: '#5C584F',
+    text3: '#6F6B63',
+    line: '#E5DFD2',
+    accent: '#46606F',
+    her: '#8A4F39',
+    danger: '#8A4F39',
+    overlay: 'rgba(45,43,39,0.42)',
+    chatBgTint: '#F6F1E7',
     // 兼容旧字段
-    bgTop: '#EDEDED',
-    bgBottom: '#EDEDED',
-    surfaceAlt: '#F7F7F7',
-    surfaceRaised: '#FFFFFF',
-    surfaceGlass: 'rgba(255,255,255,0.92)',
-    textDim: '#7F7F7F',
-    brand: '#07C160',
-    brandSoft: 'rgba(7,193,96,0.10)',
-    accentSoft: 'rgba(7,193,96,0.10)',
-    bubbleMe: '#95EC69',
-    bubbleMeAlt: '#89DC5F',
-    bubbleMeText: '#191919',
-    bubbleThem: '#FFFFFF',
-    bubbleThemText: '#191919',
-    hair: '#E5E5E5',
-    borderStrong: '#D9D9D9',
-    success: '#07C160',
-    warning: '#FA9D3B',
-    shadow: 'rgba(0,0,0,0.08)',
+    bgTop: '#F6F1E7',
+    bgBottom: '#F1ECE3',
+    surfaceAlt: '#F3EEE4',
+    surfaceRaised: '#FFFDF9',
+    surfaceGlass: 'rgba(255,253,249,0.88)',
+    textDim: '#6F6B63',
+    brand: '#46606F',
+    brandSoft: '#DDE8ED',
+    accentSoft: '#DDE8ED',
+    bubbleMe: '#DDE8ED',
+    bubbleMeAlt: '#D3E1E8',
+    bubbleMeText: '#2D2B27',
+    bubbleThem: '#FFFDF9',
+    bubbleThemText: '#2D2B27',
+    hair: '#E5DFD2',
+    borderStrong: '#8C867A',
+    success: '#5F6E4C',
+    warning: '#7A5F2C',
+    shadow: 'rgba(45,43,39,0.14)',
     glowA: 'rgba(255,255,255,0)',
     glowB: 'rgba(255,255,255,0)',
   },
@@ -153,9 +154,9 @@ export const themes: Record<ThemeName, Theme> = {
     surfaceRaised: '#FFFDF7',
     surfaceGlass: 'rgba(251,247,236,0.86)',
     textDim: '#6E6658',
-    brand: '#355E48',
-    brandSoft: 'rgba(53,94,72,0.12)',
-    accentSoft: 'rgba(7,193,96,0.10)',
+    brand: '#B4703F',
+    brandSoft: 'rgba(180,112,63,0.14)',
+    accentSoft: 'rgba(180,112,63,0.14)',
     bubbleMe: '#CBD9B8',
     bubbleMeAlt: '#BACDA5',
     bubbleMeText: '#1C2B1B',
@@ -298,6 +299,17 @@ const sans = Platform.select({
   default: '"PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif',
 });
 const mono = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'Menlo, monospace' });
+
+/**
+ * 纸间宋体标题字体栈（页面标题 / 会话名 / 聊天标题 / 我的昵称）。
+ * 系统衬线：iOS Songti SC · Android serif（落到系统 NotoSerifCJK）· Web 走宋体栈。
+ * 只用于标题级文字（≥17px），正文保持黑体（设计系统：宋体标题、黑体 UI）。
+ */
+export const serifFamily = Platform.select({
+  ios: 'Songti SC',
+  android: 'serif',
+  default: '"Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif',
+}) as string;
 
 export interface TypeScale {
   // 字号层级：顶层标题 title 22/30 · 聊天内导航 nav 17/22 · 正文 body 16/23 · 聊天 chat 16/23 · 元信息 meta 12.5 · badge 11

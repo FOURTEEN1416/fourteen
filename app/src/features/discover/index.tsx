@@ -1,8 +1,9 @@
 /**
- * 发现（微信式）：灰底 + 白底分组行。
+ * 发现（微信式 × 纸间皮肤）：纸纹底 + 纸面分组行。
  *
  * 第一组是「朋友圈」（她的日常），第二组是她的生活 / 你们走过的时间。
- * 每行 56 高：彩色方形图标 + 标题 + 右箭头；组间 8px 灰隙；无卡片圆角、无副标题。
+ * 每行 56 高：淡彩方形图标 + 标题 + 右箭头；组间 8px 纸隙；结构与分布照搬微信，材质换纸间：
+ * 图标底色改纸间三淡彩（陶土 / 苔绿 / 青石墨），不出现深色实心块。
  */
 
 import React from 'react';
@@ -13,13 +14,16 @@ import { Screen } from '../../components/ui';
 import { useAppNavigate } from '../../navigation/appNavigate';
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
-import { space } from '../../theme/tokens';
+import { cover, serifFamily, space } from '../../theme/tokens';
 
 interface Entry {
   key: string;
   title: string;
   icon: keyof typeof Ionicons.glyphMap;
-  color: string;
+  /** 图标方块淡彩底 */
+  fill: string;
+  /** 图标线条色 */
+  ink: string;
   path: string;
 }
 
@@ -29,7 +33,8 @@ const GROUPS: Entry[][] = [
       key: 'moments',
       title: '朋友圈',
       icon: 'images-outline',
-      color: '#07C160',
+      fill: cover.clayFill,
+      ink: cover.clayInk,
       path: '/discover/moments',
     },
   ],
@@ -38,14 +43,16 @@ const GROUPS: Entry[][] = [
       key: 'life',
       title: '她的生活',
       icon: 'leaf-outline',
-      color: '#FA9D3B',
+      fill: cover.mossFill,
+      ink: cover.mossInk,
       path: '/discover/life',
     },
     {
       key: 'replay',
       title: '你们走过的时间',
       icon: 'time-outline',
-      color: '#10AEFF',
+      fill: cover.indigoFill,
+      ink: cover.indigoInk,
       path: '/discover/replay',
     },
   ],
@@ -58,16 +65,26 @@ export default function DiscoverScreen() {
   const her = boot?.characters?.find((c) => c.id === (boot.active_character_id || boot.characters?.[0]?.id))?.name ?? '她';
 
   return (
-    <Screen padded={false}>
+    <Screen padded={false} watercolor>
       <View style={styles.header}>
         <View style={styles.headerSide} />
-        <Text style={[type.nav, styles.headerTitle, { color: theme.text }]}>发现</Text>
+        <Text
+          style={[type.nav, styles.headerTitle, { color: theme.text, fontFamily: serifFamily, fontSize: 19, letterSpacing: 3 }]}
+        >
+          发现
+        </Text>
         <View style={styles.headerSide} />
       </View>
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         {GROUPS.map((group, gi) => (
-          <View key={gi} style={[styles.group, { backgroundColor: theme.surface }]}>
+          <View
+            key={gi}
+            style={[
+              styles.group,
+              { backgroundColor: theme.surface, borderColor: theme.line },
+            ]}
+          >
             {group.map((entry, i) => (
               <Pressable
                 key={entry.key}
@@ -79,11 +96,16 @@ export default function DiscoverScreen() {
                 accessibilityRole="button"
                 style={({ pressed }) => [
                   styles.row,
-                  { backgroundColor: pressed ? '#E5E5E5' : 'transparent' },
+                  { backgroundColor: pressed ? theme.line : 'transparent' },
                 ]}
               >
-                <View style={[styles.iconTile, { backgroundColor: entry.color }]}>
-                  <Ionicons name={entry.icon} size={17} color="#FFFFFF" />
+                <View
+                  style={[
+                    styles.iconTile,
+                    { backgroundColor: entry.fill, borderColor: theme.line },
+                  ]}
+                >
+                  <Ionicons name={entry.icon} size={17} color={entry.ink} />
                 </View>
                 <Text style={[type.body, styles.title, { color: theme.text }]} numberOfLines={1}>
                   {entry.title}
@@ -116,7 +138,12 @@ const styles = StyleSheet.create({
   headerSide: { width: 44, height: 44 },
   headerTitle: { flex: 1, textAlign: 'center' },
   body: { paddingBottom: 40 },
-  group: { width: '100%', marginBottom: 8 },
+  group: {
+    width: '100%',
+    marginBottom: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   row: {
     height: 56,
     paddingHorizontal: space.lg,
@@ -129,10 +156,11 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 6,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { flex: 1, fontSize: 16.5 },
+  title: { flex: 1, fontSize: 17, fontWeight: '600', fontFamily: serifFamily, letterSpacing: 0.4 },
   rowDivider: {
     position: 'absolute',
     left: 56,

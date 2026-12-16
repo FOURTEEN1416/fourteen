@@ -46,10 +46,12 @@ import {
   likeMoment,
 } from '../../api/appApi';
 import { Avatar } from '../../components/Avatar';
+import { PaperBackdrop } from '../../components/PaperBackdrop';
 import { characterImage } from '../../lib/characterImage';
 import type { AppMoment, CharacterPhotoKey } from '../../shared/contracts';
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
+import { serifFamily } from '../../theme/tokens';
 import MomentItem from './MomentItem';
 import { momentPalette } from './palette';
 
@@ -316,6 +318,7 @@ export default function MomentsScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: P.page }]}>
+      {theme.name !== 'ink' ? <PaperBackdrop /> : null}
       <StatusBar style={scrolled ? 'dark' : 'light'} />
       <FlatList
         ref={listRef}
@@ -387,7 +390,8 @@ export default function MomentsScreen() {
         animationType="slide"
         onRequestClose={() => setComposerOpen(false)}
       >
-        <SafeAreaView edges={['top']} style={[styles.root, { backgroundColor: P.page }]}>
+        <SafeAreaView edges={['top']} style={[styles.root, { backgroundColor: P.page, overflow: 'hidden' }]}>
+          {theme.name !== 'ink' ? <PaperBackdrop /> : null}
           <View style={[styles.composeBar, { borderBottomColor: P.divider }]}>
             <Pressable onPress={() => setComposerOpen(false)} hitSlop={10}>
               <Text style={[styles.cancelText, { color: P.text }]}>取消</Text>
@@ -399,7 +403,11 @@ export default function MomentsScreen() {
               accessibilityLabel="发表"
               style={[
                 styles.publishBtn,
-                { backgroundColor: text.trim() && !posting ? P.green : P.greenDisabled },
+                {
+                  backgroundColor: P.page,
+                  borderColor: P.green,
+                  opacity: text.trim() && !posting ? 1 : 0.45,
+                },
               ]}
             >
               <Text style={styles.publishText}>{posting ? '发表中…' : '发表'}</Text>
@@ -439,7 +447,10 @@ export default function MomentsScreen() {
                       <View
                         style={[
                           styles.imagePickBox,
-                          { borderColor: active ? P.green : 'transparent' },
+                          {
+                            borderColor: active ? P.green : P.inputBorder,
+                            borderWidth: active ? 2 : 1,
+                          },
                         ]}
                       >
                         {source ? (
@@ -498,8 +509,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 90,
     bottom: 12,
-    fontSize: 16.5,
+    fontSize: 18,
     fontWeight: '600',
+    fontFamily: serifFamily,
+    letterSpacing: 1.5,
     textShadowColor: 'rgba(0,0,0,0.35)',
     textShadowRadius: 4,
     textShadowOffset: { width: 0, height: 1 },
@@ -510,7 +523,7 @@ const styles = StyleSheet.create({
     bottom: -26,
     padding: 2,
     borderRadius: 6,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#FFFDF9',
   },
 
   topBar: {
@@ -531,7 +544,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  topTitle: { fontSize: 17, fontWeight: '600' },
+  topTitle: { fontSize: 18, fontWeight: '600', fontFamily: serifFamily, letterSpacing: 1.5 },
 
   emptyBox: {
     alignItems: 'center',
@@ -570,10 +583,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     height: 30,
     borderRadius: 4,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  publishText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '500' },
+  publishText: { color: '#46606F', fontSize: 14.5, fontWeight: '600' },
   composeBody: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 48 },
   composeInput: {
     minHeight: 110,

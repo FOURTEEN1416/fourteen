@@ -82,12 +82,12 @@ export function ConsentScreen() {
           style={[
             styles.box,
             {
-              borderColor: agreed ? theme.brand : theme.hair,
-              backgroundColor: agreed ? theme.brand : 'transparent',
+              borderColor: agreed ? theme.accent : theme.hair,
+              backgroundColor: agreed ? theme.accentSoft : 'transparent',
             },
           ]}
         >
-          {agreed ? <Ionicons name="checkmark" size={14} color="#FFFFFF" /> : null}
+          {agreed ? <Ionicons name="checkmark" size={14} color={theme.accent} /> : null}
         </View>
         <Text style={[type.body, { color: theme.text, flex: 1 }]}>我已阅读并同意上述内容</Text>
       </Pressable>

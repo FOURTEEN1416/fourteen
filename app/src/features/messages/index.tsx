@@ -36,7 +36,7 @@ import { useAppNavigate } from '../../navigation/appNavigate';
 import { useApp } from '../../store/appStore';
 import type { CharacterSummary } from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
-import { radius, rowH, space } from '../../theme/tokens';
+import { radius, rowH, serifFamily, space } from '../../theme/tokens';
 import { ActionSheet, type SheetAction } from './ActionSheet';
 import { PortraitAvatar } from './PortraitAvatar';
 
@@ -237,7 +237,7 @@ export default function MessagesScreen() {
   const header = (
     <View style={styles.header}>
       <View style={styles.headerSide} />
-      <Text style={[type.nav, styles.headerTitle, { color: theme.text }]}>微信</Text>
+      <Text style={[type.nav, styles.headerTitle, { color: theme.text, fontFamily: serifFamily, fontSize: 19, letterSpacing: 2 }]}>微信</Text>
       {features.group ? (
         <Pressable
           hitSlop={space.sm}
@@ -256,7 +256,7 @@ export default function MessagesScreen() {
 
   const searchBox = (
     <View style={styles.searchWrap}>
-      <View style={[styles.searchBox, { backgroundColor: theme.surface }]}>
+      <View style={[styles.searchBox, { backgroundColor: theme.surface, borderColor: theme.line }]}>
         {query ? <Ionicons name="search" size={15} color={theme.text3} /> : null}
         <TextInput
           value={query}
@@ -280,7 +280,7 @@ export default function MessagesScreen() {
   // 首次加载：三行骨架
   if (!boot && !lastError) {
     return (
-      <Screen padded={false}>
+      <Screen padded={false} watercolor>
         <View style={styles.root}>
           {header}
           {searchBox}
@@ -303,7 +303,7 @@ export default function MessagesScreen() {
   // 初次取数失败：错误态 + 重试
   if (!boot && lastError) {
     return (
-      <Screen padded={false}>
+      <Screen padded={false} watercolor>
         <View style={styles.root}>
           {header}
           {searchBox}
@@ -316,7 +316,7 @@ export default function MessagesScreen() {
   // 没有任何会话：空态 + 去聊天
   if (boot && !isFiltering && rows.length === 0) {
     return (
-      <Screen padded={false}>
+      <Screen padded={false} watercolor>
         <View style={styles.root}>
           {header}
           {searchBox}
@@ -335,7 +335,7 @@ export default function MessagesScreen() {
   }
 
   return (
-    <Screen padded={false}>
+    <Screen padded={false} watercolor>
       <View style={styles.root}>
         {header}
         {searchBox}
@@ -410,7 +410,7 @@ function RowItem({
       accessibilityRole="button"
       style={({ pressed }) => [
         styles.row,
-        { backgroundColor: pressed ? '#E5E5E5' : row.pinned ? theme.surface2 : theme.surface },
+        { backgroundColor: pressed ? theme.line : row.pinned ? theme.surface2 : theme.surface },
       ]}
     >
       <View style={[styles.avatarCol, row.kind === 'group' ? styles.groupAvatarCol : null]}>
@@ -473,7 +473,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 11,
     paddingVertical: 7,
-    borderRadius: radius.pill,
+    borderRadius: radius.sm,
     borderWidth: StyleSheet.hairlineWidth,
   },
   presenceGoText: { fontSize: 11.5, fontWeight: '600' },
@@ -500,6 +500,7 @@ const styles = StyleSheet.create({
   searchBox: {
     height: 34,
     borderRadius: 6,
+    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -550,7 +551,7 @@ const styles = StyleSheet.create({
   badge: { position: 'absolute', top: -4, right: -6 },
   body: { flex: 1, justifyContent: 'center' },
   topLine: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { flex: 1, fontSize: 16.5, fontWeight: '500' },
+  title: { flex: 1, fontSize: 17, fontWeight: '600', fontFamily: serifFamily, letterSpacing: 0.4 },
   time: { fontSize: 11.5 },
   subtitle: { marginTop: 4, fontSize: 13.5 },
 

@@ -26,9 +26,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 import { useTheme } from '../theme/ThemeProvider';
-import { avatarColor, radius, rowH, space, touch } from '../theme/tokens';
+import { avatarColor, radius, rowH, serifFamily, space, touch } from '../theme/tokens';
 import { useApp } from '../store/appStore';
 import { Avatar as PhotoAvatar } from './Avatar';
+import { PaperBackdrop } from './PaperBackdrop';
 
 /** 动效开关：用户在设置里关掉「减少动效」后，所有动画降级为静态。 */
 function useReduceMotion(): boolean {
@@ -52,6 +53,10 @@ export interface ScreenProps {
   /** 下拉刷新状态（onRefresh 提供时生效）。 */
   refreshing?: boolean;
   onRefresh?: () => void;
+  /** 纸间纸纹底衬开关（默认开；登录页自带纸面层时传 false 避免叠两层）。 */
+  paperBackdrop?: boolean;
+  /** 底衬右上角是否叠水彩（根 Tab 页用）。 */
+  watercolor?: boolean;
 }
 
 export function Screen({
@@ -62,6 +67,8 @@ export function Screen({
   edges = ['top'],
   refreshing = false,
   onRefresh,
+  paperBackdrop = true,
+  watercolor = false,
 }: ScreenProps) {
   const { theme } = useTheme();
   const inner: ViewStyle = padded
@@ -70,9 +77,10 @@ export function Screen({
 
   return (
     <SafeAreaView
-      style={[{ flex: 1, backgroundColor: theme.bg }, style]}
+      style={[{ flex: 1, backgroundColor: theme.bg, overflow: 'hidden' }, style]}
       edges={edges}
     >
+      {paperBackdrop && theme.name !== 'ink' ? <PaperBackdrop watercolor={watercolor} /> : null}
       <View style={styles.column}>
         {scroll ? (
           <ScrollView
@@ -126,7 +134,7 @@ export function AppBar({ title, subtitle, right, actions, onBack, style }: AppBa
     <View
       style={[
         styles.appbar,
-        { backgroundColor: theme.bg, borderBottomColor: theme.line },
+        { backgroundColor: 'transparent', borderBottomColor: theme.line },
         style,
       ]}
     >
@@ -139,7 +147,10 @@ export function AppBar({ title, subtitle, right, actions, onBack, style }: AppBa
       )}
 
       <View style={styles.appbarTitleWrap}>
-        <Text style={[type.nav, { color: theme.text }]} numberOfLines={1}>
+        <Text
+          style={[type.nav, { color: theme.text, fontFamily: serifFamily, fontSize: 18, letterSpacing: 1.2 }]}
+          numberOfLines={1}
+        >
           {title}
         </Text>
         {subtitle ? (
@@ -666,11 +677,15 @@ export function PrimaryButton({ label, onPress, disabled, style }: PrimaryButton
         <View
           style={[
             styles.btn,
-            { backgroundColor: off ? theme.surface2 : theme.accent },
+            {
+              backgroundColor: off ? theme.surface2 : theme.accentSoft,
+              borderWidth: 1,
+              borderColor: off ? theme.line : theme.accent,
+            },
             style,
           ]}
         >
-          <Text style={[type.body, { color: off ? theme.text3 : '#FFFFFF', fontWeight: '600' }]}>
+          <Text style={[type.body, { color: off ? theme.text3 : theme.text, fontWeight: '600' }]}>
             {label}
           </Text>
         </View>
@@ -731,11 +746,11 @@ export function Badge({ count, max = 99, hidden = false, style }: BadgeProps) {
     <View
       style={[
         styles.badge,
-        { backgroundColor: theme.accent },
+        { backgroundColor: theme.danger },
         style,
       ]}
     >
-      <Text style={[type.badge, { color: '#FFFFFF', fontWeight: '600' }]}>
+      <Text style={[type.badge, { color: '#FFFDF9', fontWeight: '600' }]}>
         {label}
       </Text>
     </View>

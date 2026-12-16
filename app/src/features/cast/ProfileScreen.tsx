@@ -272,8 +272,17 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
             <StyleField label="语气词（顿号分隔）" value={form.particles} onChange={(v) => setForm((p) => ({ ...p, particles: v }))} />
             <StyleField label="称谓（顿号分隔）" value={form.addressTerms} onChange={(v) => setForm((p) => ({ ...p, addressTerms: v }))} />
             <Pressable onPress={() => void saveStyle()} disabled={saving}>
-              <View style={[styles.saveBtn, { backgroundColor: theme.accent, opacity: saving ? 0.6 : 1 }]}>
-                {saving ? <ActivityIndicator size="small" color="#FFF" /> : <Text style={styles.saveBtnText}>保存语气</Text>}
+              <View
+                style={[
+                  styles.saveBtn,
+                  { backgroundColor: theme.accentSoft, borderWidth: 1, borderColor: theme.accent, opacity: saving ? 0.6 : 1 },
+                ]}
+              >
+                {saving ? (
+                  <ActivityIndicator size="small" color={theme.accent} />
+                ) : (
+                  <Text style={[styles.saveBtnText, { color: theme.text }]}>保存语气</Text>
+                )}
               </View>
             </Pressable>
           </View>
@@ -407,7 +416,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: space.md,
   },
-  saveBtnText: { color: '#FFF', fontSize: 15, fontWeight: '600' },
+  saveBtnText: { color: '#2D2B27', fontSize: 15, fontWeight: '600' },
   dataRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: space.xs },
   dataRowLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   toast: {

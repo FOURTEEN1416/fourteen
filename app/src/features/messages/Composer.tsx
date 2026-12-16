@@ -113,7 +113,7 @@ export function Composer({
     <View
       style={[
         styles.bar,
-        { backgroundColor: theme.bg, borderTopColor: theme.line },
+        { backgroundColor: 'transparent', borderTopColor: theme.line },
       ]}
     >
       {reply ? (
@@ -160,6 +160,7 @@ export function Composer({
             styles.inputWrap,
             {
               backgroundColor: theme.surface,
+              borderColor: theme.line,
               maxHeight: MAX_INPUT_HEIGHT,
               height: inputHeight,
             },
@@ -185,7 +186,7 @@ export function Composer({
           />
         </View>
 
-        {/* 微信式：没输入时右侧是语音/更多占位，有输入才出现绿色「发送」 */}
+        {/* 微信式：没输入时右侧是语音/更多占位，有输入才出现「发送」；纸间皮肤＝淡彩纸片 + 青石墨边 + 青石墨字 */}
         {canSend ? (
           <Pressable
             onPress={handleSend}
@@ -194,10 +195,14 @@ export function Composer({
             accessibilityLabel="发送"
             style={({ pressed }) => [
               styles.send,
-              { backgroundColor: theme.accent, opacity: pressed ? 0.85 : 1 },
+              {
+                backgroundColor: pressed ? theme.bubbleMeAlt : theme.accentSoft,
+                borderColor: theme.accent,
+                opacity: pressed ? 0.9 : 1,
+              },
             ]}
           >
-            <Text style={[styles.sendText, { color: '#FFFFFF' }]}>发送</Text>
+            <Text style={[styles.sendText, { color: theme.accent }]}>发送</Text>
           </Pressable>
         ) : (
           <Pressable
@@ -246,6 +251,7 @@ const styles = StyleSheet.create({
   inputWrap: {
     flex: 1,
     borderRadius: 4,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 10,
     paddingVertical: INPUT_VERTICAL_PAD,
     justifyContent: 'center',
@@ -255,10 +261,11 @@ const styles = StyleSheet.create({
     height: 36,
     minWidth: 54,
     borderRadius: 4,
+    borderWidth: 1,
     paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 2,
   },
-  sendText: { fontSize: 15, fontWeight: '500' },
+  sendText: { fontSize: 15, fontWeight: '600' },
 });

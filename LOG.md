@@ -7,6 +7,18 @@
 
 ---
 
+## 2026-12-16 — 内页「纸间」换皮（微信结构不动 · APK 1.4.4）
+
+- **指令**：登录页 1.4.3 验收后，内页「视觉效果用登录页这一套（纸间），组件 / 结构 / 分布照微信」——只换皮不动骨。
+- **色板**：`tokens.ts` `daylight` 换纸间皮：bg `#F4EFE4`、surface `#FFFDF9`、surface2 `#F3EEE4`、墨 `#2D2B27`、发丝线 `#E5DFD2`、accent `#46606F`、accentSoft `#DDE8ED`、her/danger `#8A4F39`、bubbleMe `#DDE8ED`、bubbleThem `#FFFDF9`；新增 `serifFamily`（Android serif→NotoSerifCJK、iOS Songti SC）；paper 主题清掉旧绿色。
+- **纸纹底**：新增 `components/PaperBackdrop.tsx`（纸纹显式平铺 + 可选右上水彩，水彩宽 0.96 栏宽与登录页一致）；`Screen` 加 `paperBackdrop`/`watercolor`，非 ink 主题自动挂纸纹，四根 Tab 页挂水彩；登录页传 `paperBackdrop={false}` 防叠两层。
+- **换皮点**：AppBar 透明 + 宋体、PrimaryButton/Badge 纸片化（Badge 陶土印章）、tabBar `#FAF7F1` + 激活青石墨、四 Tab 页眉与列表名宋体、发现图标改三淡彩方块（陶土/苔绿/青石墨）、聊天气泡常驻发丝线 + Composer 发送键纸片、空态 chip 改纸签、设置开关青石墨、同意书勾选/提交键纸片、资料编辑与语气保存键纸片、朋友圈 `palette.ts` 纸间化 + 封面/滚动标题宋体 + 发表页挂纸纹 + 配图占位加发丝线边。
+- **门禁（新鲜实跑）**：`tsc --noEmit` 0；`jest --ci` **49 passed**；Web 预览 15 张核对无横向溢出。
+- **实机（MuMu Android 15，APK 1.4.4 versionCode 20，sha256 `b593a333…`，52.19 MB）**：截图 10 张 `docs/app/screenshots/1.4.4/`（登录 / 微信 / 通讯录 / 发现 / 朋友圈 / 我 / 设置 / 聊天 / 资料编辑 / 发表页）；系统 serif 中文落到 NotoSerifCJK；logcat 0 条 JS Error / FATAL。
+- **产物**：`release/唯一的你-1.4.4.apk`；新增 `docs/app/2026-12-16-内页纸间换皮.md`、`app/src/components/PaperBackdrop.tsx`；`release/` 保留 1.3.0 / 1.4.1 / 1.4.2 / 1.4.3 / 1.4.4。预览账号 `paper_check12` 留在云端（未写凭据）。
+
+---
+
 ## 2026-12-16 — 登录页「纸间」改版（参考工程制图学习系统 · APK 1.4.3）
 
 - **反馈驱动**：1.4.2 登录页被判「塑料感强 / 吸引力不足 / AI 感强」，指定参考 `D:\Desktop\工程制图学习系统` 并补一轮搜索调研（skills + 开源项目）。

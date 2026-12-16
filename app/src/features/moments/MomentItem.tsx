@@ -36,6 +36,7 @@ import { ME_AVATAR } from '../../lib/meAvatar';
 import { characterImage } from '../../lib/characterImage';
 import type { AppMoment, AppMomentComment, CharacterPhotoKey } from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
+import { serifFamily } from '../../theme/tokens';
 import { momentPalette, wechatTime } from './palette';
 
 interface Props {
@@ -425,13 +426,17 @@ export default function MomentItem({
               accessibilityLabel="发送评论"
               style={[
                 styles.sendBtn,
-                { backgroundColor: draft.trim() && !sending ? P.green : P.greenDisabled },
+                {
+                  backgroundColor: P.block,
+                  borderColor: P.green,
+                  opacity: draft.trim() && !sending ? 1 : 0.45,
+                },
               ]}
             >
               {sending ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color={P.green} />
               ) : (
-                <Text style={styles.sendText}>发送</Text>
+                <Text style={[styles.sendText, { color: P.green }]}>发送</Text>
               )}
             </Pressable>
           </View>
@@ -453,7 +458,7 @@ const styles = StyleSheet.create({
   avatarCol: { width: 42, marginRight: 10 },
   meAvatarImg: { width: 42, height: 42, borderRadius: 4 },
   content: { flex: 1, minWidth: 0 },
-  name: { fontSize: 15.5, lineHeight: 21, fontWeight: '500' },
+  name: { fontSize: 15.5, lineHeight: 21, fontWeight: '600', fontFamily: serifFamily, letterSpacing: 0.4 },
   body: { fontSize: 15.5, lineHeight: 22.5, marginTop: 4 },
   moreText: { fontSize: 15, lineHeight: 21, marginTop: 2 },
   image: {
@@ -461,7 +466,7 @@ const styles = StyleSheet.create({
     height: 150,
     borderRadius: 3,
     marginTop: 8,
-    backgroundColor: '#F2F2F2',
+    backgroundColor: '#E8E1D4',
   },
   place: { fontSize: 13, lineHeight: 18, marginTop: 7 },
   actionRow: {
@@ -558,8 +563,9 @@ const styles = StyleSheet.create({
     height: 36,
     paddingHorizontal: 13,
     borderRadius: 4,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sendText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '500' },
+  sendText: { color: '#46606F', fontSize: 14.5, fontWeight: '600' },
 });

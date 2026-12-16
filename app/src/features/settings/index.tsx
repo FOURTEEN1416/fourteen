@@ -104,7 +104,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
             <Switch
               value={settings.reduce_motion}
               onValueChange={(v) => updateSettings({ reduce_motion: v })}
-              trackColor={{ true: theme.her, false: theme.line }}
+              trackColor={{ true: theme.accent, false: theme.line }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -120,7 +120,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
               value={settings.notifications_enabled && features.push}
               disabled={!features.push}
               onValueChange={(v) => updateSettings({ notifications_enabled: v })}
-              trackColor={{ true: theme.her, false: theme.line }}
+              trackColor={{ true: theme.accent, false: theme.line }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -138,7 +138,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
             <Switch
               value={adult}
               onValueChange={(v) => updateSettings({ roleplay_mode: v ? 'on' : 'off' })}
-              trackColor={{ true: theme.her, false: theme.line }}
+              trackColor={{ true: theme.accent, false: theme.line }}
               thumbColor="#FFFFFF"
             />
           </View>

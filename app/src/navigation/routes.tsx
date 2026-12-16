@@ -118,14 +118,11 @@ function MainTabs() {
       screenOptions={{
         headerShown: false,
         lazy: true,
-        tabBarActiveTintColor: theme.brand,
-        tabBarInactiveTintColor: theme.text2,
+        tabBarActiveTintColor: theme.accent,
+        tabBarInactiveTintColor: theme.text3,
         tabBarHideOnKeyboard: true,
-        tabBarStyle: {
-          ...floatingTabBarStyle(theme, width),
-          backgroundColor: '#F7F7F7',
-        },
-        tabBarLabelStyle: { fontSize: 10.5, lineHeight: 13, fontWeight: '400' },
+        tabBarStyle: floatingTabBarStyle(theme, width),
+        tabBarLabelStyle: { fontSize: 10.5, lineHeight: 13, fontWeight: '400', letterSpacing: 0.4 },
         tabBarIconStyle: { marginTop: 1 },
       }}
     >
@@ -391,7 +388,7 @@ export function Routes({ status }: { status: SessionStatus }) {
     dark: theme.name === 'ink',
     colors: {
       ...DefaultTheme.colors,
-      primary: theme.brand,
+      primary: theme.accent,
       background: theme.bg,
       card: theme.surface,
       text: theme.text,

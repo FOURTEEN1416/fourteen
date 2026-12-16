@@ -8,7 +8,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useTheme } from '../../theme/ThemeProvider';
-import { rowH, space, touch } from '../../theme/tokens';
+import { rowH, serifFamily, space, touch } from '../../theme/tokens';
 
 interface ChatHeaderProps {
   title: string;
@@ -22,7 +22,7 @@ export function ChatHeader({ title, subtitle, showCall, onBack, onOpenCall }: Ch
   const { theme, type } = useTheme();
 
   return (
-    <View style={[styles.bar, { backgroundColor: theme.bg, borderBottomColor: theme.line }]}>
+    <View style={[styles.bar, { backgroundColor: 'transparent', borderBottomColor: theme.line }]}>
       <Pressable
         onPress={onBack}
         hitSlop={12}
@@ -34,7 +34,7 @@ export function ChatHeader({ title, subtitle, showCall, onBack, onOpenCall }: Ch
       </Pressable>
 
       <View style={styles.center}>
-        <Text style={[type.nav, { color: theme.text }]} numberOfLines={1}>
+        <Text style={[type.nav, { color: theme.text, fontFamily: serifFamily, fontSize: 18, letterSpacing: 1 }]} numberOfLines={1}>
           {title}
         </Text>
         {subtitle ? (

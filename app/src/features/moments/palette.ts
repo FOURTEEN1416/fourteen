@@ -1,9 +1,10 @@
 /**
- * 朋友圈 · 微信视觉口径（2026-12-15「尽可能还原微信」）。
+ * 朋友圈 · 纸间皮肤（1.4.4 内页换皮，2026-12-16）。
  *
- * 这一屏不走暖纸主题色，而是按微信朋友圈的经典配色走：
- * 白底、#191919 正文、#576B95 昵称/地点/点赞名单、#F7F7F7 赞评块、
- * #07C160 发表/发送；墨色夜间主题切换为深色对应值。
+ * 结构与分布仍照微信朋友圈（封面 + 头像 + 昵称正文 + 赞评块 + 发表页），
+ * 视觉改登录页同一套「纸间 Paper Atelier」：
+ * 纸底 #F6F1E7、墨 #2D2B27、青石墨链接 #46606F、燕麦赞评块 #F3EEE4、发丝线 #E5DFD2；
+ * 墨色夜间主题切换为深色对应值。
  */
 
 import type { Theme } from '../../theme/tokens';
@@ -30,24 +31,24 @@ export interface MomentPalette {
 }
 
 const LIGHT: MomentPalette = {
-  page: '#FFFFFF',
-  text: '#191919',
-  sub: '#B2B2B2',
-  link: '#576B95',
-  block: '#F7F7F7',
-  divider: '#EDEDED',
-  green: '#07C160',
-  greenDisabled: 'rgba(7,193,96,0.42)',
-  inputBg: '#F7F7F7',
-  inputBorder: '#E5E5E5',
-  popupBg: 'rgba(76,76,76,0.96)',
-  popupText: '#FFFFFF',
-  icon: '#191919',
+  page: '#F6F1E7',
+  text: '#2D2B27',
+  sub: '#6F6B63',
+  link: '#46606F',
+  block: '#F3EEE4',
+  divider: '#E5DFD2',
+  green: '#46606F',
+  greenDisabled: 'rgba(70,96,111,0.38)',
+  inputBg: '#F3EEE4',
+  inputBorder: '#E5DFD2',
+  popupBg: 'rgba(45,43,39,0.94)',
+  popupText: '#FFFDF9',
+  icon: '#2D2B27',
   coverName: '#FFFFFF',
   coverOverlay: 'rgba(0,0,0,0.32)',
-  meAvatarBg: '#E8ECF2',
-  meAvatarText: '#576B95',
-  placeholder: '#B2B2B2',
+  meAvatarBg: '#DDE8ED',
+  meAvatarText: '#46606F',
+  placeholder: '#6F6B63',
 };
 
 const DARK: MomentPalette = {
@@ -57,8 +58,8 @@ const DARK: MomentPalette = {
   link: '#7D90B8',
   block: '#1E2024',
   divider: '#26282D',
-  green: '#07C160',
-  greenDisabled: 'rgba(7,193,96,0.35)',
+  green: '#C98457',
+  greenDisabled: 'rgba(201,132,87,0.38)',
   inputBg: '#1E2024',
   inputBorder: '#2C2F35',
   popupBg: 'rgba(58,61,66,0.97)',

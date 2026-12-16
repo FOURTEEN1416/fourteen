@@ -117,7 +117,7 @@ export function MessageBubble({
                 style={[
                   styles.bubble,
                   mine
-                    ? { backgroundColor: theme.bubbleMe }
+                    ? { backgroundColor: theme.bubbleMe, borderColor: theme.bubbleMeAlt }
                     : { backgroundColor: theme.bubbleThem, borderColor: theme.line },
                   i === lastIndex ? null : styles.bubbleNotTail,
                 ]}
@@ -200,6 +200,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
     borderRadius: 4,
+    borderWidth: StyleSheet.hairlineWidth,
     maxWidth: '100%',
     flexShrink: 1,
   },

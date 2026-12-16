@@ -250,13 +250,18 @@ export default function ProfileEditScreen({ onBack }: { onBack: () => void }) {
             accessibilityLabel="保存关于我"
             style={[
               styles.saveBtn,
-              { backgroundColor: theme.accent, opacity: dirty && !saving ? 1 : 0.4 },
+              {
+                backgroundColor: theme.accentSoft,
+                borderWidth: 1,
+                borderColor: theme.accent,
+                opacity: dirty && !saving ? 1 : 0.4,
+              },
             ]}
           >
             {saving ? (
-              <ActivityIndicator size="small" color="#FFF" />
+              <ActivityIndicator size="small" color={theme.accent} />
             ) : (
-              <Text style={styles.saveText}>保存</Text>
+              <Text style={[styles.saveText, { color: theme.text }]}>保存</Text>
             )}
           </Pressable>
         </View>
@@ -298,9 +303,9 @@ const styles = StyleSheet.create({
   saveBtn: {
     minWidth: 96,
     height: 44,
-    borderRadius: radius.pill,
+    borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  saveText: { color: '#FFF', fontSize: 15, fontWeight: '600' },
+  saveText: { color: '#2D2B27', fontSize: 15, fontWeight: '600' },
 });

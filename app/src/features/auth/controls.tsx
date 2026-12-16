@@ -55,12 +55,19 @@ export function SubmitButton({
     <Pressable
       onPress={onPress}
       disabled={off}
-      style={[styles.btn, { backgroundColor: off ? theme.surfaceAlt : theme.brand }]}
+      style={[
+        styles.btn,
+        {
+          backgroundColor: off ? theme.surfaceAlt : theme.accentSoft,
+          borderWidth: 1,
+          borderColor: off ? theme.line : theme.accent,
+        },
+      ]}
     >
       {loading ? (
-        <ActivityIndicator color={theme.textDim} style={styles.spinner} />
+        <ActivityIndicator color={theme.accent} style={styles.spinner} />
       ) : null}
-      <Text style={[type.body, { color: off ? theme.textDim : '#FFFFFF' }]}>{label}</Text>
+      <Text style={[type.body, { color: off ? theme.textDim : theme.text, fontWeight: '600' }]}>{label}</Text>
     </Pressable>
   );
 }

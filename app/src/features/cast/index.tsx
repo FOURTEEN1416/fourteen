@@ -18,7 +18,7 @@ import { useAppNavigate } from '../../navigation/appNavigate';
 import { useApp } from '../../store/appStore';
 import type { CharacterSummary, GroupSummary } from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
-import { radius, space } from '../../theme/tokens';
+import { radius, serifFamily, space } from '../../theme/tokens';
 
 export default function CastScreen() {
   const go = useAppNavigate();
@@ -80,7 +80,7 @@ export default function CastScreen() {
   const header = (
     <View style={styles.header}>
       <View style={styles.headerSide} />
-      <Text style={[type.nav, styles.headerTitle, { color: theme.text }]}>通讯录</Text>
+      <Text style={[type.nav, styles.headerTitle, { color: theme.text, fontFamily: serifFamily, fontSize: 19, letterSpacing: 2 }]}>通讯录</Text>
       {features.create_character ? (
         <Pressable
           onPress={openCreate}
@@ -99,7 +99,7 @@ export default function CastScreen() {
 
   const searchBox = (
     <View style={styles.searchWrap}>
-      <View style={[styles.searchBox, { backgroundColor: theme.surface }]}>
+      <View style={[styles.searchBox, { backgroundColor: theme.surface, borderColor: theme.line }]}>
         {query ? <Ionicons name="search" size={15} color={theme.text3} /> : null}
         <TextInput
           value={query}
@@ -122,7 +122,7 @@ export default function CastScreen() {
 
   if (!boot && !lastError) {
     return (
-      <Screen padded={false}>
+      <Screen padded={false} watercolor>
         {header}
         {searchBox}
         <View style={{ paddingHorizontal: space.lg, gap: space.md }}>
@@ -142,7 +142,7 @@ export default function CastScreen() {
 
   if (!boot && lastError) {
     return (
-      <Screen padded={false}>
+      <Screen padded={false} watercolor>
         {header}
         <ErrorState message={lastError} onRetry={() => void refresh()} />
       </Screen>
@@ -152,7 +152,7 @@ export default function CastScreen() {
   const nothing = orderedChars.length === 0 && filteredGroups.length === 0;
 
   return (
-    <Screen padded={false}>
+    <Screen padded={false} watercolor>
       {header}
       {searchBox}
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
@@ -193,14 +193,14 @@ export default function CastScreen() {
                 style={({ pressed }) => [
                   styles.row,
                   {
-                    backgroundColor: pressed ? '#E5E5E5' : 'transparent',
+                    backgroundColor: pressed ? theme.line : 'transparent',
                     borderTopWidth: filteredGroups.length ? StyleSheet.hairlineWidth : 0,
                     borderTopColor: theme.line,
                   },
                 ]}
               >
-                <View style={[styles.plusCircle, { backgroundColor: theme.accent }]}>
-                  <Ionicons name="add" size={18} color="#FFFFFF" />
+                <View style={[styles.plusCircle, { backgroundColor: theme.accentSoft }]}>
+                  <Ionicons name="add" size={18} color={theme.accent} />
                 </View>
                 <Text style={[type.body, { color: theme.text, fontSize: 16.5, flex: 1 }]}>
                   拉她们一起
@@ -254,7 +254,7 @@ function CastRow({
       delayLongPress={400}
       style={({ pressed }) => [
         styles.row,
-        { backgroundColor: pressed ? '#E5E5E5' : 'transparent' },
+        { backgroundColor: pressed ? theme.line : 'transparent' },
       ]}
     >
       <Avatar id={c.id} name={c.name} size={44} online={active} />
@@ -305,7 +305,7 @@ function GroupRow({
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,
-        { backgroundColor: pressed ? '#E5E5E5' : 'transparent' },
+        { backgroundColor: pressed ? theme.line : 'transparent' },
       ]}
     >
       <View style={styles.stack}>
@@ -347,6 +347,7 @@ const styles = StyleSheet.create({
   searchBox: {
     height: 34,
     borderRadius: 6,
+    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -390,7 +391,7 @@ const styles = StyleSheet.create({
   },
   rowBody: { flex: 1, minWidth: 0 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  rowName: { fontSize: 16.5, fontWeight: '500' },
+  rowName: { fontSize: 17, fontWeight: '600', fontFamily: serifFamily, letterSpacing: 0.4 },
   rowSub: { fontSize: 13.5, marginTop: 3 },
   activeTag: { paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 3 },
   activeTagText: { fontSize: 10.5, fontWeight: '600' },
@@ -410,7 +411,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 5,
   },
-  unreadText: { color: '#FFFFFF', fontSize: 10, fontWeight: '600' },
+  unreadText: { color: '#FFFDF9', fontSize: 10, fontWeight: '600' },
   skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 62 },
   noResult: { paddingVertical: 48, alignItems: 'center' },
   footer: { textAlign: 'center', marginTop: 24, letterSpacing: 0.4 },
