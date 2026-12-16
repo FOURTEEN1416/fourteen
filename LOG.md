@@ -7,6 +7,17 @@
 
 ---
 
+## 2026-12-16 — 登录页打磨 + 「大逗号」修复（APK 1.4.2）
+
+- **「大逗号」定位**：`app/src/features/auth/LoginScreen.tsx:302`（改前）标题 `你来了。` + 样式 `heroLine`（:491，34px/600）——末尾全角句号「。」在 Android 默认 sans-serif 34px 加粗下渲成大空心圆；已删句号，标题改「你来了」+ 主题色墨笔短条落点。
+- **登录页打磨**（`LoginScreen.tsx` 视觉重排、逻辑与文案不变）：顶部沉浸式二次元立绘（`shisi/portrait.jpg`，压在状态栏下 + 白色状态栏图标 + insets 手动避让）、三段渐变遮罩（`tokens.ts` 新增 `onPhoto` 常量）、白色圆角 28 表单片叠压 26、圆角 12 填充输入框（聚焦主题色描边）、52 高胶囊主按钮（箭头 + 压感 + 轻投影）、双色切换链接、贴底隐私提示、服务器弹窗同步圆角化；注册态立绘收至 42% 屏高一屏放下四字段。
+- **顺手修复**：`errorMessage` 先判 `APP_VALIDATION`，本地校验错误不再被 `status===0` 分支显示成「网络不太好」，「连不上？换个地址」仅离线类错误出现。
+- **门禁（新鲜实跑）**：App `tsc --noEmit` 0；`jest --ci` **49 passed**；Web 预览 450×800 三态截图核对无溢出。
+- **实机（MuMu，APK 1.4.2 versionCode 18，sha256 `4cbb611f…`，52 MB）**：登录页 / 注册态 / 校验错误截图核对（`docs/app/screenshots/1.4.2/`）；点「进去」空提交返回「请输入账号和密码」，点「创建账号」返回「昵称、账号、邮箱和密码都要填」；logcat 无 JS Error。`smoke.ps1` 登录步骤失败为测试账号已被并行会话清理（云端 login 直接 401），非回归。
+- **产物**：`release/唯一的你-1.4.2.apk`；新增 `docs/app/2026-12-16-登录页打磨.md`；`release/` 保留 1.3.0 / 1.4.1 / 1.4.2。
+
+---
+
 ## 2026-12-16 — 1.4.1 实机复测 + 云端同步部署 + 仓库整理
 
 - **实机（MuMu 模拟器 1，Android 15，1.4.1 versionCode 17）**：冒烟 `app/scripts/smoke.ps1` **11/11 PASS**（冷启动→登录→单聊 2 条→重启持久化→群聊→生活→我→清线程）；截图 `app/scripts/shots.ps1` **12/12 命中签名且哈希不重复**（落 `docs/app/screenshots/1.4.1/`）；logcat 0 条 JS Error / FATAL。

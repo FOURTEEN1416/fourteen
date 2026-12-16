@@ -223,6 +223,16 @@ export const paper = {
   inkBar: { width: 40, height: 3, radius: 999 },
 } as const;
 
+// ---- 影像前景 / 遮罩（与主题无关：照片区域恒为深色渐变遮罩 + 白字） ----
+export const onPhoto = {
+  text: '#FFFFFF',
+  subtext: 'rgba(255,255,255,0.86)',
+  scrimTop: 'rgba(18,13,10,0.36)',
+  scrimMid: 'rgba(18,13,10,0.42)',
+  scrimBottom: 'rgba(18,13,10,0.76)',
+  textShadow: 'rgba(0,0,0,0.35)',
+} as const;
+
 // ---- 行高（契约 §1） ----
 export const rowH = {
   nav: 44,
