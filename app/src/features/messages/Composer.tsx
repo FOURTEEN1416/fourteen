@@ -151,13 +151,19 @@ export function Composer({
     if (!recording || busy) return;
     setBusy(true);
     try {
+      // 时长必须在 stop() 之前读：stop 之后 currentTime 会归零，导致 <1s 误判。
+      const status = recorder.getStatus();
+      const durationSec = Math.max(
+        (status?.durationMillis ?? 0) / 1000,
+        recorder.currentTime || 0,
+        seconds,
+      );
       await recorder.stop();
       if (timerRef.current) {
         clearInterval(timerRef.current);
         timerRef.current = null;
       }
       const uri = recorder.uri;
-      const durationSec = recorder.currentTime;
       setRecording(false);
       setSeconds(0);
       if (!send) return;

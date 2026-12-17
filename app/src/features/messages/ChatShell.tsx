@@ -562,7 +562,9 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
           mediaDurationMs: durationMs,
           localBase64: `data:${mime};base64,${base64}`,
           bubbles: [placeholder],
-          voiceText: placeholder,
+          // 媒体气泡不展示占位说明；摘要缺省由 mediaSummary 兜底，语音转写等服
+          // 务端结果在历史刷新后回填。
+          voiceText: '',
         }),
       ]);
       try {

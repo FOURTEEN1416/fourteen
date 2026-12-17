@@ -106,12 +106,23 @@ export function PlusPanel({
     return readAsStringAsync(asset.uri, { encoding: EncodingType.Base64 });
   };
 
+  /** 优先用系统给的 mime；缺失时按文件名 / uri 后缀兜底，避免 PNG 被标成 JPEG。 */
+  const mimeOf = (asset: ImagePickerAsset): string => {
+    if (asset.mimeType) return asset.mimeType;
+    const name = `${asset.fileName ?? ''} ${asset.uri ?? ''}`.toLowerCase();
+    if (name.includes('.png')) return 'image/png';
+    if (name.includes('.webp')) return 'image/webp';
+    if (name.includes('.gif')) return 'image/gif';
+    return 'image/jpeg';
+  };
+
   const pickImage = async (camera: boolean) => {
     if (!guardDirect()) return;
     try {
+      // quality=1：不二次压缩，保留 PNG 透明通道（quality<1 在 Android 会丢 alpha 变黑底）。
       const result = camera
-        ? await launchCameraAsync({ mediaTypes: ['images'], base64: true, quality: 0.7 })
-        : await launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.7 });
+        ? await launchCameraAsync({ mediaTypes: ['images'], base64: true, quality: 1 })
+        : await launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 1 });
       if (result.canceled) return;
       const asset = result.assets?.[0];
       if (!asset) return;
@@ -125,7 +136,7 @@ export function PlusPanel({
         return;
       }
       onClose();
-      onPickImage?.(base64, asset.mimeType ?? 'image/jpeg');
+      onPickImage?.(base64, mimeOf(asset));
     } catch (err) {
       onMediaError?.(err instanceof Error ? err.message : '图片没选上');
     }

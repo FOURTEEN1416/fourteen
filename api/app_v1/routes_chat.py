@@ -301,8 +301,9 @@ async def _prepare_inbound(user_id: int, body: MessageBody) -> dict[str, Any]:
             from multimodal.image_attachment import build_attachments
 
             attachments = build_attachments([b64])
-        if not attachments:
-            text = text or "[图片]"
+        # 有附件时也要给历史 / 工作记忆一个非空用户文本：空文本会导致
+        # write_chat_history_sync 跳过 user 行，进而让 _bind_client_id 绑定到上一条。
+        text = text or "[图片]"
     elif msg_type == "voice":
         from multimodal.multimodal_processor import ASRHandler
 
