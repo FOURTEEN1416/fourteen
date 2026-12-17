@@ -25,6 +25,20 @@
 
 ---
 
+## 2026-12-18 「唯一的你」App 多模态消息交付（1.5.0 / versionCode 24 · APK 重打）
+
+- **范围**：表情包 / 图片视觉 / 语音消息（本地 ASR + 服务端 TTS 回复）/ 视频抽帧视觉四线，后端 BFF→编排器→LLM 附件→App UI 全链打通；契约见 `docs/app/contracts/08-multimodal-messages.md`，交付细节 `docs/app/2026-12-18-多模态消息.md`、`docs/app/2026-12-18-ASR环境准备.md`。
+- **后端**：新增 `api/app_v1/routes_media.py`（`/media/upload`、`/media/{id}` 归属鉴权、`/stickers`）、`stickers.py`、`multimodal/asr_worker.py`；`threads.py` 增 `app_media` 与 meta 列迁移；`routes_chat.py` `_prepare_inbound` 统一四类入站，`send_message` / `stream_message` 均接 `attachments`、SSE `sticker`/`voice` 事件与 `done.sticker_id/voice`；`_stream_mixin.py:148` `process_message_stream(attachments)` 支持真流式透传，不支持网关退化 `process_message`；ASR 切本地 sherpa-onnx SenseVoice（生产 `.env` `AGF_ASR_SUBPROCESS=1`，模型 `/opt/ai-girlfriend/models/sense-voice/`，`/models/` 入 gitignore）；修复 `optimized_orchestrator._run_async` 误挂 `@property` 致 TTS 初始化失败。
+- **App**：`Composer` 录音上传（时长在 `stop()` 前读）；`PlusPanel` `quality:1` 保留 PNG alpha；`EmojiPanel` 10 项目录；`ChatShell` 媒体乐观上屏/SSE 接收；`MessageBubble` 贴纸/图片/语音/视频气泡 + 图片全屏预览 + expo-video 弹层 + 文本下「播放语音」条与长读；`routes_chat.py:306` 图片恒补 `[图片]` 文本修 user 行缺失/meta 绑错行；`ChatShell.tsx:567` 不再把占位写 `voiceText`；`MessageBubble.tsx:256/379` 弹层挂进 image/video 分支。
+- **门禁（新鲜实跑）**：`tests/app_v1/test_multimodal_messages.py tests/rules` 43 passed（多模态批 app_v1 146 + rules 36 = 182；分块后 MainAgent 跑 app_v1 152 passed）；App `tsc --noEmit` 0、`jest --ci` 58 passed；pre-commit ruff/CI gates 通过。
+- **生产 API 实测（`mmprobe1797529552`）**：sticker SSE `ack,typing,bubble,sticker,done`；image 回复描述白猫抱红心、thread user 行 `message_type=image/text=[图片]/media_id` 正确；voice wav 转写「今天天气真好，我们出去走走吧。」且 TTS 回 `voice` 事件（audio/mpeg 8.3s）、`/media` 鉴权 200/无鉴权 401；video 3s 抽帧 `[视频画面：…]` 并回复；长句分块 `done.bubbles` 6 条 `[29,25,30,30,30,30]`。
+- **MuMu 实机（APK 1.5.0/24，账号 `mmuibot1218`）**：透明 PNG 无黑底/无占位文字；图片全屏预览；录音 28″ 成功发送并渲染语音条；3″ 语音收到「播放语音 14″」回复条，logcat `state=PLAYING`；长按「朗读」TTS PLAYING；视频 3″ 气泡+抽帧回复+弹层播放；长句回复 SSE 分 3 条气泡上屏。截图 `shots/r2_03、r2_06、r2_15、r2_16、r2_22、r2_24`。
+- **APK**：`release/唯一的你-1.5.0.apk`，56,825,680 B，sha256 `BB734869F1CF2F1F6B4AA05D96879162E0FEAD78B2C9E942D7C9064C42C6413C`（含 `71e8aee` 的 `model.ts` 历史多气泡改动，MuMu 已安装）。
+- **已知遗留**：① 长回复重载后仍并回 1 条：`chat_history.content` 为原始带标点文本无换行，`model.ts:178` 仅按 `\n+` 拆（建议写历史落 `"\n".join(bubbles)` 或读历史重跑 `plan_bubbles`）；② 超 8 条硬上限末条会拼回超长；③ MuMu 麦克风静音，实机只验录音/播放链接，真实语音转写由 API wav 探针验证；④ 相机拍摄未实机点测。
+- **注释清理**：`config/system.yaml:174-176`、`api/app_v1/style.py:12`、`routes_calls.py:4-5`、`api/app_v1/__init__.py:9`、`CallScreen.tsx`、`ChatShell.tsx:1-15` 等。
+
+---
+
 ## 2026-12-18 清除 App 内全部「微信」字样（Tab / 页眉 → 消息 · APK 1.4.7）
 
 - **反馈（批注）**：用户指出「还原微信体验」不是靠界面出现「微信」字段/字眼来证明，而是真正在结构与操作感上的还原；清洗「微信」字段是要清除 App 内全部用户可见的「微信」，不只是「微信号」。
