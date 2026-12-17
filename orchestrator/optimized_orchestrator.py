@@ -285,7 +285,6 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             return roleplay_mode(user_id)
         except Exception:  # noqa: BLE001
             return True
-    @property
     @staticmethod
     def _run_async(coro) -> Any:
         from utils.async_utils import run_async
