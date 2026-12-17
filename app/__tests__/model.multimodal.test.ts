@@ -105,6 +105,12 @@ describe('summaryOf / bodyText 语义文本', () => {
     expect(bodyText(m)).toBe('一句');
   });
 
+  it('历史文本按换行还原为多条气泡（服务端 reply_text 以换行拼接 bubbles）', () => {
+    const m = messageFromApp(makeMsg({ text: '第一句短气泡\n第二句短气泡\n\n第三句短气泡' }));
+    expect(m.bubbles).toEqual(['第一句短气泡', '第二句短气泡', '第三句短气泡']);
+    expect(bodyText(m)).toContain('第一句短气泡');
+  });
+
   it('媒体消息返回类型占位，优先服务端转写 / 规范文本', () => {
     const image = messageFromApp(makeMsg({ message_type: 'image', text: '', voice_text: '' }));
     expect(summaryOf(image)).toBe('[图片]');

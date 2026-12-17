@@ -16,7 +16,7 @@ prompt 里写了「短句、少标点」，模型照样四条长句。`split_rep
 三件事
 ------
 1. `de_punctuate`  —— 去标点：。，！？；：、 以及全角/半角变体；问句靠语序。
-2. `plan_bubbles`  —— 拆条：单聊最多 2 条、每条 ≤30 字；多人每人 1 条、≤45 字。
+2. `plan_bubbles`  —— 拆条：单聊每条 ≤30 字（长回复继续拆块，硬上限 8 条）；多人每条 ≤45 字（硬上限 4 条）。
 3. `looks_repetitive` —— 连续两条不得同一句式开头、不得复述上一轮。
 
 风格参数按角色存在 `app_style_profile`（见 threads.get_style/put_style），
@@ -35,7 +35,7 @@ DEFAULT_STYLE: dict[str, Any] = {
     "punctuation_rate": 0.0,
     # 单条气泡字数上限
     "max_chars": 30,
-    # 一次回复最多几条气泡
+    # 短回复最多几条气泡（超出按 max_chars 继续拆块；硬上限见 plan_bubbles）
     "max_bubbles": 2,
     # 多人会话里的上限（每人只说一句）
     "multi_max_chars": 45,
@@ -131,36 +131,86 @@ def _clauses(text: str) -> list[str]:
     return [p for p in parts if p]
 
 
+# 长句内部的优先断点：尽量在关联词 / 转折词前断开，别把半个词切到两条气泡里
+_BREAK_WORDS = (
+    "然后", "但是", "不过", "所以", "因为", "其实", "而且", "还有", "只是", "可是",
+    "如果", "虽然", "结果", "后来", "最后", "不然", "要不", "或者", "反正", "毕竟",
+    "就是说", "我觉得", "我知道", "你看", "对了", "算了", "说真的", "总之", "另外",
+    "于是", "接着", "同时",
+)
+_BREAK_RE = re.compile("|".join(sorted(map(re.escape, _BREAK_WORDS), key=len, reverse=True)))
+
+
+def _split_long_clause(clean: str, max_chars: int) -> list[str]:
+    """把没有标点的超长单句切成 ≤max_chars 的均分短块。
+
+    断点优先级：关联词前 / 空格后（靠近均分目标长度）；找不到就在均分位置切，
+    并避免把英文数字单词从中间切开。
+    """
+    rest = clean.strip()
+    if not rest:
+        return []
+    if len(rest) <= max_chars:
+        return [rest]
+    chunks: list[str] = []
+    while len(rest) > max_chars:
+        n = -(-len(rest) // max_chars)
+        target = -(-len(rest) // n)
+        lo = max(4, target - 6)
+        cuts: list[int] = []
+        for m in _BREAK_RE.finditer(rest, lo):
+            if m.start() > max_chars:
+                break
+            if m.start() >= 4:
+                cuts.append(m.start())
+        for i in range(lo, max_chars):
+            if rest[i] == " ":
+                cuts.append(i + 1)
+        cut = min(cuts, key=lambda c: (abs(c - target), -c)) if cuts else target
+        if (
+            0 < cut < len(rest)
+            and rest[cut - 1].isascii()
+            and rest[cut - 1].isalnum()
+            and rest[cut].isascii()
+            and rest[cut].isalnum()
+        ):
+            j = cut
+            while j > lo and rest[j - 1].isascii() and rest[j - 1].isalnum():
+                j -= 1
+            if j > 0:
+                cut = j
+        piece = rest[:cut].strip()
+        if piece:
+            chunks.append(piece)
+        rest = rest[cut:].strip()
+    if rest:
+        chunks.append(rest)
+    return chunks
+
+
 def _pack(clauses: list[str], max_chars: int) -> list[str]:
     """把短句按顺序装进不超过 max_chars 的气泡里。
 
-    * 单句略超长（≤1.5×上限）→ 整条发，不硬切：截图里「先」/「把外套找出来穿上」
-      这种半个词的断句比稍长一条难看得多；
-    * 真超长（>1.5×上限）→ 优先在空格处断开，找不到才按上限切；
+    * 单句 ≤ 上限 → 和相邻短句拼装；
+    * 无标点超长单句（> 上限）→ 先拆成 ≤max_chars 的短块（优先关联词/空格，均分目标长度）；
     * 装不下就开新气泡；
-    * 太短的尾巴（<6 字）并回上一个气泡，避免「嗯」单独一条的碎片感。
+    * 太短的尾巴（<6 字）仅在合并后不超过 max_chars 时并回上一条，避免超长气泡。
     """
-    hard_cap = max(max_chars, int(max_chars * 1.5))
     bubbles: list[str] = []
     for clause in clauses:
         clean = de_punctuate(clause, keep_ellipsis=False)
         if not clean:
             continue
-        # 真正超长才切，且优先切在空格/词边界上
-        while len(clean) > hard_cap:
-            cut = clean.rfind(" ", max_chars // 2, hard_cap)
-            if cut <= 0:
-                cut = hard_cap
-            bubbles.append(clean[:cut].strip())
-            clean = clean[cut:].strip()
-        if not clean:
-            continue
-        if bubbles and len(bubbles[-1]) + 1 + len(clean) <= max_chars:
-            bubbles[-1] = f"{bubbles[-1]} {clean}"
-        else:
-            bubbles.append(clean)
-    # 碎片合并：最后一条太短且不是唯一一条 → 并进上一条（允许略微超限）
-    if len(bubbles) >= 2 and len(bubbles[-1]) < 6:
+        for piece in _split_long_clause(clean, max_chars):
+            if bubbles and len(bubbles[-1]) + 1 + len(piece) <= max_chars:
+                bubbles[-1] = f"{bubbles[-1]} {piece}"
+            else:
+                bubbles.append(piece)
+    if (
+        len(bubbles) >= 2
+        and len(bubbles[-1]) < 6
+        and len(bubbles[-1]) + 1 + len(bubbles[-2]) <= max_chars
+    ):
         tail = bubbles.pop()
         bubbles[-1] = f"{bubbles[-1]} {tail}".strip()
     return bubbles
@@ -176,8 +226,11 @@ def plan_bubbles(
 ) -> list[str]:
     """把模型原文变成「一条条要发出去的消息」。
 
-    这是 App 单聊与多人共用的唯一入口：`done` 事件里的 `bubbles` 直接来自这里，
+    这是 App 单聊与多人的唯一入口：`done` 事件里的 `bubbles` 直接来自这里，
     前端不做二次加工，保证「风格只在服务端定一次」。
+
+    输入必须是**还没去标点/换行的原文**：先按换行与标点切句，再逐句去标点、打包，
+    否则长段落会被 de_punctuate 抹成一个无标点 clause 而无法分块。
     """
     cfg = style_of(style)
     limit_chars = int(
@@ -197,9 +250,12 @@ def plan_bubbles(
     if not bubbles:
         return []
     if len(bubbles) > limit_count:
-        # 超出条数：保留前几条，剩下的并进最后一条（宁可长一点，不要刷屏）
-        head = bubbles[: limit_count - 1]
-        tail = " ".join(bubbles[limit_count - 1 :]).strip()
+        # 长回复按 max_chars 继续拆块；仅在超过硬上限时把余下块拼回最后一条（不插空格）
+        ceiling = max(limit_count, 4 if multi else 8)
+        if len(bubbles) <= ceiling:
+            return bubbles
+        head = bubbles[: ceiling - 1]
+        tail = "".join(bubbles[ceiling - 1 :]).strip()
         bubbles = [*head, tail]
     return bubbles
 
@@ -237,15 +293,14 @@ def looks_repetitive(reply: str, previous: list[str] | None = None) -> bool:
 
 
 def diversify(reply: str, previous: list[str] | None = None) -> str:
-    """撞句式时的最小修正：换一个语气开头（不改变语义）。"""
+    """撞句式时的最小修正：换一个语气开头（不改变语义，保留原文标点/换行）。"""
     if not looks_repetitive(reply, previous):
         return reply
-    text = de_punctuate(reply)
     for prefix in ("嗯 ", "也行 ", "说真的 "):
-        candidate = f"{prefix}{text}"
+        candidate = f"{prefix}{reply}"
         if not looks_repetitive(candidate, previous):
             return candidate
-    return text
+    return reply
 
 
 def reply_delay_ms(bubbles: list[str], style: dict[str, Any] | None = None) -> int:

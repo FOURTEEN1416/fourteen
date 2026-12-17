@@ -172,7 +172,12 @@ export function messageFromApp(msg: AppMessage): ChatMessage {
     sender: mine ? 'user' : msg.sender.kind === 'system' ? 'system' : 'character',
     characterId: mine ? '' : msg.sender.id,
     name: msg.sender.name,
-    bubbles: recalledAt > 0 ? [] : [msg.text].filter(Boolean),
+    bubbles: recalledAt > 0
+      ? []
+      : (msg.text || '')
+          .split(/\n+/)
+          .map((s) => s.trim())
+          .filter(Boolean),
     ts: msg.ts,
     status: msg.status,
     emotionTag: msg.emotion_tag,

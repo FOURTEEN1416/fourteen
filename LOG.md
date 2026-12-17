@@ -7,6 +7,16 @@
 
 ---
 
+## 2026-12-18 修复「连续长句没有分块」（BFF 分块链 + 历史多气泡）
+
+- **反馈**：用户指出 App 聊天里连续长句仍没有分块（一段多句/无标点长回复落成一两条超长气泡）。
+- **业务代码核实**：`api/app_v1/routes_chat.py` `stream_message` 原先把 `raw_reply` 先 `style.de_punctuate` 删光标点再传 `plan_bubbles`，而 `style._clauses` 只按换行/标点切句 → 整段变单一超长 clause；`_pack` 的 1.5× hard_cap（45 字）不切、`plan_bubbles` 超 2 条时用空格 join 成超长尾气泡（实测 101 字无标点 → `[45,57]` 且句中被插空格）；App `messageFromApp` 历史文本整段 `[msg.text]` 不按换行还原多气泡。
+- **改动**：`api/app_v1/style.py`（新增 `_split_long_clause` 均分短块/关联词断点/英文词边界；去 1.5× 不切；长回复继续拆块硬上限单聊 8 / 多人 4，超限无空格拼回；尾碎片仅在 ≤上限时合并；`diversify` 保留原文标点）；`api/app_v1/routes_chat.py`（流式 `diversify(raw_reply)` → `plan_bubbles(diversified, style=cfg)`，非流式读 `cfg` 传参）；`app/src/features/messages/model.ts`（历史 `msg.text` 按换行拆 bubbles）；新增 `tests/app_v1/test_bubble_chunking.py` 6 例 + jest 历史多气泡 1 例；文档 `docs/app/2026-12-18-连续长句分块修复.md`。
+- **门禁（新鲜实跑）**：`pytest tests/app_v1 -q` **152 passed**；`cd app && npm test -- --runInBand` **58 passed / 6 suites**；`npm run typecheck` 0。
+- **待办**：部署生产后端并复跑健康检查；1.5.0 APK 重建以带入 `model.ts` 历史多气泡改动；实机补测长句分块。
+
+---
+
 ## 2026-12-18 清除 App 内全部「微信」字样（Tab / 页眉 → 消息 · APK 1.4.7）
 
 - **反馈（批注）**：用户指出「还原微信体验」不是靠界面出现「微信」字段/字眼来证明，而是真正在结构与操作感上的还原；清洗「微信」字段是要清除 App 内全部用户可见的「微信」，不只是「微信号」。

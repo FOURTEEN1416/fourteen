@@ -634,7 +634,8 @@ async def send_message(
     )
 
     raw_reply = str(result.get("reply") or "")
-    bubbles = style.plan_bubbles(raw_reply)
+    cfg = style.style_of(threads.get_style(user_id, cid))
+    bubbles = style.plan_bubbles(raw_reply, style=cfg)
     reply_text = "\n".join(bubbles) if bubbles else raw_reply
     emotion = result.get("emotion")
     reply_id = _new_id("m")
@@ -883,14 +884,16 @@ async def stream_message(
                         )
 
             raw_reply = "".join(reply_parts)
-            # 3) 确定性风格后处理：去标点 + 拆条 + 撞句式修正
-            clean = style.de_punctuate(raw_reply, keep_ellipsis=False)
-            clean = style.diversify(
-                clean, _recent_assistant_texts(user_id, cid, session_id)
+            # 3) 确定性风格后处理：撞句式修正 → 按原始标点/换行切句再去标点打包。
+            #    不能先 de_punctuate：标点被删光后 plan_bubbles 只能把整段当成一个超长句。
+            diversified = style.diversify(
+                raw_reply, _recent_assistant_texts(user_id, cid, session_id)
             )
-            bubbles = style.plan_bubbles(clean, style=cfg)
-            if not bubbles and clean:
-                bubbles = [clean]
+            bubbles = style.plan_bubbles(diversified, style=cfg)
+            if not bubbles:
+                clean = style.de_punctuate(diversified, keep_ellipsis=False)
+                if clean:
+                    bubbles = [clean]
 
             # 4) emotion（可选）：情感态存在且有标签时发一次
             emotion_payload = _emotion_payload(emotion)
