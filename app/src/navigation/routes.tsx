@@ -1,7 +1,7 @@
 /**
  * 路由表（冻结）。页面只通过这里挂载；feature 内部可自建子栈。
  * 根栈：Splash（冷启动门，token 恢复 + bootstrap）→ Login → Consent → Tabs。
- * 四个 Tab：微信 / 通讯录 / 发现 / 我（微信四格顺序）—— 没有第五个，也没有管理端入口。
+ * 四个 Tab：消息 / 通讯录 / 发现 / 我（四格顺序）—— 没有第五个，也没有管理端入口。
  * 「她的生活」「她的日常」都在「发现」里，是栈页。
  */
 
@@ -103,7 +103,7 @@ function characterName(boot: Bootstrap | null, cid: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// 底部 Tab：微信 / 通讯录 / 发现 / 我（微信四格顺序：消息 → 角色 → 发现 → 我）。
+// 底部 Tab：消息 / 通讯录 / 发现 / 我（四格顺序：消息 → 角色 → 发现 → 我）。
 // 「生活」不再占 Tab，收进「发现 → 她的生活」（Life 栈页，带返回）。
 // ---------------------------------------------------------------------------
 
@@ -130,7 +130,7 @@ function MainTabs() {
         name="Messages"
         component={MessagesScreen}
         options={{
-          title: '微信',
+          title: '消息',
           tabBarBadge: unread > 0 ? (unread > 99 ? '99+' : unread) : undefined,
           tabBarBadgeStyle: {
             backgroundColor: theme.danger,

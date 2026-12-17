@@ -180,7 +180,7 @@ Invoke-Step '登录测试账号' {
         Start-Sleep -Milliseconds 400
         if (-not (Tap-Text -Text '同意并进入' -Retries 2 -DelaySec 1)) { throw '未找到「同意并进入」按钮' }
     }
-    if (-not (Wait-For-Text '微信' -TimeoutSec $StepTimeoutSec)) { throw '登录后未进入首页' }
+    if (-not (Wait-For-Text '消息' -TimeoutSec $StepTimeoutSec)) { throw '登录后未进入首页' }
     [void](Screenshot '02-home' $OutDir)
     "已登录 $($env.Username)"
 }
@@ -209,7 +209,7 @@ Invoke-Step '重启后消息仍在' {
     Stop-App -Package $Package
     Start-Sleep -Seconds 1
     Launch-App -Package $Package
-    if (-not (Wait-For-Text '微信' -TimeoutSec $StepTimeoutSec)) { throw '重启后首页未出现' }
+    if (-not (Wait-For-Text '消息' -TimeoutSec $StepTimeoutSec)) { throw '重启后首页未出现' }
     if (-not (Tap-Text -Text $DirectSession -Exact -Retries 2 -DelaySec 1)) {
         if (-not (Tap-Text -Text '去找她' -Retries 2 -DelaySec 1)) { throw '重启后进不了单聊' }
     }

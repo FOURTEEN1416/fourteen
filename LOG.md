@@ -7,6 +7,18 @@
 
 ---
 
+## 2026-12-18 清除 App 内全部「微信」字样（Tab / 页眉 → 消息 · APK 1.4.7）
+
+- **反馈（批注）**：用户指出「还原微信体验」不是靠界面出现「微信」字段/字眼来证明，而是真正在结构与操作感上的还原；清洗「微信」字段是要清除 App 内全部用户可见的「微信」，不只是「微信号」。
+- **排查**：`app/src` 用户可见「微信」共 3 处——我页 `微信号：xxx`（1.4.6 已删）、底部第 1 个 Tab 标题 `微信`（`navigation/routes.tsx`）、消息页页眉 `微信`（`features/messages/index.tsx`）；其余均为注释；后端 `api/app_v1` 的「微信」均为注释/docstring，不进界面；`config/characters` 无「微信」；`app.json`/原生工程无「微信」。
+- **改动**：底部 Tab 标题与消息页页眉 `微信` → `消息`（宋体 19/字距 2 样式不变）；`app/scripts/shots.ps1`、`smoke.ps1` 首页/会话断言同步 `消息`；版本 1.4.7 / versionCode 23。结构与交互（四格 Tab、页眉+搜索框、会话行、气泡、输入条、通讯录/发现/我/设置/朋友圈）一个不动。
+- **门禁（新鲜实跑）**：`tsc --noEmit` 0；`jest --ci` **49 passed**。
+- **实机（MuMu Android 15，APK 1.4.7 versionCode 23，sha256 `078459a0…`，52.19 MB）**：清数据冷启动→登录→逐 Tab `uiautomator dump` 核对：消息页 `has微信=False` 页眉＝消息、Tab＝消息/通讯录/发现/我；通讯录/发现/我/聊天页均 `has微信=False`，我页 `has微信号=False`；截图 `docs/app/screenshots/1.4.7/{01-messages.png,02-me.png}`；dumpsys versionName=1.4.7 / versionCode=23；logcat 0 条 JS Error / FATAL。
+- **临时验证号**：`paper_chk18`（uid 68）经 `delete_account_everywhere(68)` 清除（completed，无失败步），`app_v1.sqlite3` 补清残留 9 行（device 1 / group_meta 2 / thread 6），`users.db` 0 行、总用户 28。
+- **产物**：`release/唯一的你-1.4.7.apk`；新增 `docs/app/2026-12-18-清除App内微信字样.md`；`release/` 保留 1.3.0 / 1.4.1 / 1.4.2 / 1.4.3 / 1.4.4 / 1.4.5 / 1.4.6 / 1.4.7。
+
+---
+
 ## 2026-12-17 「我」页移除「微信号」字段（APK 1.4.6）
 
 - **反馈**：用户指出 App 界面里又出现了「微信」这个字段（`微信号：xxx`），要求解决。

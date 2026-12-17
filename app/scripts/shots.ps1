@@ -152,11 +152,11 @@ if (Wait-For-Text '用户协议与隐私' -TimeoutSec 3) {
     Start-Sleep -Milliseconds 400
     [void](Tap-Text -Text '同意并进入' -Retries 2 -DelaySec 1)
 }
-if (-not (Wait-For-Text '微信' -TimeoutSec 25)) { throw '登录后没进首页' }
+if (-not (Wait-For-Text '消息' -TimeoutSec 25)) { throw '登录后没进首页' }
 Start-Sleep -Seconds 3
 
 # 02 消息页：presence 卡（她现在 / 去找她）+ 会话列表
-Invoke-Capture '02-messages' @('微信', '搜索') '微信会话列表'
+Invoke-Capture '02-messages' @('消息', '搜索') '消息会话列表'
 
 # 03 单聊：真实新风格对话（精确匹配会话名，避免命中群副标题里的「十四、小满」）
 if (-not (Tap-Text -Text $DirectSession -Exact -Retries 4 -DelaySec 1)) { throw "找不到会话「$DirectSession」" }

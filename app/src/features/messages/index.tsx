@@ -237,7 +237,7 @@ export default function MessagesScreen() {
   const header = (
     <View style={styles.header}>
       <View style={styles.headerSide} />
-      <Text style={[type.nav, styles.headerTitle, { color: theme.text, fontFamily: serifFamily, fontSize: 19, letterSpacing: 2 }]}>微信</Text>
+      <Text style={[type.nav, styles.headerTitle, { color: theme.text, fontFamily: serifFamily, fontSize: 19, letterSpacing: 2 }]}>消息</Text>
       {features.group ? (
         <Pressable
           hitSlop={space.sm}
