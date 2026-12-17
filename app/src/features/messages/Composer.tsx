@@ -1,12 +1,13 @@
 /**
  * 统一输入栏（单聊 / 多人共用）。
  *
- * - 文本输入 + 加号面板入口 + 发送键；麦克风为占位入口，本轮不接语音；
+ * - 文本输入 + 加号面板入口 + 发送键；输入为空时右侧为麦克风，点击进入录音条；
+ * - 录音：expo-audio recorder（HIGH_QUALITY / m4a），权限拒绝给提示；时长 <1s 不发送；
  * - 有引用时输入框上方出现引用条：「回复 谁：摘要」+ 关闭；
  * - 草稿：未发送内容存模块级 Map，key 由 draftKey（一般传会话 id）给出，切走再回来回填。
  */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -16,6 +17,13 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+} from 'expo-audio';
+import { readAsStringAsync, EncodingType } from 'expo-file-system/legacy';
 
 import { useTheme } from '../../theme/ThemeProvider';
 import { cover, radius, rowH, space, touch } from '../../theme/tokens';
@@ -27,6 +35,9 @@ const MAX_LINES = 5;
 const LINE_HEIGHT = 22;
 const INPUT_VERTICAL_PAD = 8;
 const MAX_INPUT_HEIGHT = MAX_LINES * LINE_HEIGHT + INPUT_VERTICAL_PAD * 2;
+
+/** 最短录音时长（秒）；低于此值不允许发送 */
+const MIN_VOICE_SEC = 1;
 
 export interface ReplyDraft {
   name: string;
@@ -45,6 +56,12 @@ export interface ComposerProps {
   sending?: boolean;
   draftKey?: string;
   hidePlus?: boolean;
+  /** 仅单聊开放语音；多人会话麦克风入口给提示 */
+  direct?: boolean;
+  /** 发送录音：base64（不含 data: 前缀）、mime、时长毫秒 */
+  onSendVoice?: (base64: string, mime: string, durationMs: number) => void;
+  /** 录音 / 权限失败提示 */
+  onRecordingError?: (message: string) => void;
 }
 
 interface WebKeyEvent {
@@ -65,9 +82,18 @@ export function Composer({
   sending,
   draftKey,
   hidePlus,
+  direct = true,
+  onSendVoice,
+  onRecordingError,
 }: ComposerProps) {
-  const { theme } = useTheme();
+  const { theme, type } = useTheme();
   const restoredRef = useRef(false);
+
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const [recording, setRecording] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const canSend = value.trim().length > 0 && !disabled && !sending;
   const lineCount = Math.max(
@@ -86,6 +112,76 @@ export function Composer({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
+
+  // 卸载时停掉录音并释放定时器；recorder 由 hook 生命周期回收。
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+      try {
+        recorder.stop();
+      } catch {
+        /* 设备已释放 */
+      }
+    };
+  }, [recorder]);
+
+  const startRecording = async () => {
+    if (busy || recording || disabled) return;
+    setBusy(true);
+    try {
+      const perm = await requestRecordingPermissionsAsync();
+      if (!perm.granted) {
+        onRecordingError?.('需要麦克风权限才能发语音');
+        return;
+      }
+      await setAudioModeAsync({ allowsRecording: true });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      setRecording(true);
+      setSeconds(0);
+      timerRef.current = setInterval(() => setSeconds((s) => s + 1), 1000);
+    } catch (err) {
+      onRecordingError?.(err instanceof Error ? err.message : '录音没启动');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stopRecording = async (send: boolean) => {
+    if (!recording || busy) return;
+    setBusy(true);
+    try {
+      await recorder.stop();
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      const uri = recorder.uri;
+      const durationSec = recorder.currentTime;
+      setRecording(false);
+      setSeconds(0);
+      if (!send) return;
+      if (!uri || durationSec < MIN_VOICE_SEC) {
+        onRecordingError?.('录音太短了，再按一会儿');
+        return;
+      }
+      const base64 = await readAsStringAsync(uri, { encoding: EncodingType.Base64 });
+      onSendVoice?.(base64, 'audio/mp4', Math.round(durationSec * 1000));
+    } catch (err) {
+      onRecordingError?.(err instanceof Error ? err.message : '语音没录上');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMicPress = () => {
+    if (!onSendVoice) return;
+    if (!direct) {
+      onRecordingError?.('仅单聊支持发送语音');
+      return;
+    }
+    void startRecording();
+  };
 
   const handleChange = (text: string) => {
     if (draftKey) drafts.set(draftKey, text);
@@ -142,83 +238,112 @@ export function Composer({
         </View>
       ) : null}
 
-      <View style={styles.row}>
-        {hidePlus ? null : (
-          <Pressable
-            onPress={onPlus}
-            disabled={disabled}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel="更多操作"
-            style={({ pressed }) => [
-              styles.plus,
-              { opacity: disabled ? 0.4 : pressed ? 0.7 : 1 },
-            ]}
-          >
-            <Ionicons name="add-circle-outline" size={29} color={theme.text} />
-          </Pressable>
-        )}
-
-        <View
-          style={[
-            styles.inputWrap,
-            {
-              backgroundColor: theme.name === 'ink' ? theme.surface : cover.vellumLift,
-              borderColor: theme.line,
-              maxHeight: MAX_INPUT_HEIGHT,
-              height: inputHeight,
-            },
-          ]}
-        >
-          <TextInput
-            value={value}
-            onChangeText={handleChange}
-            placeholder={placeholder ?? ''}
-            placeholderTextColor={theme.text3}
-            editable={!disabled}
-            multiline
-            numberOfLines={1}
-            textAlignVertical="center"
-            style={[
-              styles.input,
-              { color: theme.text, lineHeight: LINE_HEIGHT },
-              Platform.OS === 'web'
-                ? ({ outlineStyle: 'none', scrollbarWidth: 'none' } as unknown as object)
-                : null,
-            ]}
-            {...(Platform.OS === 'web' ? { onKeyDown: handleKeyDown } : null)}
-          />
+      {recording ? (
+        <View style={styles.row}>
+          <View style={[styles.recBar, { borderColor: theme.line, backgroundColor: theme.surface2 }]}>
+            <View style={styles.recDot} />
+            <Text style={[type.meta, styles.recTime, { color: theme.text }]}>{seconds}″</Text>
+            <Pressable
+              onPress={() => void stopRecording(false)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="取消录音"
+              style={styles.recAction}
+            >
+              <Ionicons name="close-circle-outline" size={26} color={theme.text2} />
+            </Pressable>
+            <Pressable
+              onPress={() => void stopRecording(true)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="发送语音"
+              style={styles.recAction}
+            >
+              <Ionicons name="checkmark-circle" size={28} color={theme.accent} />
+            </Pressable>
+          </View>
         </View>
+      ) : (
+        <View style={styles.row}>
+          {hidePlus ? null : (
+            <Pressable
+              onPress={onPlus}
+              disabled={disabled}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="更多操作"
+              style={({ pressed }) => [
+                styles.plus,
+                { opacity: disabled ? 0.4 : pressed ? 0.7 : 1 },
+              ]}
+            >
+              <Ionicons name="add-circle-outline" size={29} color={theme.text} />
+            </Pressable>
+          )}
 
-        {/* 微信式：没输入时右侧是语音/更多占位，有输入才出现「发送」；纸间皮肤＝淡彩纸片 + 青石墨边 + 青石墨字 */}
-        {canSend ? (
-          <Pressable
-            onPress={handleSend}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel="发送"
-            style={({ pressed }) => [
-              styles.send,
+          <View
+            style={[
+              styles.inputWrap,
               {
-                backgroundColor: pressed ? theme.bubbleMeAlt : theme.accentSoft,
-                borderColor: theme.accent,
-                opacity: pressed ? 0.9 : 1,
+                backgroundColor: theme.name === 'ink' ? theme.surface : cover.vellumLift,
+                borderColor: theme.line,
+                maxHeight: MAX_INPUT_HEIGHT,
+                height: inputHeight,
               },
             ]}
           >
-            <Text style={[styles.sendText, { color: theme.accent }]}>发送</Text>
-          </Pressable>
-        ) : (
-          <Pressable
-            disabled
-            accessibilityRole="button"
-            accessibilityLabel="语音（暂未开放）"
-            style={[styles.plus, { opacity: 0.6 }]}
-          >
-            <Ionicons name="mic-outline" size={24} color={theme.text2} />
-          </Pressable>
-        )}
-      </View>
+            <TextInput
+              value={value}
+              onChangeText={handleChange}
+              placeholder={placeholder ?? ''}
+              placeholderTextColor={theme.text3}
+              editable={!disabled}
+              multiline
+              numberOfLines={1}
+              textAlignVertical="center"
+              style={[
+                styles.input,
+                { color: theme.text, lineHeight: LINE_HEIGHT },
+                Platform.OS === 'web'
+                  ? ({ outlineStyle: 'none', scrollbarWidth: 'none' } as unknown as object)
+                  : null,
+              ]}
+              {...(Platform.OS === 'web' ? { onKeyDown: handleKeyDown } : null)}
+            />
+          </View>
+
+          {/* 微信式：没输入时右侧是麦克风，有输入才出现「发送」；纸间皮肤＝淡彩纸片 + 青石墨边 + 青石墨字 */}
+          {canSend ? (
+            <Pressable
+              onPress={handleSend}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="发送"
+              style={({ pressed }) => [
+                styles.send,
+                {
+                  backgroundColor: pressed ? theme.bubbleMeAlt : theme.accentSoft,
+                  borderColor: theme.accent,
+                  opacity: pressed ? 0.9 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.sendText, { color: theme.accent }]}>发送</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={handleMicPress}
+              disabled={disabled || !onSendVoice}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="语音"
+              style={[styles.plus, { opacity: disabled || !onSendVoice ? 0.4 : 0.9 }]}
+            >
+              <Ionicons name="mic-outline" size={24} color={theme.text2} />
+            </Pressable>
+          )}
+        </View>
+      )}
     </View>
   );
 }
@@ -249,6 +374,29 @@ const styles = StyleSheet.create({
     width: touch.min,
     height: touch.min,
     borderRadius: touch.min / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recBar: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    height: 44,
+    borderRadius: radius.input,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: space.md,
+  },
+  recDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#E5484D',
+  },
+  recTime: { fontSize: 15, fontWeight: '600', minWidth: 34 },
+  recAction: {
+    width: touch.min,
+    height: touch.min,
     alignItems: 'center',
     justifyContent: 'center',
   },

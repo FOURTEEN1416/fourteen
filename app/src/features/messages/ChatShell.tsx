@@ -5,9 +5,9 @@
  * - ChatHeader   顶栏（返回 / 标题 / 副标题 / 通话）
  * - MessageList  FlatList 虚拟化列表（含时间分隔、贴底跟随、上拉补历史、回到底部浮标）
  * - MessageBubble 统一气泡（引用块 / 墓碑 / 状态 / 多气泡归属同一条消息）
- * - Composer     输入栏（引用条 + 加号面板 + 发送 / 语音占位）
+ * - Composer     输入栏（引用条 + 加号面板 + 发送 / 录音条）
  * - EmptyState   轻空态 + 可直接发送的 chip
- * - MessageActions 长按菜单（复制 / 引用 / 撤回 / 删除本地）
+ * - MessageActions 长按菜单（复制 / 引用 / 朗读 / 撤回 / 删除本地）
  *
  * 会话连续性：打开先 loadSessions() → getThread()，回包 session_id 落 rememberSession；
  * ack / done 回传的 session_id 再纠正一次；发送体带 session_id 与 reply_to；
@@ -32,8 +32,11 @@ import {
   recallGroupMessage,
   groupStreamPath,
   groupSimulatePath,
+  tts,
+  uploadMedia,
   type ModuleRunResult,
 } from '../../api/appApi';
+import { playBase64, stopIfPlaying } from '../../api/audio';
 import { streamRequest, type StreamHandle } from '../../api/sse';
 import { ErrorState, Screen, Skeleton } from '../../components/ui';
 import {
@@ -51,6 +54,7 @@ import { radius, space } from '../../theme/tokens';
 import { ChatHeader } from './ChatHeader';
 import { Composer, type ReplyDraft } from './Composer';
 import { EmptyState } from './EmptyState';
+import { EmojiPanel } from './EmojiPanel';
 import { MessageActions, copyText } from './MessageActions';
 import { MessageList, type ListRow } from './MessageList';
 import { PlusPanel } from './PlusPanel';
@@ -61,6 +65,7 @@ import {
   lineFromGroupEvent,
   messageFromApp,
   sameSender,
+  summaryOf,
   timeBreak,
   type ChatMessage,
 } from './model';
@@ -114,6 +119,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
   const [reply, setReply] = useState<(ReplyDraft & { messageId: string }) | null>(null);
   const [actionMsg, setActionMsg] = useState<ChatMessage | null>(null);
   const [plusOpen, setPlusOpen] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const [capOpen, setCapOpen] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [silenceNotice, setSilenceNotice] = useState(false);
@@ -217,6 +223,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
       alive = false;
       clearTimers();
       multiStreamRef.current?.abort();
+      stopIfPlaying();
     };
   }, [loadHistory, clearTimers]);
 
@@ -270,6 +277,15 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
             recalledBy: '',
             mentions: [],
             streaming: true,
+            messageType: 'text',
+            mediaId: null,
+            mediaMime: '',
+            mediaDurationMs: 0,
+            stickerId: null,
+            voiceText: '',
+            voice: null,
+            localUri: null,
+            localBase64: null,
           };
           return [...prev, placeholder];
         });
@@ -278,12 +294,43 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
     },
     onEmotion: (messageId, label) =>
       setMessages((prev) => prev.map((m) => (m.messageId === messageId ? { ...m, emotionTag: label } : m))),
-    onDone: (messageId, bubbles, text, ts, sessionId) => {
+    onSticker: (messageId, stickerId, label) =>
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.messageId === messageId
+            ? { ...m, stickerId, voiceText: m.voiceText || `[表情包：${label}]` }
+            : m,
+        ),
+      ),
+    onVoice: (messageId, voice, audioBase64) =>
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.messageId === messageId
+            ? {
+                ...m,
+                voice,
+                ...(audioBase64
+                  ? { localBase64: `data:${voice.mime};base64,${audioBase64}` }
+                  : {}),
+              }
+            : m,
+        ),
+      ),
+    onDone: (messageId, bubbles, text, ts, sessionId, stickerId, voice) => {
       clearTimers();
       setMessages((prev) =>
         prev.map((m) =>
           m.messageId === messageId
-            ? { ...m, bubbles: bubbles.length > 0 ? bubbles : [text], ts, status: 'sent', streaming: false }
+            ? {
+                ...m,
+                bubbles: bubbles.length > 0 ? bubbles : [text],
+                ts,
+                status: 'sent',
+                streaming: false,
+                stickerId: stickerId ?? m.stickerId,
+                voice: voice ?? m.voice,
+                voiceText: text || m.voiceText,
+              }
             : m,
         ),
       );
@@ -332,6 +379,15 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
             recalledBy: '',
             mentions: [],
             streaming: true,
+            messageType: 'text',
+            mediaId: null,
+            mediaMime: '',
+            mediaDurationMs: 0,
+            stickerId: null,
+            voiceText: '',
+            voice: null,
+            localUri: null,
+            localBase64: null,
           };
           setMessages((prev) => [...prev, placeholder]);
           break;
@@ -413,7 +469,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
 
   // ── 发送 / 重试 ───────────────────────────────────────
   const pushMine = useCallback(
-    (text: string, clientMsgId: string): ChatMessage => ({
+    (text: string, clientMsgId: string, override: Partial<ChatMessage> = {}): ChatMessage => ({
       key: clientMsgId,
       messageId: null,
       clientMsgId,
@@ -432,8 +488,114 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
       recalledBy: '',
       mentions: [],
       streaming: false,
+      messageType: 'text',
+      mediaId: null,
+      mediaMime: '',
+      mediaDurationMs: 0,
+      stickerId: null,
+      voiceText: text,
+      voice: null,
+      localUri: null,
+      localBase64: null,
+      ...override,
     }),
     [me, reply],
+  );
+
+  /** 打开单聊流：带媒体 / 表情字段，会话连续性由 threadSessions 取 */
+  const openDirectStream = useCallback(
+    (
+      localId: string,
+      text: string,
+      extra: {
+        messageType?: string;
+        mediaId?: string;
+        stickerId?: string;
+        durationMs?: number;
+      } = {},
+    ) => {
+      const sessionId = sessionOf(threadId);
+      stream.open(localId, text, {
+        sessionId,
+        replyTo: reply?.messageId ?? null,
+        ...extra,
+      });
+    },
+    [stream, threadId, reply],
+  );
+
+  /** 表情包：本地乐观上屏，再带 sticker_id 打开流 */
+  const sendSticker = useCallback(
+    (stickerId: string) => {
+      const localId = genClientMsgId();
+      const preview = `[表情包：${stickerId}]`;
+      setMessages((prev) => [
+        ...prev,
+        pushMine('', localId, {
+          messageType: 'sticker',
+          stickerId,
+          bubbles: [preview],
+          voiceText: preview,
+        }),
+      ]);
+      openDirectStream(localId, '', { messageType: 'sticker', stickerId });
+    },
+    [openDirectStream, pushMine],
+  );
+
+  /** 媒体统一流程：先 uploadMedia 拿 media_id，再打开流；失败置 failed 并 toast */
+  const sendMedia = useCallback(
+    async (
+      kind: 'image' | 'voice' | 'video',
+      base64: string,
+      mime: string,
+      durationMs: number,
+    ) => {
+      const localId = genClientMsgId();
+      const placeholder =
+        kind === 'image' ? '[图片]' : kind === 'voice' ? '[语音]' : '[视频]';
+      setMessages((prev) => [
+        ...prev,
+        pushMine('', localId, {
+          messageType: kind,
+          mediaMime: mime,
+          mediaDurationMs: durationMs,
+          localBase64: `data:${mime};base64,${base64}`,
+          bubbles: [placeholder],
+          voiceText: placeholder,
+        }),
+      ]);
+      try {
+        const up = await uploadMedia(kind, base64, mime, durationMs);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.key === localId
+              ? {
+                  ...m,
+                  mediaId: up.media_id,
+                  mediaMime: up.mime,
+                  mediaDurationMs: up.duration_ms,
+                }
+              : m,
+          ),
+        );
+        openDirectStream(localId, '', {
+          messageType: kind,
+          mediaId: up.media_id,
+          durationMs: up.duration_ms,
+        });
+      } catch (err) {
+        setMessages((prev) =>
+          prev.map((m) => (m.key === localId ? { ...m, status: 'failed' } : m)),
+        );
+        setToast({
+          id: Date.now(),
+          text: err instanceof Error ? err.message : '媒体没发出去',
+          retryable: true,
+        });
+      }
+    },
+    [openDirectStream, pushMine],
   );
 
   const send = useCallback(
@@ -485,10 +647,34 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
     [kind, pushMine, reply, startMultiStream, stream, targetId, threadId],
   );
 
+  /** 重试：媒体消息复用已上传 media_id；上传阶段失败则提示重选；文本走原链路 */
+  const retryMessage = useCallback(
+    (msg: ChatMessage) => {
+      if (msg.messageType !== 'text') {
+        if (!msg.mediaId) {
+          setToast({ id: Date.now(), text: '媒体上传失败，请重新选择', retryable: false });
+          return;
+        }
+        setMessages((prev) =>
+          prev.map((m) => (m.key === msg.key ? { ...m, status: 'pending' } : m)),
+        );
+        openDirectStream(msg.clientMsgId ?? msg.key, summaryOf(msg), {
+          messageType: msg.messageType,
+          mediaId: msg.mediaId,
+          stickerId: msg.stickerId ?? undefined,
+          durationMs: msg.mediaDurationMs,
+        });
+        return;
+      }
+      send(bodyText(msg), msg);
+    },
+    [openDirectStream, send],
+  );
+
   const retryFailed = useCallback(() => {
     const failed = [...messages].reverse().find((m) => m.sender === 'user' && m.status === 'failed');
-    if (failed) send(bodyText(failed), failed);
-  }, [messages, send]);
+    if (failed) retryMessage(failed);
+  }, [messages, retryMessage]);
 
   // 多人：都没接话时推一下
   const nudge = useCallback(() => {
@@ -505,6 +691,25 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
     const ok = await copyText(bodyText(msg));
     setToast({ id: Date.now(), text: ok ? '已复制' : '复制没成功', retryable: false });
   }, []);
+
+  /** 朗读：TTS 合成后本地播放（同一时刻只播一条）；失败 toast */
+  const handleRead = useCallback(
+    async (msg: ChatMessage) => {
+      const text = bodyText(msg);
+      if (!text) return;
+      try {
+        const res = await tts(targetId, text);
+        playBase64(res.audio_base64, res.mime);
+      } catch (err) {
+        setToast({
+          id: Date.now(),
+          text: err instanceof Error ? err.message : '朗读没合成出来',
+          retryable: false,
+        });
+      }
+    },
+    [targetId],
+  );
 
   const handleQuote = useCallback((msg: ChatMessage) => {
     setReply({
@@ -573,6 +778,15 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
           recalledBy: '',
           mentions: [],
           streaming: false,
+          messageType: 'text',
+          mediaId: null,
+          mediaMime: '',
+          mediaDurationMs: 0,
+          stickerId: null,
+          voiceText: '',
+          voice: null,
+          localUri: null,
+          localBase64: null,
         },
       ]);
     },
@@ -679,7 +893,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
             prepending={prepending}
             onPrepend={() => void loadHistory(true)}
             onLongPress={setActionMsg}
-            onRetry={(msg) => send(bodyText(msg), msg)}
+            onRetry={retryMessage}
             footer={kind === 'multi' ? multiFooter : undefined}
           />
         )}
@@ -695,6 +909,9 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
           disabled={sending}
           sending={sending}
           placeholder=""
+          direct={kind === 'direct'}
+          onSendVoice={(base64, mime, durationMs) => void sendMedia('voice', base64, mime, durationMs)}
+          onRecordingError={(text) => setToast({ id: Date.now(), text, retryable: false })}
         />
 
         <PlusPanel
@@ -702,6 +919,17 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
           onClose={() => setPlusOpen(false)}
           onCall={() => onOpenCall?.()}
           onAction={() => setTimeout(() => setCapOpen(true), 220)}
+          direct={kind === 'direct'}
+          onPickImage={(base64, mime) => void sendMedia('image', base64, mime, 0)}
+          onPickVideo={(base64, mime, durationMs) => void sendMedia('video', base64, mime, durationMs)}
+          onEmoji={() => setEmojiOpen(true)}
+          onMediaError={(text) => setToast({ id: Date.now(), text, retryable: false })}
+        />
+
+        <EmojiPanel
+          visible={emojiOpen}
+          onClose={() => setEmojiOpen(false)}
+          onPick={(stickerId) => sendSticker(stickerId)}
         />
 
         <CapabilitySheet
@@ -720,6 +948,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
           onQuote={handleQuote}
           onRecall={handleRecall}
           onDeleteLocal={handleDeleteLocal}
+          onRead={handleRead}
         />
 
         {toast ? (

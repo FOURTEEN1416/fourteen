@@ -1,6 +1,7 @@
 /**
- * 长按气泡菜单：复制 / 引用 / 撤回（仅自己的）/ 删除本地。
+ * 长按气泡菜单：复制 / 朗读 / 引用 / 撤回（仅自己的）/ 删除本地。
  * 撤回只对自己发出、且服务端消息 ID 已绑定、未撤回的消息开放。
+ * 朗读仅对角色文本 / 语音消息开放，合成与播放由壳层处理。
  */
 
 import React from 'react';
@@ -18,6 +19,8 @@ interface MessageActionsProps {
   onQuote: (msg: ChatMessage) => void;
   onRecall: (msg: ChatMessage) => void;
   onDeleteLocal: (msg: ChatMessage) => void;
+  /** 朗读角色消息（TTS 合成后本地播放） */
+  onRead?: (msg: ChatMessage) => void;
 }
 
 /** 复制文本：优先 Web clipboard；原生无 clipboard 依赖时静默兜底，不打断对话。 */
@@ -43,6 +46,7 @@ export function MessageActions({
   onQuote,
   onRecall,
   onDeleteLocal,
+  onRead,
 }: MessageActionsProps) {
   if (!message) return null;
 
@@ -50,11 +54,16 @@ export function MessageActions({
   const recalled = isRecalled(message);
   const canRecall = allowRecall && mine && !recalled && Boolean(message.messageId);
   const hasBody = bodyText(message).length > 0;
+  // 朗读：对方消息、未撤回、有正文或带语音
+  const canRead = !mine && !recalled && (hasBody || message.voice != null);
 
   const actions: SheetAction[] = [];
 
   if (hasBody) {
     actions.push({ label: '复制', onPress: () => onCopy(message) });
+  }
+  if (canRead && onRead) {
+    actions.push({ label: '朗读', onPress: () => onRead(message) });
   }
   if (!recalled) {
     actions.push({ label: '引用', onPress: () => onQuote(message) });

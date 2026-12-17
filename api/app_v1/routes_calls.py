@@ -1,7 +1,8 @@
 """App 通话路由：轮次式语音通话（transport=sse-voice）。
 
 诚实标注：本批**没有** WebRTC 媒体网关，也没有驱动的数字人。所以这里做的是
-「一句一停」的通话：App 侧采集一句 → 一轮编排 → 回一段 MiMo 音频。
+「一句一停」的轮次通话：App 侧发一句文字（通话页未接录音采集）→ 一轮编排
+（message_type="voice"）→ 服务端用 TTS 回一段 MiMo 音频；webrtc 恒为 false。
 `webrtc` 恒为 false，App 据此隐藏视频入口（02 §2.12）。
 """
 

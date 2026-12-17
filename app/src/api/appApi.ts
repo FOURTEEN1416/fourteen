@@ -3,7 +3,7 @@
  * 页面只用这里的函数，禁止在 feature 里拼 URL 字符串。
  */
 
-import { request } from './client';
+import { getBaseUrl, request } from './client';
 import type {
   AppMessage,
   AppMoment,
@@ -17,9 +17,11 @@ import type {
   DailyReport,
   GroupEventView,
   GroupSummary,
+  MediaUploadResult,
   RelationWeb,
   ReplayEvent,
   StatusCenter,
+  StickerItem,
   StyleProfile,
   TtsResult,
   UserProfile,
@@ -162,7 +164,14 @@ export const sendMessage = (
   cid: string,
   text: string,
   clientMsgId: string,
-  opts: { messageType?: string; sessionId?: string; replyTo?: string } = {},
+  opts: {
+    messageType?: string;
+    sessionId?: string;
+    replyTo?: string;
+    mediaId?: string;
+    stickerId?: string;
+    durationMs?: number;
+  } = {},
 ) =>
   request<{ message_id: string; session_id: string; duplicate: boolean; bubbles: string[] }>(
     `${V1}/chat/${encodeURIComponent(cid)}/messages`,
@@ -174,9 +183,34 @@ export const sendMessage = (
         message_type: opts.messageType ?? 'text',
         session_id: opts.sessionId ?? '',
         reply_to: opts.replyTo ?? '',
+        media_id: opts.mediaId ?? '',
+        sticker_id: opts.stickerId ?? '',
+        duration_ms: opts.durationMs ?? 0,
       },
     },
   );
+
+// ── 媒体（契约 08 §2）─────────────────────────────────
+
+/** 上传媒体：图片 ≤5MiB / 语音 ≤5MiB / 视频 ≤12MiB（超限服务端 422） */
+export const uploadMedia = (
+  kind: 'image' | 'voice' | 'video',
+  dataBase64: string,
+  mime: string,
+  durationMs = 0,
+) =>
+  request<MediaUploadResult>(`${V1}/media/upload`, {
+    method: 'POST',
+    body: { kind, mime, data_base64: dataBase64, duration_ms: durationMs },
+    timeoutMs: 45000,
+  });
+
+/** 内置表情包目录（顺序即面板顺序） */
+export const getStickers = () => request<{ items: StickerItem[] }>(`${V1}/stickers`);
+
+/** 媒体读取地址（图片 / 语音 / 视频共用，配合 authHeaders()） */
+export const mediaUrl = (mediaId: string): string =>
+  `${getBaseUrl()}${V1}/media/${encodeURIComponent(mediaId)}`;
 
 export const streamPath = (cid: string) => `${V1}/chat/${encodeURIComponent(cid)}/stream`;
 

@@ -94,12 +94,44 @@ class ConsentBody(BaseModel):
 
 class MessageBody(BaseModel):
     client_msg_id: str = Field("", max_length=64)
-    text: str = Field(..., min_length=1, max_length=10000)
-    message_type: str = Field("text", pattern="^(text|image|voice|file)$")
+    # 多模态消息：text 允许空，但 text / media_id / sticker_id 至少一项非空（路由层校验）。
+    text: str = Field("", min_length=0, max_length=10000)
+    message_type: str = Field("text", pattern="^(text|image|voice|sticker|video|file)$")
     # 会话连续性（P0-1）：带上服务端上次回传的 session_id，同一线程不再每轮新建会话。
     session_id: str = Field("", max_length=128)
     # 引用回复（P0-5）：被引用消息的 message_id（历史行 id 或 client_msg_id）。
     reply_to: str = Field("", max_length=128)
+    # 媒体消息：/media/upload 返回的 media_id；表情包：/stickers 目录内 sticker_id。
+    media_id: str = Field("", max_length=128)
+    sticker_id: str = Field("", max_length=64)
+    # 语音 / 视频时长（毫秒）。
+    duration_ms: int = Field(0, ge=0)
+
+
+class MediaUploadBody(BaseModel):
+    """媒体上传请求（契约 §2）。"""
+
+    kind: str = Field(..., pattern="^(image|voice|video)$")
+    mime: str = Field(..., max_length=128)
+    data_base64: str = Field(..., min_length=1)
+    duration_ms: int = Field(0, ge=0)
+
+
+class VoicePayload(BaseModel):
+    """回复语音负载（SSE voice 事件 / done.voice / AppMessage.voice 共用）。"""
+
+    media_id: str
+    mime: str = ""
+    duration_ms: int = 0
+
+
+class StickerItem(BaseModel):
+    """表情包目录项（GET /stickers）。"""
+
+    id: str
+    label: str
+    emoji: str
+    url: str
 
 
 class GroupMessageBody(BaseModel):

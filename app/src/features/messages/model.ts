@@ -9,10 +9,31 @@ import type {
   AppMessage,
   GroupEventView,
   MessageStatus,
+  MessageType,
   QuoteSnippet,
+  VoiceMedia,
 } from '../../shared/contracts';
 
 export type SenderKind = 'user' | 'character' | 'system';
+
+/** 表情包本地内置图（与 app/assets/stickers/<id>.png 一一对应；契约 08 §2） */
+export const STICKER_ASSETS: Record<string, number> = {
+  hug: require('../../../assets/stickers/hug.png'),
+  happy: require('../../../assets/stickers/happy.png'),
+  love: require('../../../assets/stickers/love.png'),
+  shy: require('../../../assets/stickers/shy.png'),
+  angry: require('../../../assets/stickers/angry.png'),
+  sad: require('../../../assets/stickers/sad.png'),
+  night: require('../../../assets/stickers/night.png'),
+  eat: require('../../../assets/stickers/eat.png'),
+  ok: require('../../../assets/stickers/ok.png'),
+  cheer: require('../../../assets/stickers/cheer.png'),
+};
+
+/** 取本地表情包图；目录内 id 才返回 require 资源，否则 null（回落服务端 url） */
+export function stickerSource(id: string | null | undefined): number | null {
+  return id ? STICKER_ASSETS[id] ?? null : null;
+}
 
 /** 统一会话消息（本地视图模型）。 */
 export interface ChatMessage {
@@ -38,6 +59,21 @@ export interface ChatMessage {
   mentions: string[];
   /** 仍在流式排队上屏 */
   streaming: boolean;
+  /** 消息类型（契约 08 §5）；缺省 text */
+  messageType: MessageType;
+  /** 媒体 ID，指向 /media/{id} */
+  mediaId: string | null;
+  mediaMime: string;
+  mediaDurationMs: number;
+  stickerId: string | null;
+  /** 语音转写文本；文本消息等同 bubbles 拼合 */
+  voiceText: string;
+  /** 她的语音回复；null = 本轮无语音 */
+  voice: VoiceMedia | null;
+  /** 本地乐观预览：file:// uri（图片 / 视频 / 录音） */
+  localUri: string | null;
+  /** 本地乐观预览：data: base64 URI（图片） */
+  localBase64: string | null;
 }
 
 /** 生成 App 侧消息幂等键 */
@@ -50,9 +86,33 @@ export function isRecalled(m: ChatMessage): boolean {
   return m.recalledAt > 0;
 }
 
-/** 消息正文（多气泡拼合）；撤回后返回空串 */
+/** 媒体消息的语义占位（契约 08 §1）；优先服务端转写 / 规范文本 */
+function mediaSummary(m: ChatMessage): string {
+  switch (m.messageType) {
+    case 'sticker':
+      return m.voiceText || (m.stickerId ? `[表情包：${m.stickerId}]` : '[表情包]');
+    case 'image':
+      return m.voiceText || '[图片]';
+    case 'voice':
+      return m.voiceText || '[语音]';
+    case 'video':
+      return m.voiceText || '[视频]';
+    default:
+      return '';
+  }
+}
+
+/** 消息正文（多气泡拼合）；媒体消息返回语义文本；撤回后返回空串 */
 export function bodyText(m: ChatMessage): string {
   if (isRecalled(m)) return '';
+  if (m.messageType !== 'text') return mediaSummary(m);
+  return m.bubbles.filter(Boolean).join('\n');
+}
+
+/** 会话列表 / 引用 / 复制用的摘要（与 bodyText 口径一致，媒体带类型前缀） */
+export function summaryOf(m: ChatMessage): string {
+  if (isRecalled(m)) return '';
+  if (m.messageType !== 'text') return mediaSummary(m);
   return m.bubbles.filter(Boolean).join('\n');
 }
 
@@ -103,6 +163,8 @@ function splitSender(raw: string): { sender: SenderKind; id: string } {
 export function messageFromApp(msg: AppMessage): ChatMessage {
   const mine = msg.sender.kind === 'user';
   const recalledAt = msg.recalled_at ?? 0;
+  const messageType = msg.message_type ?? 'text';
+  const voiceText = msg.voice_text ?? msg.text ?? '';
   return {
     key: msg.message_id || msg.client_msg_id || genClientMsgId(),
     messageId: msg.message_id || null,
@@ -120,6 +182,15 @@ export function messageFromApp(msg: AppMessage): ChatMessage {
     recalledBy: msg.recalled_by ?? '',
     mentions: msg.mentions ?? [],
     streaming: false,
+    messageType,
+    mediaId: msg.media_id ?? null,
+    mediaMime: msg.media_mime ?? '',
+    mediaDurationMs: msg.media_duration_ms ?? 0,
+    stickerId: msg.sticker_id ?? null,
+    voiceText,
+    voice: msg.voice ?? null,
+    localUri: null,
+    localBase64: null,
   };
 }
 
@@ -165,5 +236,14 @@ export function lineFromGroupEvent(
     recalledAt: ev.recalled_at ?? 0,
     recalledBy: ev.recalled_at ? (sender === 'character' ? 'character' : 'user') : '',
     streaming: false,
+    messageType: 'text',
+    mediaId: null,
+    mediaMime: '',
+    mediaDurationMs: 0,
+    stickerId: null,
+    voiceText: '',
+    voice: null,
+    localUri: null,
+    localBase64: null,
   };
 }

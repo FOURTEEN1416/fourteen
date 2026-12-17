@@ -292,6 +292,16 @@ def create_api_app(
         )
         logger.info("角色素材静态目录已挂载 (/static/characters)")
 
+    # ── 表情包静态目录（契约 §2）：App 本地图失败回落该 url ──
+    _stickers_dir = project_path("app", "assets", "stickers")
+    if _stickers_dir.is_dir():
+        app.mount(
+            "/static/stickers",
+            StaticFiles(directory=str(_stickers_dir)),
+            name="stickers-assets",
+        )
+        logger.info("表情包静态目录已挂载 (/static/stickers)")
+
     # ═══════════════════════════════════════════════════
     # 挂载主路由（按域拆分的多个 router；端点计数口径见文件头）
     # ═══════════════════════════════════════════════════

@@ -10,19 +10,25 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import hashlib
 import json
 import logging
+import os
+import subprocess
+import tempfile
 import time
 import uuid
 from collections.abc import AsyncIterator
 from datetime import timezone
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 
-from api.app_v1 import deps, style, threads
+from api.app_v1 import deps, stickers, style, threads
 from api.app_v1.contracts import (
     ERR_INPUT,
     ERR_INTERNAL,
@@ -32,12 +38,25 @@ from api.app_v1.contracts import (
     RecallBody,
 )
 from api.database import User
+from orchestrator.voice_detector import detect_voice_request
 from utils.local_time import parse_storage_ts
 from utils.session_key import owner_of
 
 logger = logging.getLogger("api.app_v1.routes_chat")
 
 router = APIRouter(tags=["app-v1"])
+
+# 情绪标签 → 表情包目录 id（契约 §3）。
+_EMOTION_STICKER: dict[str, str] = {
+    "LOVELY": "love",
+    "HAPPY": "happy",
+    "PLAYFUL": "happy",
+    "CARING": "hug",
+    "SULLEN": "angry",
+}
+
+_VIDEO_FRAME_MARKS = (0.1, 0.5, 0.85)
+_FFMPEG_TIMEOUT = 10.0
 
 
 # ── 内部工具 ──────────────────────────────────────────────
@@ -82,6 +101,235 @@ def _emotion_payload(emotion: Any) -> dict[str, Any] | None:
     return {"label": label, "intensity": intensity}
 
 
+def _read_system_config() -> dict[str, Any]:
+    """直读 config/system.yaml（与微信通道同口径；读不到返回空 dict）。"""
+    try:
+        import yaml
+
+        cfg_path = Path(__file__).resolve().parent.parent.parent / "config" / "system.yaml"
+        with open(cfg_path, encoding="utf-8") as fh:
+            return yaml.safe_load(fh) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _asr_config() -> dict[str, Any]:
+    full = _read_system_config()
+    ac = dict(((full.get("voice") or {}).get("asr")) or {})
+    for k, v in list(ac.items()):
+        if isinstance(v, str) and v.startswith("${") and v.endswith("}"):
+            ac[k] = os.environ.get(v[2:-1], "")
+    return ac
+
+
+def _image_mode() -> str:
+    full = _read_system_config()
+    return str(((full.get("multimodal") or {}).get("image") or {}).get("mode") or "auto")
+
+
+def _mime_to_format(mime: str) -> str:
+    m = (mime or "").lower()
+    if "mpeg" in m or "mp3" in m:
+        return "mp3"
+    if "wav" in m:
+        return "wav"
+    if "m4a" in m or ("mp4" in m and "audio" in m):
+        return "m4a"
+    if "aac" in m:
+        return "aac"
+    if "ogg" in m:
+        return "ogg"
+    if "opus" in m:
+        return "opus"
+    return "mp3"
+
+
+def _emotion_label(emotion: Any) -> str:
+    if not isinstance(emotion, dict):
+        return ""
+    return str(emotion.get("primary_emotion") or emotion.get("label") or "").upper()
+
+
+def _pick_sticker(inbound: dict[str, Any], emotion: Any, reply_id: str) -> str | None:
+    """按契约 §3 选本轮回复表情包；不满足条件返回 None。"""
+    if inbound["message_type"] == "sticker":
+        return inbound["sticker_id"]
+    text = inbound["text"]
+    if "表情包" in text or "发表情" in text:
+        return _EMOTION_STICKER.get(_emotion_label(emotion), "hug")
+    label = _emotion_label(emotion)
+    if label in _EMOTION_STICKER:
+        digest = hashlib.md5(reply_id.encode("utf-8")).hexdigest()
+        if int(digest, 16) % 2 == 0:  # reply_id 哈希 50% 抽样，可复现
+            return _EMOTION_STICKER[label]
+    return None
+
+
+def _estimate_voice_ms(data: bytes, fmt: str) -> int:
+    if not data:
+        return 0
+    if str(fmt or "").lower().startswith("wav"):
+        return int(len(data) / 32000 * 1000)
+    return int(len(data) / 16000 * 1000)
+
+
+async def _synthesize_voice(
+    user_id: int, reply_text: str, emotion: Any
+) -> dict[str, Any] | None:
+    """TTS 合成并落 app_media；不可用 / 失败静默返回 None（文本照常）。"""
+    manager = deps.get_tts_manager_soft()
+    if manager is None or not reply_text:
+        return None
+    try:
+        audio = await manager.synthesize(reply_text, emotion=_emotion_label(emotion))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("TTS 合成失败 user=%s: %s", user_id, exc)
+        return None
+    if audio is None or not getattr(audio, "data", None):
+        return None
+    data: bytes = audio.data
+    mime = getattr(audio, "mime", "audio/mpeg") or "audio/mpeg"
+    fmt = getattr(audio, "fmt", "") or ""
+    duration_ms = _estimate_voice_ms(data, fmt)
+    saved = threads.save_media(user_id, "voice", mime, data, duration_ms=duration_ms)
+    return {
+        "media_id": saved["media_id"],
+        "mime": mime,
+        "duration_ms": duration_ms,
+        "audio_base64": base64.b64encode(data).decode("ascii"),
+    }
+
+
+def _extract_video_frame(path: str, ts: float) -> bytes | None:
+    try:
+        result = subprocess.run(
+            [
+                "ffmpeg", "-y", "-ss", f"{ts:.3f}", "-i", path,
+                "-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
+            ],
+            capture_output=True,
+            timeout=_FFMPEG_TIMEOUT,
+        )
+        if result.returncode == 0 and result.stdout:
+            return result.stdout
+        return None
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+        logger.warning("视频抽帧失败 ts=%.3f: %s", ts, exc)
+        return None
+
+
+async def _describe_video(data: bytes) -> str:
+    """ffmpeg 抽帧 → VisionHandler 逐帧描述；失败退回 '[视频消息]'。"""
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tf:
+            tf.write(data)
+            tmp_path = tf.name
+        duration = 0.0
+        try:
+            probe = await asyncio.to_thread(
+                subprocess.run,
+                [
+                    "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                    "-of", "default=noprint_wrappers=1:nokey=1", tmp_path,
+                ],
+                capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT,
+            )
+            duration = float((probe.stdout or "0").strip() or 0)
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError, ValueError):
+            duration = 0.0
+        marks = _VIDEO_FRAME_MARKS if duration > 0.2 else (0.0,)
+        frames: list[bytes] = []
+        for mark in marks:
+            frame = await asyncio.to_thread(_extract_video_frame, tmp_path, duration * mark)
+            if frame:
+                frames.append(frame)
+        if not frames:
+            return "[视频消息]"
+        from multimodal.multimodal_processor import VisionHandler
+
+        llm = getattr(deps.orchestrator(), "components", {}).get("llm")
+        vision = VisionHandler(llm)
+        descs: list[str] = []
+        for frame in frames:
+            b64 = base64.b64encode(frame).decode("ascii")
+            result = await vision.process(b64)
+            desc = str(result.get("text") or "").strip()
+            if desc and not desc.startswith("[收到一张图片"):
+                descs.append(desc)
+        if not descs:
+            return "[视频消息]"
+        return "[视频画面：" + "；".join(descs) + "]"
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("视频理解失败: %s", exc)
+        return "[视频消息]"
+    finally:
+        if tmp_path:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_path)
+
+
+async def _prepare_inbound(user_id: int, body: MessageBody) -> dict[str, Any]:
+    """校验入站消息并解析语义文本 / 附件 / 媒体元数据（两条发送路径共用）。"""
+    msg_type = body.message_type or "text"
+    if msg_type == "file":
+        raise deps.app_error(ERR_INPUT, "该消息类型暂不支持", retryable=False)
+    text = (body.text or "").strip()
+    media_id = (body.media_id or "").strip()
+    sticker_id = (body.sticker_id or "").strip()
+    duration_ms = int(body.duration_ms or 0)
+
+    media_row: dict[str, Any] | None = None
+    if msg_type in ("image", "voice", "video"):
+        if not media_id:
+            raise deps.app_error(ERR_INPUT, "缺少媒体附件", retryable=False)
+        media_row = threads.get_media(user_id, media_id)
+        if media_row is None:
+            raise deps.app_error(ERR_INPUT, "媒体不存在或无权访问", retryable=False)
+    if msg_type == "sticker" and not stickers.get(sticker_id):
+        raise deps.app_error(ERR_INPUT, "表情包不存在", retryable=False)
+    if not text and not media_id and not sticker_id:
+        raise deps.app_error(ERR_INPUT, "消息内容为空", retryable=False)
+
+    attachments: list[dict[str, Any]] = []
+    voice_text = ""
+    media_mime = str(media_row["mime"]) if media_row else ""
+
+    if msg_type == "image":
+        if _image_mode() != "off" and media_row is not None:
+            b64 = base64.b64encode(media_row["data"]).decode("ascii")
+            from multimodal.image_attachment import build_attachments
+
+            attachments = build_attachments([b64])
+        if not attachments:
+            text = text or "[图片]"
+    elif msg_type == "voice":
+        from multimodal.multimodal_processor import ASRHandler
+
+        asr = ASRHandler(_asr_config())
+        result = await asr.process(media_row["data"], source_format=_mime_to_format(media_mime))
+        voice_text = str(result.get("text") or "")
+        if not voice_text or voice_text.startswith("[语音消息"):
+            voice_text = "[语音消息，暂无法转文字]"
+        text = voice_text
+    elif msg_type == "video":
+        text = await _describe_video(media_row["data"])
+    elif msg_type == "sticker":
+        label = stickers.get(sticker_id)["label"]
+        text = f"{text} [表情包：{label}]" if text else f"[表情包：{label}]"
+
+    return {
+        "message_type": msg_type,
+        "text": text,
+        "media_id": media_id,
+        "media_mime": media_mime,
+        "media_duration_ms": duration_ms,
+        "sticker_id": sticker_id,
+        "voice_text": voice_text,
+        "attachments": attachments,
+    }
+
+
 def _to_app_message(
     row: dict[str, Any],
     user: User,
@@ -116,6 +364,28 @@ def _to_app_message(
             "text": reply_text,
             "sender": reply_sender,
         }
+
+    # 多模态元数据（契约 §5）；旧文本消息缺省 message_type="text"。
+    message_type = str(info.get("message_type") or "text") or "text"
+    media_id = str(info.get("media_id") or "") or None
+    media_mime = str(info.get("media_mime") or "")
+    media_duration_ms = int(info.get("media_duration_ms") or 0)
+    sticker_id = str(info.get("sticker_id") or "") or None
+    voice_text = str(info.get("voice_text") or "")
+    voice_media_id = str(info.get("voice_media_id") or "") or None
+    voice: dict[str, Any] | None = None
+    if voice_media_id:
+        voice = {
+            "media_id": voice_media_id,
+            "mime": str(info.get("voice_mime") or ""),
+            "duration_ms": int(info.get("voice_duration_ms") or 0),
+        }
+    # 撤回墓碑：隐藏媒体与贴纸。
+    if recalled_at:
+        media_id = None
+        sticker_id = None
+        voice = None
+
     return {
         "message_id": str(row.get("id") or ""),
         "thread_id": _thread_id(cid),
@@ -131,6 +401,13 @@ def _to_app_message(
         "status": "sent",
         "mentions": [],
         "visibility": "private",
+        "message_type": message_type,
+        "media_id": media_id,
+        "media_mime": media_mime,
+        "media_duration_ms": media_duration_ms,
+        "sticker_id": sticker_id,
+        "voice_text": voice_text,
+        "voice": voice,
     }
 
 
@@ -185,7 +462,7 @@ def _resolve_quote(user_id: int, cid: str, reply_to: str, card_name: str) -> dic
     接受三种 id：
     * 历史行 id（纯数字）—— 从同源 chat_history 读，校验角色与归属；
     * 用户消息的 `client_msg_id` —— 经 app_message_meta 映射回历史行再取正文；
-    * 她刚回复的 `m_xxx` —— 生成完成后也绑到真实历史行（见 `_bind_reply_id`）。
+    * 她刚回复的 `m_xxx` —— 生成完成后也绑到真实历史行（见 `_bind_reply_meta`）。
 
     meta 里存的 `reply_text/reply_sender` 是「那条消息自己引用了谁」，不是它的正文，
     所以这里一律回查被引消息的历史行；引用不到 / 已撤回 / 跨线程 → 4xx，不静默丢弃。
@@ -271,24 +548,6 @@ def _latest_user_row_id(user_id: int, cid: str, session_id: str) -> str:
     return _latest_row_id(user_id, cid, session_id, "user")
 
 
-def _bind_reply_id(user_id: int, cid: str, session_id: str, reply_id: str) -> None:
-    """把她这次的回复 id（m_xxx）绑到真实历史行：引用她的回复与撤回校验都靠它。"""
-    if not reply_id or not session_id:
-        return
-    try:
-        row_id = _latest_row_id(user_id, cid, session_id, "assistant")
-        if not row_id:
-            return
-        threads.put_meta(
-            user_id,
-            row_id,
-            client_msg_id=reply_id,
-            thread=_thread_id(cid),
-        )
-    except Exception:  # noqa: BLE001 —— 绑定失败不影响回复本身
-        logger.debug("绑定回复 id 失败（忽略）", exc_info=True)
-
-
 # ── 端点 ──────────────────────────────────────────────
 
 
@@ -353,43 +612,63 @@ async def send_message(
                 "message_id": str(cached["message_id"]),
                 "session_id": str(cached["session_id"]),
                 "duplicate": True,
+                "bubbles": cached.get("bubbles") or [],
+                "sticker_id": cached.get("sticker_id") or None,
+                "voice": cached.get("voice") or None,
             }
 
+    inbound = await _prepare_inbound(user_id, body)
     quote = _resolve_quote(
         user_id, cid, body.reply_to, str(card.get("name") or cid)
     )
     # P0-1：同一个 (user, direct, cid) 永远拿到同一个 session，第二轮才记得第一轮。
     session_id = deps.ensure_session(user_id, body.session_id, cid)
     result = await orch.process_message(
-        body.text,
+        inbound["text"],
         session_id=session_id,
-        message_type=body.message_type,
+        message_type=inbound["message_type"],
         character_id=cid,
         user_id=user_id,
+        attachments=inbound["attachments"],
     )
 
     raw_reply = str(result.get("reply") or "")
     bubbles = style.plan_bubbles(raw_reply)
     reply_text = "\n".join(bubbles) if bubbles else raw_reply
+    emotion = result.get("emotion")
     reply_id = _new_id("m")
+
+    sticker_id = _pick_sticker(inbound, emotion, reply_id)
+    need_voice = inbound["message_type"] == "voice" or detect_voice_request(inbound["text"])
+    voice_payload = await _synthesize_voice(user_id, reply_text, emotion) if need_voice else None
+
     # 回复 id 绑到真实历史行：刚发出的回复立刻可被引用，撤回校验也能认出它不是用户消息。
-    _bind_reply_id(user_id, cid, session_id, reply_id)
+    _bind_reply_meta(
+        user_id, cid, session_id, reply_id,
+        sticker_id=sticker_id or "", voice=voice_payload,
+    )
     payload: dict[str, Any] = {
         "message_id": reply_id,
         "session_id": session_id,
         "reply": reply_text,
         "bubbles": bubbles,
-        "emotion": result.get("emotion"),
+        "emotion": emotion,
+        "sticker_id": sticker_id or None,
+        "voice": voice_payload,
     }
     if client_msg_id:
         deps.idem_store(user_id, scope, client_msg_id, payload)
-        _bind_client_id(user_id, cid, session_id, client_msg_id, body.reply_to, quote)
+        _bind_client_id(
+            user_id, cid, session_id, client_msg_id, body.reply_to, quote, inbound
+        )
 
     return {
         "message_id": reply_id,
         "session_id": session_id,
         "duplicate": False,
         "bubbles": bubbles,
+        "sticker_id": sticker_id or None,
+        "voice": voice_payload,
     }
 
 
@@ -400,14 +679,16 @@ def _bind_client_id(
     client_msg_id: str,
     reply_to: str = "",
     quote: dict[str, str] | None = None,
+    inbound: dict[str, Any] | None = None,
 ) -> None:
     """把 client_msg_id 绑到刚落库的用户消息行（撤回与引用都依赖这条映射）。"""
-    if not client_msg_id:
+    if not client_msg_id and not inbound:
         return
     try:
         row_id = _latest_user_row_id(user_id, cid, session_id)
         if not row_id:
             return
+        inbound = inbound or {}
         threads.put_meta(
             user_id,
             row_id,
@@ -416,9 +697,46 @@ def _bind_client_id(
             reply_to=str(reply_to or ""),
             reply_text=str((quote or {}).get("text") or ""),
             reply_sender=str((quote or {}).get("sender") or ""),
+            message_type=str(inbound.get("message_type") or "text"),
+            media_id=str(inbound.get("media_id") or ""),
+            media_mime=str(inbound.get("media_mime") or ""),
+            media_duration_ms=int(inbound.get("media_duration_ms") or 0),
+            sticker_id=str(inbound.get("sticker_id") or ""),
+            voice_text=str(inbound.get("voice_text") or ""),
         )
     except Exception:  # noqa: BLE001 —— 绑定失败不影响消息本身
         logger.debug("绑定 client_msg_id 失败（忽略）", exc_info=True)
+
+
+def _bind_reply_meta(
+    user_id: int,
+    cid: str,
+    session_id: str,
+    reply_id: str,
+    *,
+    sticker_id: str = "",
+    voice: dict[str, Any] | None = None,
+) -> None:
+    """把她这次回复的 id 绑到真实历史行，并落表情包 / 语音元数据。"""
+    if not reply_id or not session_id:
+        return
+    try:
+        row_id = _latest_row_id(user_id, cid, session_id, "assistant")
+        if not row_id:
+            return
+        voice = voice or {}
+        threads.put_meta(
+            user_id,
+            row_id,
+            client_msg_id=reply_id,
+            thread=f"chat:{cid}",
+            sticker_id=str(sticker_id or ""),
+            voice_media_id=str(voice.get("media_id") or ""),
+            voice_mime=str(voice.get("mime") or ""),
+            voice_duration_ms=int(voice.get("duration_ms") or 0),
+        )
+    except Exception:  # noqa: BLE001 —— 绑定失败不影响回复本身
+        logger.debug("绑定回复 meta 失败（忽略）", exc_info=True)
 
 
 @router.post("/chat/{cid}/messages/{message_id}/recall")
@@ -497,6 +815,7 @@ async def stream_message(
     quote = _resolve_quote(user_id, cid, body.reply_to, str(card.get("name") or cid))
     session_id = deps.ensure_session(user_id, body.session_id, cid)
     cfg = style.style_of(threads.get_style(user_id, cid))
+    inbound = await _prepare_inbound(user_id, body)
 
     cached: dict[str, Any] | None = None
     if client_msg_id:
@@ -509,6 +828,8 @@ async def stream_message(
         stream_gen: AsyncIterator[dict[str, Any]] | None = None
         reply_parts: list[str] = []
         emotion: Any = None
+        sticker_id: str | None = None
+        voice_payload: dict[str, Any] | None = None
         try:
             # 1) ack：携带服务端回传的用户消息 ID + 这段对话的 session_id
             yield _sse(
@@ -525,16 +846,19 @@ async def stream_message(
             yield _sse({"type": "typing", "state": True})
 
             if cached is not None:
-                # 重放：直接回放既有结果，不再触发 LLM
+                # 重放：直接回放既有结果，不再触发 LLM；贴纸 / 语音从幂等缓存容错回放。
                 reply_parts = [str(cached.get("reply") or "")]
                 emotion = cached.get("emotion")
+                sticker_id = cached.get("sticker_id") or None
+                voice_payload = cached.get("voice") or None
             else:
                 stream_gen = orch.process_message_stream(
-                    body.text,
+                    inbound["text"],
                     session_id=session_id,
-                    message_type=body.message_type,
+                    message_type=inbound["message_type"],
                     character_id=cid,
                     user_id=user_id,
+                    attachments=inbound["attachments"],
                 )
                 async for event in stream_gen:
                     if not isinstance(event, dict):
@@ -590,8 +914,43 @@ async def stream_message(
                     }
                 )
 
-            # 7) done 之前落幂等与绑定：客户端一收到 done 就引用 / 撤回也查得到。
+            # 7) 本轮回复的贴纸 / 语音：气泡之后、done 之前下发。
             reply_text = "\n".join(bubbles)
+            if cached is None:
+                sticker_id = _pick_sticker(inbound, emotion, reply_id)
+                need_voice = (
+                    inbound["message_type"] == "voice"
+                    or detect_voice_request(inbound["text"])
+                )
+                voice_payload = (
+                    await _synthesize_voice(user_id, reply_text, emotion)
+                    if need_voice
+                    else None
+                )
+
+            if sticker_id:
+                item = stickers.get(sticker_id)
+                yield _sse(
+                    {
+                        "type": "sticker",
+                        "message_id": reply_id,
+                        "sticker_id": sticker_id,
+                        "label": str(item["label"]) if item else "",
+                    }
+                )
+            if voice_payload:
+                yield _sse(
+                    {
+                        "type": "voice",
+                        "message_id": reply_id,
+                        "media_id": voice_payload.get("media_id"),
+                        "mime": voice_payload.get("mime"),
+                        "duration_ms": voice_payload.get("duration_ms"),
+                        "audio_base64": voice_payload.get("audio_base64"),
+                    }
+                )
+
+            # 8) done 之前落幂等与绑定：客户端一收到 done 就引用 / 撤回也查得到。
             if cached is None:
                 if client_msg_id:
                     deps.idem_store(
@@ -604,14 +963,19 @@ async def stream_message(
                             "reply": reply_text,
                             "bubbles": bubbles,
                             "emotion": emotion,
+                            "sticker_id": sticker_id or None,
+                            "voice": voice_payload,
                         },
                     )
                     _bind_client_id(
-                        user_id, cid, session_id, client_msg_id, body.reply_to, quote
+                        user_id, cid, session_id, client_msg_id, body.reply_to, quote, inbound
                     )
-                _bind_reply_id(user_id, cid, session_id, reply_id)
+                _bind_reply_meta(
+                    user_id, cid, session_id, reply_id,
+                    sticker_id=sticker_id or "", voice=voice_payload,
+                )
 
-            # 8) done：权威全文 = 气泡按行拼接（前端以此校准）
+            # 9) done：权威全文 = 气泡按行拼接（前端以此校准）
             yield _sse(
                 {
                     "type": "done",
@@ -619,6 +983,8 @@ async def stream_message(
                     "session_id": session_id,
                     "text": reply_text,
                     "bubbles": bubbles,
+                    "sticker_id": sticker_id or None,
+                    "voice": voice_payload,
                     "ts": int(time.time()),
                 }
             )

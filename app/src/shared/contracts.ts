@@ -165,6 +165,33 @@ export interface MessageSender {
 
 export type MessageStatus = "pending" | "sent" | "streaming" | "failed";
 
+/** 消息类型（契约 08 §1）；file 保留暂不支持 */
+export type MessageType = "text" | "image" | "voice" | "sticker" | "video" | "file";
+
+/** 语音媒体对象（done / 历史 AppMessage.voice） */
+export interface VoiceMedia {
+  media_id: string;
+  mime: string;
+  duration_ms: number;
+}
+
+/** 表情包目录项（GET /api/app/v1/stickers） */
+export interface StickerItem {
+  id: string;
+  label: string;
+  emoji?: string;
+  url?: string;
+}
+
+/** 媒体上传返回（POST /api/app/v1/media/upload） */
+export interface MediaUploadResult {
+  media_id: string;
+  kind: "image" | "voice" | "video";
+  mime: string;
+  size: number;
+  duration_ms: number;
+}
+
 /** 引用块快照（引用一条消息时随气泡带下来，不依赖二次查询） */
 export interface QuoteSnippet {
   message_id: string;
@@ -189,6 +216,18 @@ export interface AppMessage {
   status: MessageStatus;
   mentions: string[];
   visibility: "private" | "group";
+  /** 消息类型；旧文本消息缺省 text（契约 08 §5） */
+  message_type?: MessageType;
+  /** 媒体 ID，指向 /media/{id} */
+  media_id?: string | null;
+  media_mime?: string;
+  media_duration_ms?: number;
+  /** 表情包 ID，取值见 /stickers 目录 */
+  sticker_id?: string | null;
+  /** 语音转写文本（与服务端落库 text 同值） */
+  voice_text?: string;
+  /** 她的语音回复；null = 本轮无语音 */
+  voice?: VoiceMedia | null;
 }
 
 // ── 世界 ──────────────────────────────────────────────
@@ -368,6 +407,19 @@ export type ChatStreamEvent =
       text: string;
       bubbles: string[];
       ts: number;
+      sticker_id?: string | null;
+      voice?: VoiceMedia | null;
+    }
+  /** 表情包回复（契约 08 §4）：bubble 之后、done 之前可选下发 */
+  | { type: "sticker"; message_id: string; sticker_id: string; label: string }
+  /** 语音回复：可带 audio_base64 直放；否则按 media_id 走 /media/{id} */
+  | {
+      type: "voice";
+      message_id: string;
+      media_id: string;
+      mime: string;
+      duration_ms: number;
+      audio_base64?: string;
     }
   | { type: "mirror"; of_message_id: string }
   | { type: "error"; error_code: string; detail: string; retryable: boolean };

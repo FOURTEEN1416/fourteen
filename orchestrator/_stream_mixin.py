@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import time
 import uuid
@@ -11,6 +12,28 @@ from utils.llm_bridge import current_llm, request_scoped_llm
 
 logger = logging.getLogger("orchestrator.optimized")
 _TRANSPORT_CHUNK_CHARS = 8
+
+
+def _llm_accepts_attachments(llm: Any) -> bool:
+    """判断网关的 chat_stream 是否声明了 attachments（或 **kwargs）。
+
+    不支持的网关上，流式链会退化为已验证的非流式 `process_message` 路径，
+    附件仍真实到达 LLM 调用（见 process_message 的 attachments 透传）。
+    """
+    if llm is None:
+        return False
+    chat_stream = getattr(llm, "chat_stream", None)
+    if chat_stream is None:
+        return False
+    try:
+        params = inspect.signature(chat_stream).parameters
+    except (TypeError, ValueError):
+        return False
+    return "attachments" in params or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
+
+
 class _StreamPipelineMixin:
     _initialized: bool
     components: dict[str, Any]
@@ -131,6 +154,7 @@ class _StreamPipelineMixin:
         emotion_engine: Any | None = None,
         user_llm_config: dict | None = None,
         user_id: int | None = None,
+        attachments: list | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         stream_start = time.perf_counter()
         if not self._initialized:
@@ -140,6 +164,29 @@ class _StreamPipelineMixin:
             return
         request_llm = current_llm(self.components.get("llm"))
         use_true_stream = request_llm is not None and hasattr(request_llm, "chat_stream")
+        # 附件在流式链不被支持的网关（如 LLMGatewayV2.chat_stream 未声明 attachments）上，
+        # 退化为已验证的非流式 process_message 路径；附件必须真实到达 LLM 调用。
+        if attachments and not _llm_accepts_attachments(request_llm):
+            result = await self.process_message(
+                user_msg,
+                session_id=session_id,
+                message_type=message_type,
+                character_id=character_id,
+                emotion_engine=emotion_engine,
+                user_llm_config=user_llm_config,
+                user_id=user_id,
+                attachments=attachments,
+            )
+            reply = str(result.get("reply") or "")
+            if reply:
+                yield {"type": "token", "content": reply}
+            yield {
+                "type": "done",
+                "reply": reply,
+                "emotion": result.get("emotion"),
+                "process_time": round(time.perf_counter() - stream_start, 3),
+            }
+            return
         accepted_end = 0
         reply = ""
         try:
@@ -217,6 +264,8 @@ class _StreamPipelineMixin:
                             query=user_msg_clean, system_prompt=system_prompt,
                             history=chat_history, temperature=0.85, max_tokens=2048,
                         )
+                        if attachments:
+                            generation_args["attachments"] = attachments
                         upstream = None
                         main_hop_budget = min(
                             MAIN_CHAIN_LLM_TIMEOUT_SECONDS,

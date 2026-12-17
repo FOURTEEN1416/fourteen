@@ -61,6 +61,16 @@ CREATE TABLE IF NOT EXISTS app_message_meta(
 );
 CREATE INDEX IF NOT EXISTS idx_app_message_meta_client
   ON app_message_meta(user_id, client_msg_id);
+CREATE TABLE IF NOT EXISTS app_media(
+  media_id TEXT NOT NULL PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  data BLOB NOT NULL,
+  size INTEGER NOT NULL,
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS app_user_profile(
   user_id INTEGER NOT NULL PRIMARY KEY,
   self_intro TEXT NOT NULL DEFAULT '',
@@ -84,6 +94,20 @@ CREATE TABLE IF NOT EXISTS app_style_profile(
 """
 
 
+# app_message_meta 新增列（多模态消息）；旧库用 PRAGMA table_info 做向后兼容 ALTER。
+_META_COLUMNS: dict[str, str] = {
+    "message_type": "TEXT NOT NULL DEFAULT 'text'",
+    "media_id": "TEXT NOT NULL DEFAULT ''",
+    "media_mime": "TEXT NOT NULL DEFAULT ''",
+    "media_duration_ms": "INTEGER NOT NULL DEFAULT 0",
+    "sticker_id": "TEXT NOT NULL DEFAULT ''",
+    "voice_text": "TEXT NOT NULL DEFAULT ''",
+    "voice_media_id": "TEXT NOT NULL DEFAULT ''",
+    "voice_mime": "TEXT NOT NULL DEFAULT ''",
+    "voice_duration_ms": "INTEGER NOT NULL DEFAULT 0",
+}
+
+
 def _ensure() -> None:
     key = str(store.db_path().resolve())
     if key in _INIT:
@@ -94,6 +118,14 @@ def _ensure() -> None:
         with sqlite3.connect(store.db_path(), timeout=10.0) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
+            existing = {
+                row[1] for row in conn.execute("PRAGMA table_info(app_message_meta)")
+            }
+            for column, ddl in _META_COLUMNS.items():
+                if column not in existing:
+                    conn.execute(
+                        f"ALTER TABLE app_message_meta ADD COLUMN {column} {ddl}"
+                    )
             conn.commit()
         _INIT.add(key)
 
@@ -247,18 +279,34 @@ def put_meta(
     reply_to: str = "",
     reply_text: str = "",
     reply_sender: str = "",
+    message_type: str = "text",
+    media_id: str = "",
+    media_mime: str = "",
+    media_duration_ms: int = 0,
+    sticker_id: str = "",
+    voice_text: str = "",
+    voice_media_id: str = "",
+    voice_mime: str = "",
+    voice_duration_ms: int = 0,
 ) -> None:
     if not message_id:
         return
     with _connect() as conn:
         conn.execute(
             "INSERT INTO app_message_meta(user_id,message_id,client_msg_id,thread_id,"
-            "reply_to,reply_text,reply_sender,recalled_at,recalled_by,created_at) "
-            "VALUES(?,?,?,?,?,?,?,0,'',?) "
+            "reply_to,reply_text,reply_sender,recalled_at,recalled_by,created_at,"
+            "message_type,media_id,media_mime,media_duration_ms,sticker_id,"
+            "voice_text,voice_media_id,voice_mime,voice_duration_ms) "
+            "VALUES(?,?,?,?,?,?,?,0,'',?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(user_id,message_id) DO UPDATE SET "
             "client_msg_id=excluded.client_msg_id, thread_id=excluded.thread_id, "
             "reply_to=excluded.reply_to, reply_text=excluded.reply_text, "
-            "reply_sender=excluded.reply_sender",
+            "reply_sender=excluded.reply_sender, "
+            "message_type=excluded.message_type, media_id=excluded.media_id, "
+            "media_mime=excluded.media_mime, media_duration_ms=excluded.media_duration_ms, "
+            "sticker_id=excluded.sticker_id, voice_text=excluded.voice_text, "
+            "voice_media_id=excluded.voice_media_id, voice_mime=excluded.voice_mime, "
+            "voice_duration_ms=excluded.voice_duration_ms",
             (
                 user_id,
                 message_id,
@@ -268,6 +316,15 @@ def put_meta(
                 reply_text or "",
                 reply_sender or "",
                 int(time.time()),
+                message_type or "text",
+                media_id or "",
+                media_mime or "",
+                int(media_duration_ms or 0),
+                sticker_id or "",
+                voice_text or "",
+                voice_media_id or "",
+                voice_mime or "",
+                int(voice_duration_ms or 0),
             ),
         )
 
@@ -321,6 +378,51 @@ def recall(user_id: int, message_id: str, by: str = "user") -> bool:
             (int(time.time()), by, user_id, message_id),
         )
     return True
+
+
+# ── 媒体附件（app_media）─────────────────────────────────
+
+
+def save_media(
+    user_id: int,
+    kind: str,
+    mime: str,
+    data: bytes,
+    duration_ms: int = 0,
+) -> dict[str, Any]:
+    """落库一条媒体，返回上传响应（契约 §2）。"""
+    import uuid
+
+    media_id = f"md_{uuid.uuid4().hex[:12]}"
+    now = int(time.time())
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO app_media(media_id,user_id,kind,mime,data,size,duration_ms,"
+            "created_at) VALUES(?,?,?,?,?,?,?,?)",
+            (media_id, user_id, kind, mime, data, len(data), int(duration_ms or 0), now),
+        )
+    return {
+        "media_id": media_id,
+        "kind": kind,
+        "mime": mime,
+        "size": len(data),
+        "duration_ms": int(duration_ms or 0),
+    }
+
+
+def get_media(user_id: int, media_id: str) -> dict[str, Any] | None:
+    """按归属取媒体；不存在 / 非本人返回 None（不泄露是否存在）。"""
+    if not media_id:
+        return None
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT media_id,user_id,kind,mime,data,size,duration_ms,created_at "
+            "FROM app_media WHERE media_id=?",
+            (str(media_id),),
+        ).fetchone()
+    if row is None or int(row["user_id"]) != int(user_id):
+        return None
+    return dict(row)
 
 
 # ── 风格配置（角色级）──────────────────────────────────

@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { streamPath } from '../../api/appApi';
 import { ApiError } from '../../api/client';
 import { streamRequest, type StreamHandle } from '../../api/sse';
-import type { ChatStreamEvent } from '../../shared/contracts';
+import type { ChatStreamEvent, VoiceMedia } from '../../shared/contracts';
 
 export interface StreamCallbacks {
   /** ack：本地待发送消息 ↔ 服务端消息 ID 绑定；session_id 用于纠正本地记忆 */
@@ -30,8 +30,20 @@ export interface StreamCallbacks {
   onBubble: (messageId: string, index: number, text: string, delayMs: number) => void;
   /** emotion：回复气泡情绪标签 */
   onEmotion: (messageId: string, label: string) => void;
-  /** done：权威 bubbles 校准，ts 用服务端时间 */
-  onDone: (messageId: string, bubbles: string[], text: string, ts: number, sessionId: string) => void;
+  /** done：权威 bubbles 校准，ts 用服务端时间；sticker/voice 为本轮回复附带媒体 */
+  onDone: (
+    messageId: string,
+    bubbles: string[],
+    text: string,
+    ts: number,
+    sessionId: string,
+    stickerId?: string | null,
+    voice?: VoiceMedia | null,
+  ) => void;
+  /** 表情包回复事件（契约 08 §4） */
+  onSticker: (messageId: string, stickerId: string, label: string) => void;
+  /** 语音回复事件；audioBase64 存在时可直放，否则按 media_id 走 /media/{id} */
+  onVoice: (messageId: string, voice: VoiceMedia, audioBase64?: string) => void;
   /** error：本地气泡置 failed，携带是否可重试 */
   onError: (localId: string, detail: string, retryable: boolean) => void;
 }
@@ -39,6 +51,10 @@ export interface StreamCallbacks {
 export interface StreamOpenOptions {
   sessionId?: string;
   replyTo?: string | null;
+  messageType?: string;
+  mediaId?: string;
+  stickerId?: string;
+  durationMs?: number;
 }
 
 export interface ChatStreamHandle {
@@ -72,9 +88,12 @@ export function useChatStream(cid: string, callbacks: StreamCallbacks): ChatStre
         body: {
           client_msg_id: localId,
           text,
-          message_type: 'text',
+          message_type: opts.messageType ?? 'text',
           session_id: opts.sessionId ?? '',
           reply_to: opts.replyTo ?? '',
+          media_id: opts.mediaId ?? '',
+          sticker_id: opts.stickerId ?? '',
+          duration_ms: opts.durationMs ?? 0,
         },
         onEvent: (event) => {
           const ev = event as ChatStreamEvent | null;
@@ -92,8 +111,26 @@ export function useChatStream(cid: string, callbacks: StreamCallbacks): ChatStre
             case 'emotion':
               cb.onEmotion(ev.message_id, ev.emotion.label);
               break;
+            case 'sticker':
+              cb.onSticker(ev.message_id, ev.sticker_id, ev.label);
+              break;
+            case 'voice':
+              cb.onVoice(
+                ev.message_id,
+                { media_id: ev.media_id, mime: ev.mime, duration_ms: ev.duration_ms },
+                ev.audio_base64,
+              );
+              break;
             case 'done':
-              cb.onDone(ev.message_id, ev.bubbles, ev.text, ev.ts, ev.session_id);
+              cb.onDone(
+                ev.message_id,
+                ev.bubbles,
+                ev.text,
+                ev.ts,
+                ev.session_id,
+                ev.sticker_id ?? null,
+                ev.voice ?? null,
+              );
               break;
             case 'error':
               cb.onError(localIdRef.current, ev.detail, ev.retryable);

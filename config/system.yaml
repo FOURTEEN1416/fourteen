@@ -136,9 +136,11 @@ observability:
 # ── 语音合成配置 ──
 voice:
   enabled: true                         # 是否启用语音合成
-  asr:                                  # 语音转文字（OpenAI 兼容 /audio/transcriptions，08-28 补实）
-    enabled: false                      # 启用后微信语音消息自动转文字进对话
-    api_base: ""                        # 如 https://api.siliconflow.cn/v1
+  asr:                                  # 语音转文字（local 本地 sherpa-onnx / openai OpenAI 兼容）
+    enabled: true                       # 启用后语音消息自动转文字进对话
+    engine: "local"                     # local → 本地离线识别；openai → OpenAI 兼容 /audio/transcriptions
+    model_dir: "/opt/ai-girlfriend/models/sense-voice"  # 模型目录；环境变量 AGF_ASR_MODEL_DIR 优先
+    api_base: ""                        # openai 分支用：如 https://api.siliconflow.cn/v1
     api_key: "${ASR_API_KEY}"
     model: "FunAudioLLM/SenseVoiceSmall"
     language: "zh"
@@ -170,7 +172,8 @@ voice:
     fallback_local: true                # API失败时是否降级到本地引擎
 
 # ── 多模态（图片）配置 ──
-# 收到图片后的处理策略。图片全程只在内存流转，不落盘。
+# 收到图片后的处理策略。微信通道图片只在内存流转；App 通道媒体（图片/语音/视频）
+# 由 BFF 存 app_v1.sqlite3 的 app_media 表，按 user_id 鉴权下发。
 multimodal:
   image:
     mode: "auto"                        # auto | direct | describe | off

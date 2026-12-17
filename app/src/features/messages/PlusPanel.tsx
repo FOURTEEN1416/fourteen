@@ -1,9 +1,11 @@
 /**
  * 「+」附加面板（messages 域）。
  *
- * 只放当前真实可用的项：通话 / 能力 / 分享；相册、拍摄等依赖未装库的能力不进面板。
  * 4 列网格、每格 72 高（图标 26 + 文字 12.5）；220ms 上滑入场，点遮罩关闭；
  * 「减少动效」开启时动画降为静态。
+ *
+ * 入口：相册 / 拍摄 / 视频 / 表情 / 通话 / 能力 / 分享。媒体项仅单聊开放，
+ * 多人会话点击给提示，不崩。
  */
 
 import React, { useEffect, useRef } from 'react';
@@ -18,10 +20,19 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  launchCameraAsync,
+  launchImageLibraryAsync,
+  type ImagePickerAsset,
+} from 'expo-image-picker';
+import { readAsStringAsync, EncodingType } from 'expo-file-system/legacy';
 
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { motion, radius, space } from '../../theme/tokens';
+
+const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const VIDEO_MAX_BYTES = 12 * 1024 * 1024;
 
 export interface PlusPanelProps {
   /** 面板是否可见。 */
@@ -32,18 +43,37 @@ export interface PlusPanelProps {
   onCall: () => void;
   /** 打开能力面板。 */
   onAction?: () => void;
-  /** 提醒入口（本轮未在面板落格，预留）。 */
-  onReminder?: () => void;
+  /** 仅单聊开放媒体；多人会话为 false */
+  direct?: boolean;
+  /** 选好图片：base64（无 data: 前缀）、mime */
+  onPickImage?: (base64: string, mime: string) => void;
+  /** 选好视频：base64、mime、时长毫秒 */
+  onPickVideo?: (base64: string, mime: string, durationMs: number) => void;
+  /** 点表情包入口：打开表情面板 */
+  onEmoji?: () => void;
+  /** 媒体选择 / 超限提示 */
+  onMediaError?: (message: string) => void;
 }
 
 const CELL_HEIGHT = 72;
 const SLIDE_OFFSET = 48;
+
+/** 估算资产字节数：优先 fileSize，否则按 base64 长度折算 */
+function assetBytes(asset: ImagePickerAsset, base64: string | null): number {
+  if (typeof asset.fileSize === 'number' && asset.fileSize > 0) return asset.fileSize;
+  return base64 ? Math.floor((base64.length * 3) / 4) : 0;
+}
 
 export function PlusPanel({
   visible,
   onClose,
   onCall,
   onAction,
+  direct = true,
+  onPickImage,
+  onPickVideo,
+  onEmoji,
+  onMediaError,
 }: PlusPanelProps) {
   const { theme, type } = useTheme();
   const reduceMotion = useApp((s) => s.settings.reduce_motion);
@@ -64,6 +94,70 @@ export function PlusPanel({
     }).start();
   }, [visible, reduceMotion, slide]);
 
+  const guardDirect = (): boolean => {
+    if (direct) return true;
+    onMediaError?.('仅单聊支持发送图片 / 视频 / 表情');
+    return false;
+  };
+
+  const readBase64 = async (asset: ImagePickerAsset): Promise<string | null> => {
+    if (asset.base64) return asset.base64;
+    if (!asset.uri) return null;
+    return readAsStringAsync(asset.uri, { encoding: EncodingType.Base64 });
+  };
+
+  const pickImage = async (camera: boolean) => {
+    if (!guardDirect()) return;
+    try {
+      const result = camera
+        ? await launchCameraAsync({ mediaTypes: ['images'], base64: true, quality: 0.7 })
+        : await launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.7 });
+      if (result.canceled) return;
+      const asset = result.assets?.[0];
+      if (!asset) return;
+      const base64 = await readBase64(asset);
+      if (!base64) {
+        onMediaError?.('图片读取失败，换一张试试');
+        return;
+      }
+      if (assetBytes(asset, base64) > IMAGE_MAX_BYTES) {
+        onMediaError?.('图片超过 5MB，压缩后再发');
+        return;
+      }
+      onClose();
+      onPickImage?.(base64, asset.mimeType ?? 'image/jpeg');
+    } catch (err) {
+      onMediaError?.(err instanceof Error ? err.message : '图片没选上');
+    }
+  };
+
+  const pickVideo = async () => {
+    if (!guardDirect()) return;
+    try {
+      const result = await launchImageLibraryAsync({
+        mediaTypes: ['videos'],
+        videoMaxDuration: 30,
+        base64: false,
+      });
+      if (result.canceled) return;
+      const asset = result.assets?.[0];
+      if (!asset) return;
+      const base64 = await readBase64(asset);
+      if (!base64) {
+        onMediaError?.('视频读取失败，换一个试试');
+        return;
+      }
+      if (assetBytes(asset, base64) > VIDEO_MAX_BYTES) {
+        onMediaError?.('视频超过 12MB，选短一点的');
+        return;
+      }
+      onClose();
+      onPickVideo?.(base64, asset.mimeType ?? 'video/mp4', asset.duration ?? 0);
+    } catch (err) {
+      onMediaError?.(err instanceof Error ? err.message : '视频没选上');
+    }
+  };
+
   // 分享当前会话的一句话；系统分享面板取消 / 失败静默处理。
   const handleShare = async () => {
     onClose();
@@ -80,6 +174,19 @@ export function PlusPanel({
     icon: keyof typeof Ionicons.glyphMap;
     onPress: () => void;
   }> = [
+    { key: 'album', label: '相册', icon: 'image-outline', onPress: () => void pickImage(false) },
+    { key: 'camera', label: '拍摄', icon: 'camera-outline', onPress: () => void pickImage(true) },
+    { key: 'video', label: '视频', icon: 'videocam-outline', onPress: () => void pickVideo() },
+    {
+      key: 'sticker',
+      label: '表情',
+      icon: 'happy-outline',
+      onPress: () => {
+        if (!guardDirect()) return;
+        onClose();
+        onEmoji?.();
+      },
+    },
     { key: 'call', label: '通话', icon: 'call-outline', onPress: () => { onClose(); onCall(); } },
     ...(onAction
       ? [{ key: 'action', label: '能力', icon: 'sparkles-outline' as const, onPress: () => { onClose(); onAction(); } }]
@@ -141,9 +248,10 @@ const styles = StyleSheet.create({
   grid: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
   },
   cell: {
-    flex: 1,
+    flexBasis: '25%',
     height: CELL_HEIGHT,
     alignItems: 'center',
     justifyContent: 'center',

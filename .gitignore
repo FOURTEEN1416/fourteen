@@ -170,3 +170,5 @@ docs/app/teardown/aiyu-*/
 
 # 本地测试账号清理/迁移备份（含数据库快照，不入库）
 backups/
+
+/models/

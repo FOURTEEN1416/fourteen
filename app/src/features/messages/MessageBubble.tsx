@@ -4,19 +4,30 @@
  * - 自己 / 对方两态；multi 时对方气泡额外显示名字 + 头像，单聊不显示；
  * - 支持 replySnippet（气泡内引用块）、recalled（墓碑）、status（pending / streaming /
  *   failed）、tail（同组末条带小尾巴）；
- * - 同一条消息的多个气泡归属同一行，不重复渲染时间戳与头像。
+ * - 媒体类型（契约 08 §6）：image 圆角图片气泡 + 全屏预览；sticker 无气泡底 120×120；
+ *   voice 语音条 + 转写文本；video 缩略占位 + 弹层播放；text 保持纸间皮肤。
  */
 
-import React from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
+import type { AudioPlayer } from 'expo-audio';
 
+import { mediaUrl } from '../../api/appApi';
+import { authHeaders } from '../../api/client';
+import { playUrl, stopPlayback } from '../../api/audio';
 import type { ChatMessage } from './model';
-import { bodyText, isRecalled } from './model';
+import { bodyText, isRecalled, stickerSource } from './model';
 import { ME_AVATAR } from '../../lib/meAvatar';
 import { PortraitAvatar } from './PortraitAvatar';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
+
+interface MediaSource {
+  uri: string;
+  headers?: Record<string, string>;
+}
 
 interface MessageBubbleProps {
   kind: 'direct' | 'multi';
@@ -27,6 +38,14 @@ interface MessageBubbleProps {
   tail: boolean;
   onLongPress: (msg: ChatMessage) => void;
   onRetry: (msg: ChatMessage) => void;
+}
+
+/** 语音条静态声波高度（0–1） */
+const VOICE_BARS = [0.5, 0.9, 0.7, 1, 0.6, 0.8, 0.4];
+
+function formatDuration(durationMs: number): string {
+  const sec = Math.max(1, Math.round((durationMs || 0) / 1000));
+  return `${sec}″`;
 }
 
 export function MessageBubble({
@@ -40,6 +59,21 @@ export function MessageBubble({
 }: MessageBubbleProps) {
   const { theme, type } = useTheme();
   const mine = msg.sender === 'user';
+
+  const [playing, setPlaying] = useState(false);
+  const [imagePreview, setImagePreview] = useState<MediaSource | null>(null);
+  const [videoMediaId, setVideoMediaId] = useState<string | null>(null);
+  const playerRef = useRef<AudioPlayer | null>(null);
+
+  // 离开消息时停掉本条语音；播放器由 audio 模块单例回收。
+  useEffect(() => {
+    return () => {
+      if (playerRef.current) {
+        stopPlayback();
+        playerRef.current = null;
+      }
+    };
+  }, []);
 
   // ── 墓碑：不显示原始正文，重启后走服务端 recalled_at 仍在 ──
   if (isRecalled(msg)) {
@@ -62,9 +96,300 @@ export function MessageBubble({
     );
   }
 
+  // 语音媒体：优先她的 voice 对象，否则取本人上传的 mediaId
+  const voiceMedia =
+    msg.voice ??
+    (msg.mediaId
+      ? { media_id: msg.mediaId, mime: msg.mediaMime, duration_ms: msg.mediaDurationMs }
+      : null);
+
+  const resolveImageSource = (): MediaSource | null => {
+    if (msg.localBase64) return { uri: msg.localBase64 };
+    if (msg.localUri) return { uri: msg.localUri };
+    if (msg.mediaId) return { uri: mediaUrl(msg.mediaId), headers: authHeaders() };
+    return null;
+  };
+
+  const toggleVoice = () => {
+    if (playing) {
+      stopPlayback();
+      playerRef.current = null;
+      setPlaying(false);
+      return;
+    }
+    // 优先直放 SSE 下发的 audio_base64；否则按 media_id 走 /media/{id}
+    const sourceUri = msg.localBase64 ?? (voiceMedia ? mediaUrl(voiceMedia.media_id) : null);
+    if (!sourceUri) return;
+    const player = playUrl(sourceUri, msg.localBase64 ? undefined : authHeaders());
+    playerRef.current = player;
+    player.addListener('playbackStatusUpdate', (status) => {
+      if (status.didJustFinish) {
+        setPlaying(false);
+        playerRef.current = null;
+      }
+    });
+    setPlaying(true);
+  };
+
   const bubbles = msg.bubbles.length > 0 ? msg.bubbles : ['…'];
   const lastIndex = bubbles.length - 1;
 
+  const renderQuote = () =>
+    msg.replySnippet && (msg.replySnippet.text || msg.replySnippet.sender) ? (
+      <View style={[styles.quote, { borderColor: theme.line, backgroundColor: theme.surface2 }]}>
+        <View style={[styles.quoteBar, { backgroundColor: theme.her }]} />
+        <View style={styles.quoteBody}>
+          <Text style={[type.meta, { color: theme.her, fontSize: 11.5 }]} numberOfLines={1}>
+            {msg.replySnippet.sender}
+          </Text>
+          <Text style={[type.meta, { color: theme.text2, fontSize: 12 }]} numberOfLines={1}>
+            {msg.replySnippet.text}
+          </Text>
+        </View>
+      </View>
+    ) : null;
+
+  const renderMentions = () =>
+    msg.mentions.length > 0 ? (
+      <View style={styles.mentionRow}>
+        {msg.mentions.map((mention) => (
+          <Text key={mention} style={[type.meta, { color: theme.her, fontWeight: '700' }]}>
+            @{mention}
+          </Text>
+        ))}
+      </View>
+    ) : null;
+
+  const renderFailed = () =>
+    msg.status === 'failed' ? (
+      <View style={[styles.metaRow, { alignSelf: mine ? 'flex-end' : 'flex-start' }]}>
+        <Pressable
+          onPress={() => onRetry(msg)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="重发"
+          style={styles.metaAction}
+        >
+          <Ionicons name="refresh" size={13} color={theme.danger} />
+          <Text style={[type.meta, { color: theme.danger, fontSize: 11 }]}>重发</Text>
+        </Pressable>
+      </View>
+    ) : null;
+
+  // ── 表情包：无气泡底，120×120，长按仍可撤回 ──
+  if (msg.messageType === 'sticker') {
+    const local = stickerSource(msg.stickerId);
+    const stickerImg = local != null ? local : msg.localUri ? { uri: msg.localUri } : null;
+    return (
+      <View
+        style={[
+          styles.row,
+          { justifyContent: mine ? 'flex-end' : 'flex-start', marginTop: tail ? 10 : 3 },
+        ]}
+      >
+        {!mine ? (
+          <View style={styles.avatarCol}>
+            {showAvatar ? <PortraitAvatar cid={msg.characterId} name={msg.name} size={40} /> : null}
+          </View>
+        ) : null}
+        <View style={[styles.bubbleCol, { alignItems: mine ? 'flex-end' : 'flex-start' }]}>
+          {renderQuote()}
+          <Pressable
+            onLongPress={() => onLongPress(msg)}
+            delayLongPress={280}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="表情包"
+          >
+            {stickerImg ? (
+              <Image source={stickerImg} style={styles.sticker} resizeMode="contain" />
+            ) : (
+              <Ionicons name="happy-outline" size={48} color={theme.text3} />
+            )}
+          </Pressable>
+          {renderMentions()}
+          {renderFailed()}
+        </View>
+        {mine ? (
+          <View style={styles.avatarCol}>
+            {showAvatar ? <Image source={ME_AVATAR} style={styles.meAvatar} /> : null}
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
+  // ── 图片：圆角 4，最大 220×260，点击全屏预览 ──
+  if (msg.messageType === 'image') {
+    const source = resolveImageSource();
+    return (
+      <View
+        style={[
+          styles.row,
+          { justifyContent: mine ? 'flex-end' : 'flex-start', marginTop: tail ? 10 : 3 },
+        ]}
+      >
+        {!mine ? (
+          <View style={styles.avatarCol}>
+            {showAvatar ? <PortraitAvatar cid={msg.characterId} name={msg.name} size={40} /> : null}
+          </View>
+        ) : null}
+        <View style={[styles.bubbleCol, { alignItems: mine ? 'flex-end' : 'flex-start' }]}>
+          {renderQuote()}
+          <Pressable
+            onLongPress={() => onLongPress(msg)}
+            delayLongPress={280}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="图片"
+            onPress={() => source && setImagePreview(source)}
+          >
+            {source ? (
+              <Image source={source} style={styles.image} resizeMode="cover" />
+            ) : (
+              <View style={[styles.imagePlaceholder, { backgroundColor: theme.surface2 }]}>
+                <Ionicons name="image-outline" size={28} color={theme.text3} />
+              </View>
+            )}
+          </Pressable>
+          {msg.voiceText ? (
+            <Text style={[type.meta, styles.mediaCaption, { color: theme.text2 }]} numberOfLines={2}>
+              {msg.voiceText}
+            </Text>
+          ) : null}
+          {renderMentions()}
+          {renderFailed()}
+        </View>
+        {mine ? (
+          <View style={styles.avatarCol}>
+            {showAvatar ? <Image source={ME_AVATAR} style={styles.meAvatar} /> : null}
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
+  // ── 语音：播放 / 暂停 + 声波 + 时长，下方转写文本 ──
+  if (msg.messageType === 'voice') {
+    return (
+      <View
+        style={[
+          styles.row,
+          { justifyContent: mine ? 'flex-end' : 'flex-start', marginTop: tail ? 10 : 3 },
+        ]}
+      >
+        {!mine ? (
+          <View style={styles.avatarCol}>
+            {showAvatar ? <PortraitAvatar cid={msg.characterId} name={msg.name} size={40} /> : null}
+          </View>
+        ) : null}
+        <View style={[styles.bubbleCol, { alignItems: mine ? 'flex-end' : 'flex-start' }]}>
+          {renderQuote()}
+          <Pressable
+            onLongPress={() => onLongPress(msg)}
+            delayLongPress={280}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="语音"
+            onPress={toggleVoice}
+            style={[
+              styles.voiceBubble,
+              mine
+                ? { backgroundColor: theme.bubbleMe, borderColor: theme.bubbleMeBorder }
+                : { backgroundColor: theme.bubbleThem, borderColor: theme.bubbleThemBorder },
+            ]}
+          >
+            <Ionicons
+              name={playing ? 'pause' : 'volume-high'}
+              size={20}
+              color={mine ? theme.bubbleMeText : theme.bubbleThemText}
+            />
+            <View style={styles.waveBars}>
+              {VOICE_BARS.map((h, i) => (
+                <View
+                  key={i}
+                  style={[
+                    styles.waveBar,
+                    {
+                      height: 18 * h,
+                      backgroundColor: mine ? theme.bubbleMeText : theme.bubbleThemText,
+                    },
+                  ]}
+                />
+              ))}
+            </View>
+            <Text
+              style={[type.meta, styles.voiceDur, { color: mine ? theme.bubbleMeText : theme.bubbleThemText }]}
+            >
+              {formatDuration(voiceMedia?.duration_ms ?? msg.mediaDurationMs)}
+            </Text>
+          </Pressable>
+          {msg.voiceText ? (
+            <Text style={[type.meta, styles.mediaCaption, { color: theme.text2 }]} numberOfLines={2}>
+              {msg.voiceText}
+            </Text>
+          ) : null}
+          {renderMentions()}
+          {renderFailed()}
+        </View>
+        {mine ? (
+          <View style={styles.avatarCol}>
+            {showAvatar ? <Image source={ME_AVATAR} style={styles.meAvatar} /> : null}
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
+  // ── 视频：缩略占位 + 播放按钮 + 时长，点击弹层用 expo-video 播放 ──
+  if (msg.messageType === 'video') {
+    return (
+      <View
+        style={[
+          styles.row,
+          { justifyContent: mine ? 'flex-end' : 'flex-start', marginTop: tail ? 10 : 3 },
+        ]}
+      >
+        {!mine ? (
+          <View style={styles.avatarCol}>
+            {showAvatar ? <PortraitAvatar cid={msg.characterId} name={msg.name} size={40} /> : null}
+          </View>
+        ) : null}
+        <View style={[styles.bubbleCol, { alignItems: mine ? 'flex-end' : 'flex-start' }]}>
+          {renderQuote()}
+          <Pressable
+            onLongPress={() => onLongPress(msg)}
+            delayLongPress={280}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="视频"
+            onPress={() => msg.mediaId && setVideoMediaId(msg.mediaId)}
+          >
+            <View style={styles.videoThumb}>
+              <Ionicons name="play-circle" size={40} color="#FFFFFF" />
+              {msg.mediaDurationMs > 0 ? (
+                <Text style={styles.videoDur}>{formatDuration(msg.mediaDurationMs)}</Text>
+              ) : null}
+            </View>
+          </Pressable>
+          {msg.voiceText ? (
+            <Text style={[type.meta, styles.mediaCaption, { color: theme.text2 }]} numberOfLines={2}>
+              {msg.voiceText}
+            </Text>
+          ) : null}
+          {renderMentions()}
+          {renderFailed()}
+        </View>
+        {mine ? (
+          <View style={styles.avatarCol}>
+            {showAvatar ? <Image source={ME_AVATAR} style={styles.meAvatar} /> : null}
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
+  // ── 文本：原纸间气泡（尾巴 / 描边不破坏） ──
   return (
     <View
       style={[
@@ -74,9 +399,7 @@ export function MessageBubble({
     >
       {!mine ? (
         <View style={styles.avatarCol}>
-          {showAvatar ? (
-            <PortraitAvatar cid={msg.characterId} name={msg.name} size={40} />
-          ) : null}
+          {showAvatar ? <PortraitAvatar cid={msg.characterId} name={msg.name} size={40} /> : null}
         </View>
       ) : null}
 
@@ -87,19 +410,7 @@ export function MessageBubble({
           </Text>
         ) : null}
 
-        {msg.replySnippet && (msg.replySnippet.text || msg.replySnippet.sender) ? (
-          <View style={[styles.quote, { borderColor: theme.line, backgroundColor: theme.surface2 }]}>
-            <View style={[styles.quoteBar, { backgroundColor: theme.her }]} />
-            <View style={styles.quoteBody}>
-              <Text style={[type.meta, { color: theme.her, fontSize: 11.5 }]} numberOfLines={1}>
-                {msg.replySnippet.sender}
-              </Text>
-              <Text style={[type.meta, { color: theme.text2, fontSize: 12 }]} numberOfLines={1}>
-                {msg.replySnippet.text}
-              </Text>
-            </View>
-          </View>
-        ) : null}
+        {renderQuote()}
 
         {bubbles.map((part, i) => {
           const streaming = msg.streaming && i === lastIndex;
@@ -161,30 +472,53 @@ export function MessageBubble({
           );
         })}
 
-        {msg.mentions.length > 0 ? (
-          <View style={styles.mentionRow}>
-            {msg.mentions.map((mention) => (
-              <Text key={mention} style={[type.meta, { color: theme.her, fontWeight: '700' }]}>
-                @{mention}
-              </Text>
+        {/* 她的语音回复：文本气泡下方附一条可播放语音条（历史与 SSE 同字段） */}
+        {msg.voice ? (
+          <Pressable
+            onPress={toggleVoice}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={playing ? '停止播放语音' : '播放语音'}
+            style={[
+              styles.replyVoiceBar,
+              { backgroundColor: theme.bubbleThem, borderColor: theme.bubbleThemBorder },
+            ]}
+          >
+            <Ionicons name={playing ? 'pause' : 'play'} size={14} color={theme.bubbleThemText} />
+            {VOICE_BARS.map((h, i) => (
+              <View
+                key={`rv-${i}`}
+                style={[
+                  styles.waveBar,
+                  { height: 4 + Math.round(h * 10), backgroundColor: theme.bubbleThemText, opacity: playing ? 0.85 : 0.45 },
+                ]}
+              />
             ))}
-          </View>
+            <Text style={[type.meta, styles.voiceDur, { color: theme.bubbleThemText }]}>
+              {formatDuration(msg.voice.duration_ms)}
+            </Text>
+          </Pressable>
         ) : null}
 
-        {msg.status === 'failed' ? (
-          <View style={[styles.metaRow, { alignSelf: mine ? 'flex-end' : 'flex-start' }]}>
-            <Pressable
-              onPress={() => onRetry(msg)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="重发"
-              style={styles.metaAction}
-            >
-              <Ionicons name="refresh" size={13} color={theme.danger} />
-              <Text style={[type.meta, { color: theme.danger, fontSize: 11 }]}>重发</Text>
-            </Pressable>
-          </View>
+        {/* 她附带的表情包：文本之后单独一张，不套气泡底 */}
+        {msg.stickerId ? (
+          <Pressable
+            onLongPress={() => onLongPress(msg)}
+            delayLongPress={280}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="表情包"
+          >
+            <Image
+              source={stickerSource(msg.stickerId) ?? undefined}
+              style={styles.trailingSticker}
+              resizeMode="contain"
+            />
+          </Pressable>
         ) : null}
+
+        {renderMentions()}
+        {renderFailed()}
       </View>
 
       {mine ? (
@@ -192,7 +526,42 @@ export function MessageBubble({
           {showAvatar ? <Image source={ME_AVATAR} style={styles.meAvatar} /> : null}
         </View>
       ) : null}
+
+      {imagePreview ? (
+        <ImagePreviewModal source={imagePreview} onClose={() => setImagePreview(null)} />
+      ) : null}
+      {videoMediaId ? (
+        <VideoPlayerModal mediaId={videoMediaId} onClose={() => setVideoMediaId(null)} />
+      ) : null}
     </View>
+  );
+}
+
+/** 全屏图片预览：黑底，点按关闭 */
+function ImagePreviewModal({ source, onClose }: { source: MediaSource; onClose: () => void }) {
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={styles.previewBg} onPress={onClose}>
+        <Image source={source} style={styles.previewImage} resizeMode="contain" />
+      </Pressable>
+    </Modal>
+  );
+}
+
+/** 视频弹层：独立小组件持有 player，避免条件调用 hooks */
+function VideoPlayerModal({ mediaId, onClose }: { mediaId: string; onClose: () => void }) {
+  const player: VideoPlayer = useVideoPlayer(
+    { uri: mediaUrl(mediaId), headers: authHeaders() },
+    (p) => {
+      p.play();
+    },
+  );
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={styles.previewBg} onPress={onClose}>
+        <VideoView player={player} style={styles.previewVideo} nativeControls contentFit="contain" />
+      </Pressable>
+    </Modal>
   );
 }
 
@@ -212,6 +581,17 @@ const styles = StyleSheet.create({
   quoteBar: { width: 3, borderRadius: radius.pill },
   quoteBody: { flex: 1, paddingHorizontal: space.sm, paddingVertical: space.sm2, gap: 2 },
   bubblePress: { marginVertical: 2 },
+  replyVoiceBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    marginTop: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  trailingSticker: { width: 104, height: 104, marginTop: 4 },
   bubble: {
     paddingHorizontal: 12,
     paddingVertical: 9,
@@ -240,4 +620,41 @@ const styles = StyleSheet.create({
   metaAction: { flexDirection: 'row', alignItems: 'center', gap: 3, minHeight: 44, minWidth: 44, justifyContent: 'center' },
   tombRow: { alignItems: 'center', marginVertical: space.sm },
   systemRow: { paddingHorizontal: space.xxl, paddingVertical: 5 },
+
+  sticker: { width: 120, height: 120 },
+  image: { width: 220, height: 260, borderRadius: 4, maxWidth: '100%' },
+  imagePlaceholder: { width: 220, height: 260, borderRadius: 4, alignItems: 'center', justifyContent: 'center' },
+  mediaCaption: { marginTop: 4, maxWidth: 220 },
+  voiceBubble: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    maxWidth: 220,
+  },
+  waveBars: { flexDirection: 'row', alignItems: 'center', gap: 3, height: 18 },
+  waveBar: { width: 3, borderRadius: 2 },
+  voiceDur: { fontSize: 12, marginLeft: space.xs },
+  videoThumb: {
+    width: 220,
+    height: 150,
+    borderRadius: 4,
+    backgroundColor: '#2B2B2E',
+    alignItems: 'center',
+    justifyContent: 'center',
+    maxWidth: '100%',
+  },
+  videoDur: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
+    color: '#FFFFFF',
+    fontSize: 12,
+  },
+  previewBg: { flex: 1, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center' },
+  previewImage: { width: '92%', height: '86%' },
+  previewVideo: { width: '100%', height: '70%' },
 });

@@ -1,6 +1,7 @@
 /**
- * 通话页：轮次式语音（transport=sse-voice）。
- * 诚实标注：webrtc 恒为 false，这里只做「一句一停」的语音回合，不显示任何视频入口。
+ * 通话页：一句一停的轮次通话（transport=sse-voice）。
+ * 诚实标注：webrtc 恒为 false，输入是文字（无录音采集），服务端回 TTS 音频，
+ * 不显示任何视频入口。
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -154,6 +155,15 @@ export default function CallScreen({
             recalledBy: '',
             mentions: [],
             streaming: false,
+            messageType: 'text',
+            mediaId: null,
+            mediaMime: '',
+            mediaDurationMs: 0,
+            stickerId: null,
+            voiceText: t.text,
+            voice: null,
+            localUri: null,
+            localBase64: null,
           };
           return (
             <MessageBubble
