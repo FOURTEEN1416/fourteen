@@ -31,6 +31,8 @@
 
 ## 追加区（按时间倒序，新的在上）
 
+> **2026-12-18 连续长句分块修复（MainAgent，commit `71e8aee` 已 push + 部署生产）**：用户反馈「连续长句没有分块」；根因 `routes_chat.py:887` 先 `de_punctuate` 删光标点再 `plan_bubbles` → `_clauses` 只能把整段当单一超长 clause；`_pack` 1.5×hard_cap 不切、`plan_bubbles` 超条数用空格 join 成超长尾气泡；历史 `messageFromApp` 整段 `[msg.text]`。已改 `style.py`（`_split_long_clause` 均分拆块/关联词断点、长回复续拆硬上限 单聊 8 / 多人 4、尾碎片不超限合并、diversify 保留标点）、`routes_chat.py`（流式/非流式均用原文 `plan_bubbles(..., style=cfg)`）、`app/src/features/messages/model.ts`（历史按换行拆气泡）；新增 `tests/app_v1/test_bubble_chunking.py` 6 例 + jest 1 例；`pytest tests/app_v1` 152 passed、jest 58 passed、tsc 0；生产 health 200 + 实测 55 字无标点 → [30,25]；待最终 APK 重建含 model.ts + 实机补测长句分块。
+
 > **2026-11-22 23:55 认领登记（漂移告警所指窗口 = 本窗口，ZCode 审计+修复会话）**：本人即 11-21 一致性审计会话（dwfrun-8ff3816a），11-22 起按用户授权「完成研讨之后直接执行相关修复」在主检出直接施工——**未开 worktree、未先登记 BOARD，两次被共享暂存区夹带进主控提交，认领违规事实**。施工范围：淘汰清理批（users_routes 整删/app_factory 装配/chat、memory、misc、wechat_routes、wechat_channel_routes、sticker_routes、storyline_routes、training_routes 切除 + 前端 wechat.ts、StorylineIndicator.tsx 整删与死封装收口）+ UX 修复批（扫码双发防重/失败置错误态、StorylineEditor ConfirmDialog、collect-config admin 预取守卫、enrich 错误中文化、复制反馈、文案对齐五处、CreateRole StrictMode cancelledRef 真修、内置卡名、同名卡 ID 尾缀）。**处置**：① 本登记即时补录；② 主检出当前仅本窗活跃（v1.75 已收尾部署 @ 2e1989f9），后续提交一律**路径限定 git add**、同帧提交，自担接线原子性；③ 全量八块门禁完成后立即整批提交清空工作树，不留跨窗在制品。前端门已过（tsc 0 / vitest 287 全绿 / ruff 0），定向 138 全绿。
 
 > 跨窗信息只追加新条目；**已完成批次的历史条目不在此保留**——唯一留痕处是 `LOG.md`（只追加不覆盖），删除与决策分别见 `DELETION_LOG.md` / `DECISION_LEDGER.md`，git 历史可追回。（2026-09-29 默默裁决：只追加不覆盖的特权仅归 LOG.md，本板 09-14~09-28 历史条目已清空。）

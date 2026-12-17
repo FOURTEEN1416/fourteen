@@ -7,6 +7,14 @@
 
 ---
 
+## 2026-12-18 连续长句分块修复已部署生产（追加）
+
+- commit `71e8aee` 已 push 并部署：生产 ff-only 到 `71e8aee` → `systemctl restart ai-girlfriend` → `/api/health` 200。
+- 服务器 `.venv-cpu` 直接运行已部署 `style.plan_bubbles`：55 字无标点 → `[30,25]`；带标点 48 字 → `[28,4]`；`routes_chat.py:892` 已是 `plan_bubbles(diversified, style=cfg)`（不再先 de_punctuate）。
+- 已回流记忆：`memory/projects/ai-girlfriend/bubble-chunking-fix-2026-12-18.md` + `MEMORY.md` 索引 + 长期记忆 `p1_ARqMm_ExTB4` + `docs/board/BOARD.md` 追加区；待最终 APK 以最新 `app/src` 重建（含 `model.ts` 历史多气泡）并实机补测长句分块。
+
+---
+
 ## 2026-12-18 修复「连续长句没有分块」（BFF 分块链 + 历史多气泡）
 
 - **反馈**：用户指出 App 聊天里连续长句仍没有分块（一段多句/无标点长回复落成一两条超长气泡）。
