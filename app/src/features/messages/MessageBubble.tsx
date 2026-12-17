@@ -252,6 +252,9 @@ export function MessageBubble({
               </View>
             )}
           </Pressable>
+          {imagePreview ? (
+            <ImagePreviewModal source={imagePreview} onClose={() => setImagePreview(null)} />
+          ) : null}
           {msg.voiceText ? (
             <Text style={[type.meta, styles.mediaCaption, { color: theme.text2 }]} numberOfLines={2}>
               {msg.voiceText}
@@ -372,6 +375,9 @@ export function MessageBubble({
               ) : null}
             </View>
           </Pressable>
+          {videoMediaId ? (
+            <VideoPlayerModal mediaId={videoMediaId} onClose={() => setVideoMediaId(null)} />
+          ) : null}
           {msg.voiceText ? (
             <Text style={[type.meta, styles.mediaCaption, { color: theme.text2 }]} numberOfLines={2}>
               {msg.voiceText}
