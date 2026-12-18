@@ -7,6 +7,16 @@
 
 ---
 
+## 2026-12-18 MOSS 多模态接入脚手架 + 旧供应商配置物理清除
+
+- **触发**：用户要求先搭好 MOSS 脚手架，待申请 `MOSS_API_KEY` 后做 A/B 实测；同时把旧 `nex-n2.6` 供应商残留物理清除。
+- **脚手架（commit `3632bd9`）**：新增 `multimodal/moss_client.py`（`MossConfig` / `MossVLClient` / `MossMediaSource` / `MossVLResult`：`POST /v1/files` 上传 + `POST /v1/responses`，媒体数量/混传校验、HTTP 错误映射、`incomplete` 解析）、`multimodal/moss_realtime.py`（`MossVLRealtimeClient`：VL-Realtime WebSocket 握手/配置/逐帧背压/增量文本；`FrameRing`）、`multimodal/moss_live.py`（MOSS-Live-1.1 事件与二进制包构造、`MossLiveSession` connect/configure/send/close、`probe_live`）、`multimodal/moss_ab.py`（`check` / `image` / `video` / `vl-realtime` / `live-probe` CLI + `describe_*_bytes`）、`tests/app_v1/test_moss_scaffold.py` 8 例（MockTransport + 假 WebSocket，全离线）、文档 `docs/app/2026-12-18-MOSS接入脚手架.md`；`.env.example` 增 MOSS 环境变量占位。
+- **旧供应商物理清除**：`config/llm_providers.json` 删除整个 provider 块；`config/system.yaml` 删除两处说明注释；`llm_provider/multi_provider_gateway.py` 删环境变量映射；`api/routers/llm_providers_routes.py` `_PRESET_KEYS` 去键；`README.md`、`docs/HANDOFF_REPORT.md`、`docs/RULES-ENFORCEMENT.md`、`.env.example` 同步删段；本地与生产 `.env` 中相关行物理删除（各 2 行）；`tests/rules/test_provider_chain_contract.py` 改为断言配置/链均无该 provider。本地与生产仓库同步到 `3632bd9`（未重启生产服务）。
+- **门禁（新鲜实跑）**：`pytest tests/app_v1/test_moss_scaffold.py tests/rules/test_provider_chain_contract.py -q` **9 passed**；`pytest tests/rules -q` **36 passed**；ruff 全过；无 Key 时 `python -m multimodal.moss_ab check` 返回 `missing_api_key`（退出码 2）不发网络请求。
+- **待办**：用户申请 `MOSS_API_KEY` 后写入服务端 `.env`，跑 `check / image / video / vl-realtime / live-probe` 与现有视觉/通话链路做 A/B 实测，再决定是否接线切换默认。
+
+---
+
 ## 2026-12-18 多模态 1.5.1 交付（通话语音全链 / 历史分块 / 视频 5–8 帧 / 实机全项复测 · APK 1.5.1）
 
 - **范围**：按用户批注「不许改注释掩盖未实现、要补功能、污染注释死代码物理删除」，把 1.5.0 遗留逐项落地；契约 `docs/app/contracts/02-app-v1-rest.md` §2.12、`08-multimodal-messages.md`；交付文档 `docs/app/2026-12-18-多模态消息-1.5.1.md`。
