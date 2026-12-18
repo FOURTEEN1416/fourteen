@@ -1,8 +1,8 @@
 /**
- * 语音通话全屏页（1.6.0 重做）。
+ * 语音通话全屏页（1.6.0 重做，纸间浅色）。
  *
- * 深色渐变氛围：居中大头像 + 光晕，角色名 / 真实计时 / 状态文案；
- * 底部圆形控制（免提 / 静音 / 挂断），键盘图标展开收起式输入条；
+ * 纸间浅色氛围：居中大头像 + 暖色光晕，角色名 / 真实计时 / 状态文案；
+ * 底部圆形控制（免提 / 静音 / 挂断 / 键盘），键盘图标展开收起式输入条；
  * 自动通话循环由 useCallLoop 驱动（VAD → 上传 → SSE 段流 → 顺序播放 → 回到监听）。
  */
 
@@ -18,9 +18,10 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { PaperBackdrop } from '../../components/PaperBackdrop';
+import { useTheme } from '../../theme/ThemeProvider';
 import { formatClock } from './callLoopUtils';
 import { useCallLoop, type CallPhase } from './useCallLoop';
 import { PortraitAvatar } from './PortraitAvatar';
@@ -43,6 +44,7 @@ const STATUS_TEXT: Record<CallPhase, string> = {
 
 export default function CallScreen({ cid, title, onBack }: CallScreenProps) {
   const loop = useCallLoop({ cid, mode: 'audio' });
+  const { theme, type } = useTheme();
   const [text, setText] = useState('');
   const [inputOpen, setInputOpen] = useState(false);
   const glow = useRef(new Animated.Value(0)).current;
@@ -83,8 +85,8 @@ export default function CallScreen({ cid, title, onBack }: CallScreenProps) {
   const speaking = loop.phase === 'speaking';
 
   return (
-    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
-      <LinearGradient colors={['#17101F', '#241729', '#100C15']} style={styles.bg} />
+    <SafeAreaView style={[styles.root, { backgroundColor: theme.bg }]} edges={['top', 'bottom']}>
+      <PaperBackdrop />
 
       <KeyboardAvoidingView
         style={styles.flex}
@@ -97,43 +99,49 @@ export default function CallScreen({ cid, title, onBack }: CallScreenProps) {
               style={[
                 styles.halo,
                 {
-                  opacity: glow.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0.7] }),
+                  backgroundColor: theme.her,
+                  opacity: glow.interpolate({ inputRange: [0, 1], outputRange: [0.14, 0.26] }),
                   transform: [{ scale: glow.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] }) }],
                 },
               ]}
             />
             <PortraitAvatar cid={cid} name={title} size={176} />
-            <Text style={styles.name} numberOfLines={1}>
+            <Text style={[styles.name, type.title, { color: theme.text }]} numberOfLines={1}>
               {title}
             </Text>
-            <Text style={styles.status} numberOfLines={1}>
+            <Text style={[styles.status, type.meta, { color: theme.text2 }]} numberOfLines={1}>
               {statusText}
             </Text>
-            <Text style={styles.clock}>{formatClock(loop.totalMs)}</Text>
+            <Text style={[styles.clock, type.meta, { color: theme.text3 }]}>{formatClock(loop.totalMs)}</Text>
           </View>
 
           {/* 字幕浮层：她的最新回复居中偏下，我的转写右对齐 */}
           <View style={styles.subtitleLayer} pointerEvents="none">
             {loop.herText ? (
-              <Text style={styles.herCaption} numberOfLines={2}>
+              <Text style={[styles.herCaption, type.body, { color: theme.text2 }]} numberOfLines={2}>
                 {loop.herText}
               </Text>
             ) : null}
             {loop.myText ? (
-              <Text style={styles.myCaption} numberOfLines={2}>
+              <Text style={[styles.myCaption, type.meta, { color: theme.text3 }]} numberOfLines={2}>
                 {loop.myText}
               </Text>
             ) : null}
           </View>
 
           {loop.error ? (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorText} numberOfLines={2}>
+            <View
+              style={[
+                styles.errorBanner,
+                { backgroundColor: `${theme.danger}1A`, borderColor: `${theme.danger}66` },
+              ]}
+            >
+              <Text style={[styles.errorText, type.meta, { color: theme.danger }]} numberOfLines={2}>
                 {loop.error.message}
               </Text>
               {loop.error.retryable ? (
                 <Pressable onPress={() => void loop.retry()} hitSlop={8} accessibilityRole="button">
-                  <Text style={styles.errorRetry}>重试</Text>
+                  <Text style={[styles.errorRetry, type.meta, { color: theme.her, fontWeight: '600' }]}>重试</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -145,12 +153,17 @@ export default function CallScreen({ cid, title, onBack }: CallScreenProps) {
               hitSlop={10}
               accessibilityRole="button"
               accessibilityLabel={loop.speakerOn ? '关闭免提' : '开启免提'}
-              style={[styles.control, loop.speakerOn ? styles.controlActive : styles.controlIdle]}
+              style={[
+                styles.control,
+                loop.speakerOn
+                  ? { backgroundColor: theme.accentSoft, borderColor: theme.accent }
+                  : { backgroundColor: theme.surfaceGlass, borderColor: theme.line },
+              ]}
             >
               <Ionicons
                 name={loop.speakerOn ? 'volume-high' : 'volume-mute-outline'}
                 size={24}
-                color="#FFFFFF"
+                color={loop.speakerOn ? theme.accent : theme.text2}
               />
             </Pressable>
 
@@ -159,9 +172,18 @@ export default function CallScreen({ cid, title, onBack }: CallScreenProps) {
               hitSlop={10}
               accessibilityRole="button"
               accessibilityLabel={loop.muted ? '取消静音' : '静音'}
-              style={[styles.control, loop.muted ? styles.controlMuted : styles.controlIdle]}
+              style={[
+                styles.control,
+                loop.muted
+                  ? { backgroundColor: theme.surface2, borderColor: theme.danger }
+                  : { backgroundColor: theme.surfaceGlass, borderColor: theme.line },
+              ]}
             >
-              <Ionicons name={loop.muted ? 'mic-off' : 'mic'} size={24} color="#FFFFFF" />
+              <Ionicons
+                name={loop.muted ? 'mic-off' : 'mic'}
+                size={24}
+                color={loop.muted ? theme.danger : theme.text2}
+              />
             </Pressable>
 
             <Pressable
@@ -169,9 +191,9 @@ export default function CallScreen({ cid, title, onBack }: CallScreenProps) {
               hitSlop={10}
               accessibilityRole="button"
               accessibilityLabel="挂断"
-              style={styles.hangup}
+              style={[styles.hangup, { backgroundColor: theme.danger }]}
             >
-              <Ionicons name="call" size={28} color="#FFFFFF" />
+              <Ionicons name="call" size={28} color="#FFFDF9" />
             </Pressable>
 
             <Pressable
@@ -179,9 +201,18 @@ export default function CallScreen({ cid, title, onBack }: CallScreenProps) {
               hitSlop={10}
               accessibilityRole="button"
               accessibilityLabel="文字输入"
-              style={[styles.control, inputOpen ? styles.controlActive : styles.controlIdle]}
+              style={[
+                styles.control,
+                inputOpen
+                  ? { backgroundColor: theme.accentSoft, borderColor: theme.accent }
+                  : { backgroundColor: theme.surfaceGlass, borderColor: theme.line },
+              ]}
             >
-              <Ionicons name="keypad-outline" size={24} color="#FFFFFF" />
+              <Ionicons
+                name="keypad-outline"
+                size={24}
+                color={inputOpen ? theme.accent : theme.text2}
+              />
             </Pressable>
           </View>
 
@@ -191,14 +222,19 @@ export default function CallScreen({ cid, title, onBack }: CallScreenProps) {
                 value={text}
                 onChangeText={setText}
                 placeholder="说点什么…"
-                placeholderTextColor="rgba(255,255,255,0.5)"
-                style={styles.input}
+                placeholderTextColor={theme.text3}
+                style={[styles.input, type.body, { color: theme.text, backgroundColor: theme.surface2 }]}
                 multiline
                 returnKeyType="send"
                 onSubmitEditing={submitText}
               />
-              <Pressable onPress={submitText} hitSlop={8} accessibilityRole="button" style={styles.sendBtn}>
-                <Ionicons name="send" size={18} color="#FFFFFF" />
+              <Pressable
+                onPress={submitText}
+                hitSlop={8}
+                accessibilityRole="button"
+                style={[styles.sendBtn, { backgroundColor: theme.accentSoft }]}
+              >
+                <Ionicons name="send" size={18} color={theme.accent} />
               </Pressable>
             </View>
           ) : null}
@@ -209,8 +245,7 @@ export default function CallScreen({ cid, title, onBack }: CallScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#100C15' },
-  bg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  root: { flex: 1 },
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14 },
   halo: {
@@ -218,11 +253,10 @@ const styles = StyleSheet.create({
     width: 240,
     height: 240,
     borderRadius: 120,
-    backgroundColor: '#8A4F39',
   },
-  name: { color: '#FFFFFF', fontSize: 22, fontWeight: '600', letterSpacing: 1 },
-  status: { color: 'rgba(255,255,255,0.68)', fontSize: 14 },
-  clock: { color: 'rgba(255,255,255,0.5)', fontSize: 13, fontVariant: ['tabular-nums'] },
+  name: { fontSize: 22, fontWeight: '600', letterSpacing: 1 },
+  status: { fontSize: 14 },
+  clock: { fontSize: 13, fontVariant: ['tabular-nums'] },
   subtitleLayer: {
     position: 'absolute',
     left: 24,
@@ -232,13 +266,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   herCaption: {
-    color: 'rgba(255,255,255,0.78)',
     fontSize: 15,
     textAlign: 'center',
     maxWidth: '90%',
   },
   myCaption: {
-    color: 'rgba(255,255,255,0.5)',
     fontSize: 13,
     textAlign: 'right',
     alignSelf: 'flex-end',
@@ -255,12 +287,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 12,
-    backgroundColor: 'rgba(224,106,106,0.16)',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(224,106,106,0.5)',
   },
-  errorText: { flex: 1, color: '#F2B6B6', fontSize: 13 },
-  errorRetry: { color: '#FFFFFF', fontWeight: '600', fontSize: 13 },
+  errorText: { flex: 1, fontSize: 13 },
+  errorRetry: { fontSize: 13 },
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -276,14 +306,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
   },
-  controlIdle: { backgroundColor: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.18)' },
-  controlActive: { backgroundColor: 'rgba(201,132,87,0.35)', borderColor: 'rgba(201,132,87,0.55)' },
-  controlMuted: { backgroundColor: 'rgba(224,106,106,0.3)', borderColor: 'rgba(224,106,106,0.5)' },
   hangup: {
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: '#E5484D',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -299,15 +325,12 @@ const styles = StyleSheet.create({
     minHeight: 42,
     paddingHorizontal: 14,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    color: '#FFFFFF',
     fontSize: 15,
   },
   sendBtn: {
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: 'rgba(201,132,87,0.4)',
     alignItems: 'center',
     justifyContent: 'center',
   },

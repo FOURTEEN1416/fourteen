@@ -14,6 +14,8 @@ from typing import Any
 
 import httpx
 
+from utils.reply_sanitizer import ReasoningFilter, clean_reasoning
+
 from .llm_gateway import ModelRegistry, ProviderError
 
 try:
@@ -261,7 +263,7 @@ class OpenAICompatibleProvider:
                 )
             if entry:
                 entry.mark_success()
-            return "".join(parts).strip()
+            return clean_reasoning("".join(parts))
         if HAS_METRICS:
             record_error("llm", type(err).__name__)
         if entry:
@@ -327,7 +329,7 @@ class OpenAICompatibleProvider:
             data = resp.json()
             message = data["choices"][0]["message"]
             return {
-                "content": message.get("content", ""),
+                "content": clean_reasoning(message.get("content", "")),
                 "tool_calls": message.get("tool_calls"),
             }
         except Exception as e:  # noqa: BLE001
@@ -421,7 +423,7 @@ class OpenAICompatibleProvider:
                 model_name=model_name, stream=False, ok=True,
                 elapsed_s=time.perf_counter() - start,
             )
-            return content.strip()
+            return clean_reasoning(content)
         except Exception as e:  # noqa: BLE001
             self._capture_retry_after_hint(e)
             if HAS_METRICS:
@@ -454,6 +456,7 @@ class OpenAICompatibleProvider:
         first_token_time = None
         emitted = False
         start = time.perf_counter()
+        flt = ReasoningFilter()
         stream_kwargs: dict[str, Any] = {}
         if timeout:
             stream_kwargs["timeout"] = httpx.Timeout(float(timeout), connect=10.0)
@@ -479,15 +482,22 @@ class OpenAICompatibleProvider:
                             )
                         try:
                             delta = chunk["choices"][0]["delta"]
+                            # reasoning_content / reasoning 是模型内部思考字段，整段丢弃。
                             if "content" in delta and delta["content"]:
-                                if first_token_time is None:
-                                    first_token_time = time.perf_counter()
-                                    if first_token_time - start > 3.0:
-                                        logger.warning("[%s] Stream first token timeout (>3s)", self.provider_name)
-                                emitted = True
-                                yield delta["content"]
+                                safe = flt.feed(str(delta["content"]))
+                                if safe:
+                                    if first_token_time is None:
+                                        first_token_time = time.perf_counter()
+                                        if first_token_time - start > 3.0:
+                                            logger.warning("[%s] Stream first token timeout (>3s)", self.provider_name)
+                                    emitted = True
+                                    yield safe
                         except (KeyError, IndexError):
                             continue
+                tail = flt.finish()
+                if tail:
+                    emitted = True
+                    yield tail
             self._log_call_outcome(
                 model_name=model_name, stream=True, ok=True,
                 elapsed_s=time.perf_counter() - start,
@@ -549,7 +559,7 @@ class OpenAICompatibleProvider:
                     )
                 entry.mark_success()
                 logger.info("[%s] Fallback: %s → %s succeeded", self.provider_name, self.model, entry.name)
-                return content.strip()
+                return clean_reasoning(content)
             except Exception as e:  # noqa: BLE001
                 entry.mark_failed()
                 logger.warning(

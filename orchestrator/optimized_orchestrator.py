@@ -326,6 +326,18 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             args = json.loads(args_raw) if isinstance(args_raw, str) else dict(args_raw)
         except (TypeError, ValueError, json.JSONDecodeError):
             args = {}
+        # 用户级插件开关：被关闭的工具直接拒绝执行，不进调度器。
+        if name in tool_gate.disabled_tool_names(session_key):
+            logger.info(
+                "[tool_gate] 工具已被用户关闭 session=%s tool=%s", session_key, name
+            )
+            return {
+                "name": name,
+                "tool": name,
+                "success": False,
+                "result": {"success": False, "error": "plugin_disabled", "data": None},
+                "call_id": call_id,
+            }
         if name == "send_voice":
             if isinstance(voice_decision, dict):
                 voice_decision["requested"] = True
@@ -487,13 +499,17 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             tool_list = list(tools.registry.get_tools_by_permission(affinity_level))
         except Exception:  # noqa: BLE001
             return "", False
+        # 用户级插件开关：被关闭的工具不露出；语音条也随 voice 开关控制。
+        tool_list = tool_gate.filter_tool_defs(session_key, tool_list)
         if not tool_list:
             return "", False
-        try:
-            from orchestrator import tool_gate as _tg
-            tool_list.append(_tg.SEND_VOICE_TOOL)
-        except Exception:  # noqa: BLE001
-            pass
+        if tool_gate.is_tool_allowed(session_key, "send_voice"):
+            try:
+                from orchestrator import tool_gate as _tg
+
+                tool_list.append(_tg.SEND_VOICE_TOOL)
+            except Exception:  # noqa: BLE001
+                pass
         built_messages: list | None = None
         used = False
         content = ""
@@ -652,11 +668,18 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                         review_system + extra_rule if extra_rule else review_system
                     ),
                     history=history or [],
-                    tools=[
-                        *tools.registry.get_tools_by_permission(affinity_level),
-                        tool_gate.ASK_USER_TOOL,
-                        tool_gate.SEND_VOICE_TOOL,
-                    ],
+                    tools=tool_gate.filter_tool_defs(
+                        session_key,
+                        [
+                            *tools.registry.get_tools_by_permission(affinity_level),
+                            tool_gate.ASK_USER_TOOL,
+                        ]
+                        + (
+                            [tool_gate.SEND_VOICE_TOOL]
+                            if tool_gate.is_tool_allowed(session_key, "send_voice")
+                            else []
+                        ),
+                    ),
                     temperature=0.3,
                     max_tokens=1024,
                 )

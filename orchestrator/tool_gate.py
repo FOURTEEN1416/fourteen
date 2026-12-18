@@ -304,6 +304,63 @@ def limit_tool_calls(
         seen[name] = seen.get(name, 0) + 1
         kept.append(tc)
     return kept
+# ── 用户级插件 / 能力开关门控（1.7.0 设置页）─────────────────────────────
+# 插件 id → 该插件名下真实注册的工具名；开关关闭时这些工具不进 LLM 工具表，
+# 调度侧也直接拒绝执行。状态读 app_settings 按 user_id 隔离。
+PLUGIN_TOOL_NAMES: dict[str, frozenset[str]] = {
+    "weather": frozenset({"weather"}),
+    "search": frozenset({"search", "web_summary", "character_card"}),
+    "calendar": frozenset({"calendar", "calculator", "time_awareness"}),
+    "reminder": frozenset({"set_reminder", "query_reminders", "manage_reminder", "scheduler"}),
+    "voice": frozenset({"send_voice"}),
+}
+
+_MODULE_PLUGIN_PREFIX = "module_"
+
+
+def _user_id_from_session(session_key: str) -> int | None:
+    from utils.session_key import owner_of
+
+    return owner_of(str(session_key or ""))
+
+
+def disabled_tool_names(session_key: str) -> set[str]:
+    """当前会话所属用户被关闭的工具名集合；归属无法识别时不拦截。"""
+    uid = _user_id_from_session(session_key)
+    if uid is None:
+        return set()
+    from api.app_v1 import store
+
+    blocked: set[str] = set()
+    for plugin, tools in PLUGIN_TOOL_NAMES.items():
+        if not store.is_plugin_enabled(uid, plugin):
+            blocked.update(tools)
+    return blocked
+
+
+def is_tool_allowed(session_key: str, tool_name: str) -> bool:
+    return str(tool_name) not in disabled_tool_names(session_key)
+
+
+def filter_tool_defs(
+    session_key: str, tool_defs: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """按用户开关过滤 OpenAI function 工具表；被关闭的工具不露出。"""
+    blocked = disabled_tool_names(session_key)
+    kept: list[dict[str, Any]] = []
+    for td in tool_defs:
+        fn = td.get("function", {}) if isinstance(td, dict) else {}
+        name = fn.get("name", "") if isinstance(fn, dict) else ""
+        if name not in blocked:
+            kept.append(td)
+    return kept
+
+
+def module_plugin_id(module_id: str) -> str:
+    """config/modules 模块 id → 设置页插件 id（module_call / module_note …）。"""
+    return f"{_MODULE_PLUGIN_PREFIX}{str(module_id or '').strip()}"
+
+
 def wrap_tool_results(
     results: list[dict[str, Any]] | None,
     chars_max: int | None = None,

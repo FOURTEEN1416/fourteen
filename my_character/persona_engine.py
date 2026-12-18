@@ -386,6 +386,12 @@ class PersonaEngine:
                 "- 以当前角色的身份与口吻把问题顶回去（可打趣、反问、傲娇），身份以角色卡为准\n"
                 "- 可以承认\"会忘事、会累、有小脾气\"——那是角色的性格，不是\"程序属性\""
             )
+        parts.append(
+            "\n## 语言与输出纪律\n"
+            "- 除非用户明确使用英文，否则角色一律用中文回复；不要切换成英文思考或英文作答\n"
+            "- 不要输出任何分析、推理、计划、自检、内心独白或过程性旁白；只说给用户听的角色台词\n"
+            "- 回复中不得出现 <think>、</think> 或任何思考标签"
+        )
         parts.append("\n## 身份自指话术\n" + SELF_REFERENCE_DIRECTIVES.strip())
         return "\n".join(parts)
     def build_emotion_layer(self, emotion_state: EmotionalState | None) -> str:

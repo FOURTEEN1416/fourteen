@@ -1388,6 +1388,18 @@ class ProactiveScheduler:
             project_profile_for,
         )
         from speaker import ThreadState
+
+        # 用户级「主动搭话」开关：关闭则本轮不做主动决策、不发消息。
+        from utils.session_key import owner_of as _owner_of
+
+        _puid = _owner_of(str(user_key))
+        if _puid is not None:
+            from api.app_v1 import store as _app_store
+
+            if not _app_store.is_plugin_enabled(_puid, "proactive"):
+                self._emit_skip_event_daily(str(user_key), "plugin_disabled")
+                logger.debug("proactive 被用户开关关闭，跳过 user=%s", user_key)
+                return
         if _deliver_circuit_enabled() and self._deliver_circuit_active(str(user_key)):
             self._emit_skip_event_daily(str(user_key), "deliver_circuit_open")
             logger.debug(

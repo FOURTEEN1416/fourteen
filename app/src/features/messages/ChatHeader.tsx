@@ -26,8 +26,8 @@ export function ChatHeader({ title, subtitle, showCall, onBack, onOpenCall }: Ch
       style={[
         styles.bar,
         {
-          // 1.4.5 顶栏＝一条半透明纸带（压住纸纹、底发丝线），与内容和纸面柔和衔接；墨色夜间仍用实底
-          backgroundColor: theme.name === 'ink' ? theme.bg : cover.barVellum,
+          // 1.4.5 顶栏＝一条半透明纸带（压住纸纹、底发丝线），与内容和纸面柔和衔接
+          backgroundColor: cover.barVellum,
           borderBottomColor: theme.line,
         },
       ]}

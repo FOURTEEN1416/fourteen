@@ -45,6 +45,7 @@ from api.app_v1.routes_chat import (
 from api.database import User
 from multimodal import moss_bridge
 from multimodal.moss_client import MossError
+from utils.reply_sanitizer import ReasoningFilter, clean_reasoning
 
 logger = logging.getLogger("api.app_v1.routes_calls")
 
@@ -269,6 +270,7 @@ async def call_turn(call_id: str, body: CallTurnBody, user: User = Depends(deps.
             live_result = None
 
     if live_result is not None:
+        live_result.reply = clean_reasoning(live_result.reply)
         reply = live_result.reply
         live_transcript = live_result.transcript or text or "语音消息"
         voice_payload = _save_live_voice(uid_id, live_result) or {}
@@ -331,7 +333,7 @@ async def call_turn(call_id: str, body: CallTurnBody, user: User = Depends(deps.
         ) from exc
     llm_ms = int((time.perf_counter() - t_llm) * 1000)
 
-    reply = str((result or {}).get("reply") or "").strip()
+    reply = clean_reasoning(str((result or {}).get("reply") or ""))
     emotion = str(((result or {}).get("emotion") or {}).get("label") or "")
     await asyncio.to_thread(store.bump_call_turn, uid_id, call_id)
 
@@ -416,6 +418,7 @@ async def call_turn_stream(
                     live_result = None
 
             if live_result is not None:
+                live_result.reply = clean_reasoning(live_result.reply)
                 reply_final = live_result.reply
                 live_transcript = live_result.transcript or text or "语音消息"
                 timings["asr_ms"] = 0
@@ -482,6 +485,7 @@ async def call_turn_stream(
             )
             t_llm = time.perf_counter()
             pending = ""
+            reply_flt = ReasoningFilter()
             index = 0
             interrupted = False
 
@@ -534,7 +538,8 @@ async def call_turn_stream(
                             continue
                         if "llm_first_token_ms" not in timings:
                             timings["llm_first_token_ms"] = int((time.perf_counter() - t_llm) * 1000)
-                        pending += piece
+                        safe = reply_flt.feed(piece)
+                        pending += safe
                         while True:
                             chunk, rest = _take_stream_piece(pending)
                             if not chunk:
@@ -543,7 +548,7 @@ async def call_turn_stream(
                             for seg in await _speak(chunk):
                                 yield _sse({"type": "segment", **seg, "timings": timings})
                     elif etype == "done":
-                        reply_final = str(event.get("reply") or reply_final)
+                        reply_final = clean_reasoning(str(event.get("reply") or reply_final))
                         emotion_label = _emotion_label(event.get("emotion")) or emotion_label
                         if "llm_first_token_ms" not in timings:
                             timings["llm_first_token_ms"] = int((time.perf_counter() - t_llm) * 1000)
@@ -559,9 +564,14 @@ async def call_turn_stream(
                     user_id=uid_id,
                     voice_mode=True,
                 )
-                reply_final = str((result or {}).get("reply") or "")
+                reply_final = clean_reasoning(str((result or {}).get("reply") or ""))
                 emotion_label = _emotion_label((result or {}).get("emotion"))
                 timings["llm_first_token_ms"] = int((time.perf_counter() - t_llm) * 1000)
+            tail = reply_flt.finish()
+            if tail:
+                pending += tail
+            if not reply_final:
+                reply_final = clean_reasoning(pending)
             if pending and not interrupted:
                 for seg in await _speak(pending):
                     yield _sse({"type": "segment", **seg, "timings": timings})

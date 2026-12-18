@@ -1,5 +1,5 @@
 /**
- * tokens.ts —— 设计系统唯一色值 / 尺寸来源（纸白 daylight · 夜间 ink · 浅纸 paper）。
+ * tokens.ts —— 设计系统唯一色值 / 尺寸来源（纸白 daylight · 浅纸 paper；全 App 不提供深色主题）。
  *
  * 【铁律】这是全 App 唯一色值来源，组件不得硬编码 #RRGGBB / rgba()；
  * 颜色、字号、行高、圆角、行高、间距、阴影一律从本文件导出。
@@ -12,7 +12,7 @@
 
 import { Platform, StyleSheet, TextStyle } from 'react-native';
 
-export type ThemeName = 'daylight' | 'ink' | 'paper';
+export type ThemeName = 'daylight' | 'paper';
 
 export interface Theme {
   // ---- 契约 §1 冻结字段（新） ----
@@ -103,48 +103,6 @@ export const themes: Record<ThemeName, Theme> = {
     shadow: 'rgba(45,43,39,0.14)',
     glowA: 'rgba(255,255,255,0)',
     glowB: 'rgba(255,255,255,0)',
-  },
-  ink: {
-    name: 'ink',
-    // 契约 §1：夜间
-    bg: '#0E0F11',
-    surface: '#17181B',
-    surface2: '#1F2126',
-    text: '#F2EDE4',
-    text2: '#A8A29A',
-    text3: '#7C7871',
-    line: '#26282D',
-    accent: '#C98457',
-    her: '#C98457',
-    danger: '#E06A6A',
-    overlay: 'rgba(0,0,0,0.58)',
-    chatBgTint: 'rgba(255,255,255,0.03)',
-    // 兼容旧字段
-    bgTop: '#121316',
-    bgBottom: '#0B0C0E',
-    surfaceAlt: '#1F2126',
-    surfaceRaised: '#24262B',
-    surfaceGlass: 'rgba(23,24,27,0.84)',
-    textDim: '#A8A29A',
-    brand: '#C98457',
-    brandSoft: 'rgba(63,174,114,0.16)',
-    accentSoft: 'rgba(63,174,114,0.16)',
-    bubbleMe: '#2C5143',
-    bubbleMeAlt: '#224137',
-    bubbleMeBorder: '#224137',
-    bubbleMeSolid: '#2C5143',
-    bubbleMeText: '#F4FAF5',
-    bubbleThem: '#1B2025',
-    bubbleThemBorder: '#26282D',
-    bubbleThemSolid: '#1B2025',
-    bubbleThemText: '#F0ECE5',
-    hair: '#26282D',
-    borderStrong: 'rgba(255,255,255,0.18)',
-    success: '#7BC49A',
-    warning: '#E0A45E',
-    shadow: 'rgba(0,0,0,0.50)',
-    glowA: 'rgba(201,132,87,0.20)',
-    glowB: 'rgba(63,174,114,0.16)',
   },
   paper: {
     name: 'paper',
@@ -400,7 +358,7 @@ export function typeScale(scale: number): TypeScale {
   };
 }
 
-// ---- 阴影：list / card / pressed 三档；夜间整体降低透明度 ----
+// ---- 阴影：list / card / pressed 三档（仅浅色纸面） ----
 export type ShadowKind = 'list' | 'card' | 'pressed';
 
 export interface ShadowToken {
@@ -411,18 +369,7 @@ export interface ShadowToken {
   elevation: number;
 }
 
-export function shadow(kind: ShadowKind, dark = false): ShadowToken {
-  if (dark) {
-    switch (kind) {
-      case 'list':
-        return { shadowColor: '#000000', shadowOpacity: 0.18, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1 };
-      case 'pressed':
-        return { shadowColor: '#000000', shadowOpacity: 0.22, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 3 };
-      case 'card':
-      default:
-        return { shadowColor: '#000000', shadowOpacity: 0.28, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 5 };
-    }
-  }
+export function shadow(kind: ShadowKind): ShadowToken {
   switch (kind) {
     case 'list':
       return { shadowColor: '#171614', shadowOpacity: 0.05, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1 };

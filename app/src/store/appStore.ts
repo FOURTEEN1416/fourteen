@@ -64,6 +64,11 @@ const DEFAULT_SETTINGS: AppSettings = {
   language: 'zh',
 };
 
+/** 旧版本持久化的「墨色(ink)」夜间主题已下线：读到一律回落浅色 daylight，任何入口都进不了深色页。 */
+function normalizeTheme(theme: string | undefined): AppSettings['theme'] {
+  return theme === 'paper' ? 'paper' : 'daylight';
+}
+
 export const useApp = create<AppState>((set, get) => ({
   status: 'boot',
   boot: null,
@@ -137,7 +142,8 @@ export const useApp = create<AppState>((set, get) => ({
       } catch {
         /* 本地落盘失败不影响主流程：下次打开会重新 hydrate */
       }
-      const settings = { ...DEFAULT_SETTINGS, ...(data as any).settings };
+      const rawSettings = { ...DEFAULT_SETTINGS, ...(data as any).settings };
+      const settings = { ...rawSettings, theme: normalizeTheme(rawSettings.theme) };
       set({
         boot: data,
         features: data.features,
@@ -167,10 +173,11 @@ export const useApp = create<AppState>((set, get) => ({
 
   updateSettings: (patch) => {
     const prev = get().settings;
+    const next = { ...prev, ...patch, theme: normalizeTheme(patch.theme) };
     // 先本地生效（开关手感不能等网络），再落库；落库失败回滚，避免「看起来开了其实没存」。
-    set({ settings: { ...prev, ...patch } });
-    void apiPutSettings(patch)
-      .then((server) => set({ settings: { ...get().settings, ...server } }))
+    set({ settings: next });
+    void apiPutSettings(next)
+      .then((server) => set({ settings: { ...get().settings, ...server, theme: normalizeTheme(server.theme) } }))
       .catch(() => set({ settings: prev }));
   },
 

@@ -449,7 +449,7 @@ export type CallStreamEvent =
   | { type: "error"; error_code: string; detail: string; retryable?: boolean };
 
 export interface AppSettings {
-  theme: "daylight" | "ink" | "paper";
+  theme: "daylight" | "paper";
   font_scale: number;
   reduce_motion: boolean;
   notifications_enabled: boolean;
@@ -708,4 +708,114 @@ export interface ConnectionReport {
   version_ok: boolean | null;
   checked_at: number;
   error_code?: string;
+}
+
+// ── 1.7.0 设置三域：插件 / 记忆库 / 知识库 ─────────────────────────────
+
+/** 插件配置 schema 字段（轻量镜像；type 决定渲染控件） */
+export interface PluginConfigSchemaField {
+  key: string;
+  label?: string;
+  type: 'text' | 'boolean' | 'number' | 'select' | string;
+  placeholder?: string;
+  options?: Array<{ value: string; label: string }>;
+  min?: number;
+  max?: number;
+  default?: unknown;
+  help?: string;
+}
+
+export interface PluginConfigSchema {
+  fields?: PluginConfigSchemaField[];
+}
+
+/** GET /settings/plugins 条目 */
+export interface PluginItem {
+  id: string;
+  name: string;
+  description: string;
+  icon?: string;
+  category: string;
+  enabled: boolean;
+  configurable: boolean;
+  config: Record<string, unknown>;
+  config_schema?: PluginConfigSchema;
+}
+
+export interface PluginSettingsList {
+  items: PluginItem[];
+  updated_at?: number;
+}
+
+/** GET /memories 条目（事实 / 情景） */
+export interface MemoryBankItem {
+  id: string;
+  kind: 'fact' | 'episode';
+  text: string;
+  fact?: string;
+  category: string;
+  confidence: number;
+  created_at: number;
+  source?: string;
+  editable?: boolean;
+}
+
+export interface MemoryBankList {
+  items: MemoryBankItem[];
+  total: number;
+  counts: { facts: number; episodes: number };
+}
+
+/** GET /knowledge 来源条目 */
+export interface KnowledgeSource {
+  source_id: string;
+  source: string;
+  kind: string;
+  title: string;
+  url?: string;
+  count: number;
+  preview?: string;
+}
+
+export interface KnowledgeList {
+  character_id: string;
+  total_chunks: number;
+  sources: KnowledgeSource[];
+}
+
+/** POST /knowledge/search 命中片段 */
+export interface KnowledgeHit {
+  text: string;
+  source: string;
+  source_id: string;
+  score: number;
+}
+
+// ── 1.7.0 引路人对话访谈（POST /characters/interview）────────────────────
+
+/** 访谈草稿：对话采集的角色设定，服务端返回为准合并；不落库 */
+export interface InterviewDraft {
+  name: string;
+  relationship: string;
+  description: string;
+  personality: string;
+  speaking_style: string;
+  catchphrases: string[];
+  boundaries: string[];
+  world: string;
+}
+
+/** 访谈对话轮次：guide = 引路人，user = 我 */
+export interface InterviewTurn {
+  role: 'guide' | 'user';
+  text: string;
+}
+
+/** 访谈响应：回复 + 合并后草稿 + 是否信息够了 + 缺项 + 总结 */
+export interface InterviewResponse {
+  reply: string;
+  draft: InterviewDraft;
+  ready: boolean;
+  missing: string[];
+  summary: string | null;
 }

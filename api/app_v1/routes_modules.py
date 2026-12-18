@@ -220,6 +220,23 @@ async def run_module_action(
     # 角色不存在 / 不可见 → 404（与 chat 写路径同口径）。
     deps.character_card(cid)
 
+    # 用户级模块开关：被关闭的模块直接拒绝，不执行服务端动作。
+    from orchestrator import tool_gate
+
+    plugin_id = tool_gate.module_plugin_id(body.module_id)
+    from api.app_v1 import store as _store
+
+    if not _store.is_plugin_enabled(uid, plugin_id):
+        record_action(
+            action_id=action_id,
+            user_id=uid,
+            character_id=cid,
+            module_id=body.module_id,
+            status="failed",
+            detail="这个能力已被关闭",
+        )
+        raise AppError(ERR_MODULE, "这个能力已被关闭", status_code=403)
+
     if not server_action:
         result = "这个能力现在只能在手机上操作"
         record_action(

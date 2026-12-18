@@ -12,6 +12,7 @@ import httpx
 
 from observability.logging_setup import get_logger
 from observability.metrics import record_chat_duration, record_error, record_token_usage
+from utils.reply_sanitizer import ReasoningFilter, clean_reasoning
 
 logger = get_logger("llm_gateway")
 DEFAULT_API_BASE = "https://api.deepseek.com/v1"
@@ -157,7 +158,7 @@ class LLMGatewayV2:
             entry = self.registry.get_by_name(model_name)
             if entry:
                 entry.mark_success()
-            return content.strip()  # type: ignore[no-any-return]
+            return clean_reasoning(content)  # type: ignore[no-any-return]
         except Exception as e:  # noqa: BLE001
             record_error("llm", type(e).__name__)
             entry = self.registry.get_by_name(model_name)
@@ -196,7 +197,7 @@ class LLMGatewayV2:
             data = resp.json()
             message = data["choices"][0]["message"]
             return {
-                "content": message.get("content", ""),
+                "content": clean_reasoning(message.get("content", "")),
                 "tool_calls": message.get("tool_calls"),
             }
         except Exception as e:  # noqa: BLE001
@@ -255,6 +256,7 @@ class LLMGatewayV2:
             payload["tools"] = tools
         start = time.perf_counter()
         emitted = False
+        flt = ReasoningFilter()
         try:
             async with self._async_client.stream("POST", self._chat_url, json=payload) as resp:
                 resp.raise_for_status()
@@ -269,13 +271,21 @@ class LLMGatewayV2:
                         delta = chunk["choices"][0]["delta"]
                     except (json.JSONDecodeError, KeyError, IndexError):
                         continue
-                    if delta.get("content"):
-                        if not emitted:
-                            emitted = True
-                            first = time.perf_counter() - start
-                            if first > 3.0:
-                                logger.warning("首 token 延迟 %.1fs（模型 %s）", first, model_name)
-                        yield delta["content"]
+                    # reasoning_content / reasoning 内部思考字段整段丢弃。
+                    piece = delta.get("content")
+                    if piece:
+                        safe = flt.feed(str(piece))
+                        if safe:
+                            if not emitted:
+                                emitted = True
+                                first = time.perf_counter() - start
+                                if first > 3.0:
+                                    logger.warning("首 token 延迟 %.1fs（模型 %s）", first, model_name)
+                            yield safe
+                tail = flt.finish()
+                if tail:
+                    emitted = True
+                    yield tail
         except Exception as e:  # noqa: BLE001
             record_error("llm_stream", type(e).__name__)
             entry = self.registry.get_by_name(model_name)
@@ -335,7 +345,7 @@ class LLMGatewayV2:
                 content = data["choices"][0]["message"]["content"]
                 entry.mark_success()
                 logger.info("Fallback to %s succeeded", entry.name)
-                return content.strip()  # type: ignore[no-any-return]
+                return clean_reasoning(content)  # type: ignore[no-any-return]
             except Exception:  # noqa: BLE001
                 entry.mark_failed()
         return None

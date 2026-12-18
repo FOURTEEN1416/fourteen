@@ -20,6 +20,7 @@ import { streamPath } from '../../api/appApi';
 import { ApiError } from '../../api/client';
 import { streamRequest, type StreamHandle } from '../../api/sse';
 import type { ChatStreamEvent, VoicePayload } from '../../shared/contracts';
+import { sanitizeReasoningText } from './model';
 
 export interface StreamCallbacks {
   /** ack：本地待发送消息 ↔ 服务端消息 ID 绑定；session_id 用于纠正本地记忆 */
@@ -106,7 +107,12 @@ export function useChatStream(cid: string, callbacks: StreamCallbacks): ChatStre
               cb.onTyping(ev.state);
               break;
             case 'bubble':
-              cb.onBubble(ev.message_id, ev.index, ev.text, ev.delay_ms);
+              cb.onBubble(
+                ev.message_id,
+                ev.index,
+                sanitizeReasoningText(ev.text),
+                ev.delay_ms,
+              );
               break;
             case 'emotion':
               cb.onEmotion(ev.message_id, ev.emotion.label);
@@ -129,8 +135,8 @@ export function useChatStream(cid: string, callbacks: StreamCallbacks): ChatStre
             case 'done':
               cb.onDone(
                 ev.message_id,
-                ev.bubbles,
-                ev.text,
+                (ev.bubbles ?? []).map((b) => sanitizeReasoningText(b)),
+                sanitizeReasoningText(ev.text),
                 ev.ts,
                 ev.session_id,
                 ev.sticker_id ?? null,

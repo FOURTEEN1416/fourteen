@@ -11,6 +11,8 @@ from collections.abc import AsyncIterator
 from contextlib import suppress
 from typing import Any
 
+from utils.reply_sanitizer import clean_reasoning
+
 from .llm_gateway import LLMGatewayV2, ProviderError
 from .openai_compatible_provider import OpenAICompatibleProvider
 
@@ -393,7 +395,7 @@ class MultiProviderGateway:
             )
             if isinstance(cached_reply, str) and cached_reply and not _is_error_reply(cached_reply):
                 logger.debug("[MultiGateway] llm cache hit")
-                return cached_reply
+                return clean_reasoning(cached_reply)
         keys = self._chain_keys()
         if not allow_fallback:
             keys = keys[:1]
@@ -412,6 +414,7 @@ class MultiProviderGateway:
                     tools=tools, model=model, **provider_kwargs,
                 )
                 if result and not _is_error_reply(result):
+                    result = clean_reasoning(result)
                     _record_fallback(key, "success")
                     self._mark_provider_result(key, True)
                     self._publish_current(key)

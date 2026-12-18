@@ -258,6 +258,77 @@ def roleplay_mode(user_id: int) -> bool:
         return True
 
 
+# ── 插件 / 能力开关（按 user_id 隔离，落在 app_settings.payload.plugins）─
+
+
+def _plugins_payload(user_id: int) -> dict[str, Any]:
+    data = get_settings(user_id)
+    plugins = data.get("plugins")
+    return plugins if isinstance(plugins, dict) else {}
+
+
+def get_plugins(user_id: int) -> dict[str, dict[str, Any]]:
+    """当前用户的全部插件条目（副本）；缺失的开关不在此补默认值。"""
+    return {k: dict(v) for k, v in _plugins_payload(user_id).items() if isinstance(v, dict)}
+
+
+def get_plugin_entry(user_id: int, plugin_id: str) -> dict[str, Any]:
+    entry = _plugins_payload(user_id).get(plugin_id)
+    return dict(entry) if isinstance(entry, dict) else {}
+
+
+def set_plugin(
+    user_id: int,
+    plugin_id: str,
+    *,
+    enabled: bool | None = None,
+    config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """合并写入单条插件开关；``enabled``/``config`` 不传则保留原值。返回新条目。"""
+    data = get_settings(user_id)
+    plugins = data.get("plugins")
+    if not isinstance(plugins, dict):
+        plugins = {}
+    entry = dict(plugins.get(plugin_id) or {})
+    if enabled is not None:
+        entry["enabled"] = bool(enabled)
+    if config is not None:
+        merged = dict(entry.get("config") or {})
+        if isinstance(config, dict):
+            merged.update({k: v for k, v in config.items() if v is not None})
+        entry["config"] = merged
+    plugins[plugin_id] = entry
+    data["plugins"] = plugins
+    put_settings(user_id, data)
+    return entry
+
+
+def is_plugin_enabled(user_id: int, plugin_id: str, default: bool = True) -> bool:
+    """读单条开关；未显式设置时回落到 ``default``。任何异常都按开启处理。"""
+    try:
+        entry = get_plugin_entry(user_id, plugin_id)
+        if "enabled" not in entry:
+            return default
+        return bool(entry["enabled"])
+    except Exception:  # noqa: BLE001
+        return default
+
+
+def plugin_config(user_id: int, plugin_id: str) -> dict[str, Any]:
+    entry = get_plugin_entry(user_id, plugin_id)
+    cfg = entry.get("config")
+    return dict(cfg) if isinstance(cfg, dict) else {}
+
+
+def settings_updated_at(user_id: int) -> int:
+    """app_settings 行的最后写入时间；无记录返回 0。"""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT updated_at FROM app_settings WHERE user_id=?", (user_id,)
+        ).fetchone()
+    return int(row["updated_at"]) if row else 0
+
+
 # ── 未读 ──────────────────────────────────────────────
 
 

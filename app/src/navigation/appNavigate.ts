@@ -48,6 +48,9 @@ export function resolveRoute(path: string): Resolved | null {
   if (parts[0] === 'replay') return { name: 'WorldReplay' };
   if (parts[0] === 'world' && parts[1] === 'today') return { name: 'Life' };
   if (parts[0] === 'world' && parts[1] === 'replay') return { name: 'WorldReplay' };
+  if (parts[0] === 'settings' && parts[1] === 'plugins') return { name: 'Plugins' };
+  if (parts[0] === 'settings' && parts[1] === 'memories') return { name: 'MemoryBank' };
+  if (parts[0] === 'settings' && parts[1] === 'knowledge') return { name: 'KnowledgeBase' };
   if (parts[0] === 'settings') return { name: 'Settings' };
 
   return null;

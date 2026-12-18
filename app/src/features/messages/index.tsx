@@ -38,7 +38,9 @@ import type { CharacterSummary } from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, rowH, serifFamily, space } from '../../theme/tokens';
 import { ActionSheet, type SheetAction } from './ActionSheet';
+import { PlusMenu } from './PlusMenu';
 import { PortraitAvatar } from './PortraitAvatar';
+import { buildPlusMenuItems, type PlusMenuItem } from './plusMenuConfig';
 
 /** 列表行视图模型（单聊 / 多人归一）。 */
 interface Row {
@@ -78,6 +80,7 @@ export default function MessagesScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   // 会话偏好：置顶 / 免打扰 / 删除。落 expo-sqlite（Web 落 localStorage），重启后仍然生效。
   const [prefs, setPrefs] = useState<PrefsMap>({});
@@ -109,6 +112,23 @@ export default function MessagesScreen() {
   /** 统一走适配器；未注册路径不再静默失败。 */
   const navigateGuarded = (path: string) => {
     go(path, () => showToast('这里还没准备好'));
+  };
+
+  const plusItems = useMemo(
+    () =>
+      buildPlusMenuItems({
+        group: features.group,
+        createCharacter: features.create_character,
+      }),
+    [features.group, features.create_character],
+  );
+
+  const closePlusMenu = () => setMenuOpen(false);
+
+  const onPlusSelect = (item: PlusMenuItem) => {
+    // 先关菜单再导航；重复点击不会重复跳转
+    setMenuOpen(false);
+    navigateGuarded(item.route);
   };
 
   const onRefresh = async () => {
@@ -238,12 +258,12 @@ export default function MessagesScreen() {
     <View style={styles.header}>
       <View style={styles.headerSide} />
       <Text style={[type.nav, styles.headerTitle, { color: theme.text, fontFamily: serifFamily, fontSize: 19, letterSpacing: 2 }]}>消息</Text>
-      {features.group ? (
+      {plusItems.length > 0 ? (
         <Pressable
           hitSlop={space.sm}
           accessibilityRole="button"
-          accessibilityLabel="拉她们一起"
-          onPress={() => navigateGuarded('/group/new')}
+          accessibilityLabel="更多操作"
+          onPress={() => setMenuOpen((v) => !v)}
           style={styles.headerSide}
         >
           <Ionicons name="add" size={26} color={theme.text} />
@@ -252,6 +272,15 @@ export default function MessagesScreen() {
         <View style={styles.headerSide} />
       )}
     </View>
+  );
+
+  const plusMenu = (
+    <PlusMenu
+      visible={menuOpen}
+      items={plusItems}
+      onClose={closePlusMenu}
+      onSelect={onPlusSelect}
+    />
   );
 
   const searchBox = (
@@ -296,6 +325,7 @@ export default function MessagesScreen() {
             ))}
           </View>
         </View>
+        {plusMenu}
       </Screen>
     );
   }
@@ -308,6 +338,7 @@ export default function MessagesScreen() {
           {header}
           {searchBox}
           <ErrorState message={lastError} onRetry={() => void onRefresh()} />
+          {plusMenu}
         </View>
       </Screen>
     );
@@ -329,6 +360,7 @@ export default function MessagesScreen() {
               />
             }
           />
+          {plusMenu}
         </View>
       </Screen>
     );
@@ -381,6 +413,8 @@ export default function MessagesScreen() {
           actions={actions}
           onClose={() => setActiveKey(null)}
         />
+
+        {plusMenu}
 
         {toast ? (
           <View style={[styles.toast, { backgroundColor: theme.surfaceRaised }]}>

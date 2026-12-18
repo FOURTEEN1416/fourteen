@@ -2,7 +2,7 @@
  * 设置页（1.3.0 新增，真实生效，不做假开关）。
  *
  * 分区：
- * - 显示：主题（日间 / 墨色 / 纸感）、字号（跟随 ThemeProvider 的 fontScale）。
+ * - 显示：主题（日间 / 纸感，仅浅色）、字号（跟随 ThemeProvider 的 fontScale）。
  * - 动效：减少动效（气泡光标、待发转圈、面板动画立即降级）。
  * - 提醒：新消息提醒（后端 `features.push` 未开通时禁用并说明，不做看起来能开其实没用的开关）。
  * - 账号：当前账号名 + 退出登录（真退，回到登录页）。
@@ -17,12 +17,12 @@ import Constants from 'expo-constants';
 import { getBaseUrl } from '../../api/client';
 import { AppBar, Screen } from '../../components/ui';
 import { useApp } from '../../store/appStore';
+import { useAppNavigate } from '../../navigation/appNavigate';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
 
-const THEMES: Array<{ key: 'daylight' | 'ink' | 'paper'; label: string }> = [
+const THEMES: Array<{ key: 'daylight' | 'paper'; label: string }> = [
   { key: 'daylight', label: '日间' },
-  { key: 'ink', label: '墨色' },
   { key: 'paper', label: '纸感' },
 ];
 
@@ -39,6 +39,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
   const updateSettings = useApp((s) => s.updateSettings);
   const logout = useApp((s) => s.logout);
   const boot = useApp((s) => s.boot);
+  const go = useAppNavigate();
   const [openPick, setOpenPick] = useState<'theme' | 'font' | null>(null);
 
   const meName = boot?.user?.display_name || boot?.user?.username || '你';
@@ -73,7 +74,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
             options={THEMES.map((t) => ({ key: t.key, label: t.label }))}
             selectedKey={settings.theme}
             onSelect={(k) => {
-              updateSettings({ theme: k as 'daylight' | 'ink' | 'paper' });
+              updateSettings({ theme: k as 'daylight' | 'paper' });
               setOpenPick(null);
             }}
           />
@@ -124,6 +125,30 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
               thumbColor="#FFFFFF"
             />
           </View>
+        </View>
+
+        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>能力与记忆</Text>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+          <EntryRow
+            icon="apps-outline"
+            title="插件与能力"
+            subtitle="天气、搜索、提醒等能力开关"
+            onPress={() => go('/settings/plugins', () => undefined)}
+          />
+          <Divider />
+          <EntryRow
+            icon="bookmark-outline"
+            title="记忆库"
+            subtitle="她记得的事实与情景"
+            onPress={() => go('/settings/memories', () => undefined)}
+          />
+          <Divider />
+          <EntryRow
+            icon="book-outline"
+            title="知识库"
+            subtitle="入库资料，回答时引用"
+            onPress={() => go('/settings/knowledge', () => undefined)}
+          />
         </View>
 
         <Text style={[styles.section, type.meta, { color: theme.text3 }]}>尺度</Text>
@@ -246,6 +271,34 @@ function PickGroup({
   );
 }
 
+function EntryRow({
+  icon,
+  title,
+  subtitle,
+  onPress,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  title: string;
+  subtitle: string;
+  onPress: () => void;
+}) {
+  const { theme, type } = useTheme();
+  return (
+    <Pressable onPress={onPress} style={styles.row} accessibilityRole="button">
+      <View style={[styles.entryIcon, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
+        <Ionicons name={icon} size={18} color={theme.accent} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>{title}</Text>
+        <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]} numberOfLines={1}>
+          {subtitle}
+        </Text>
+      </View>
+      <Ionicons name="chevron-forward" size={15} color={theme.text3} />
+    </Pressable>
+  );
+}
+
 function Divider() {
   const { theme } = useTheme();
   return <View style={[styles.divider, { backgroundColor: theme.line }]} />;
@@ -265,6 +318,14 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
+  entryIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   valueWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   optionRow: {
     flexDirection: 'row',

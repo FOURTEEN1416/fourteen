@@ -192,7 +192,7 @@ class PersonaService:
             user_message="",
             chat_history="",
             use_knowledge=True,
-            use_storyline=False,
+            use_storyline=True,
             tool_context=tool_context or "",
             knowledge_query=user_message,
             user_key=profile_key,

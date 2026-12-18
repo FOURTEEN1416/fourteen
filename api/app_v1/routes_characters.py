@@ -14,6 +14,7 @@ from collections import Counter
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +29,7 @@ from api.app_v1.contracts import (
 )
 from api.database import User, UserActiveCharacter, get_db
 from utils.character_resolver import is_builtin
+from utils.reply_sanitizer import clean_reasoning
 
 router = APIRouter(tags=["app-v1"])
 
@@ -393,6 +395,338 @@ async def preview_character(
         "reply": f"我照你说的想了一下，她大概是「{draft['name']}」。哪里不对你再改。",
         "draft": draft,
     }
+
+
+# ── 引路人对话访谈（对话式造人：多轮问出来 → 草稿进 PreviewCard）───────────
+
+
+class InterviewTurnBody(BaseModel):
+    role: str = Field(..., pattern="^(guide|user)$")
+    text: str = Field("", max_length=2000)
+
+
+class InterviewDraftBody(BaseModel):
+    name: str | None = Field(None, max_length=40)
+    relationship: str | None = Field(None, max_length=40)
+    description: str | None = Field(None, max_length=2000)
+    personality: str | None = Field(None, max_length=2000)
+    speaking_style: str | None = Field(None, max_length=1000)
+    catchphrases: list[str] | None = None
+    boundaries: list[str] | None = None
+    world: str | None = Field(None, max_length=2000)
+
+
+class InterviewBody(BaseModel):
+    character_id: str | None = Field(None, max_length=128)
+    turns: list[InterviewTurnBody] = Field(default_factory=list)
+    draft: InterviewDraftBody | None = None
+
+
+class InterviewLLMOut(BaseModel):
+    """模型回包结构（双重校验之模型侧；缺字段留空，禁止编造）。"""
+
+    reply: str = ""
+    name: str | None = None
+    relationship: str | None = None
+    description: str | None = None
+    personality: str | None = None
+    speaking_style: str | None = None
+    catchphrases: list[str] | None = None
+    boundaries: list[str] | None = None
+    world: str | None = None
+
+
+class InterviewDraftOut(BaseModel):
+    name: str = ""
+    relationship: str = ""
+    description: str = ""
+    personality: str = ""
+    speaking_style: str = ""
+    catchphrases: list[str] = Field(default_factory=list)
+    boundaries: list[str] = Field(default_factory=list)
+    world: str = ""
+
+
+class InterviewOut(BaseModel):
+    reply: str
+    draft: InterviewDraftOut
+    ready: bool
+    missing: list[str]
+    summary: str | None = None
+
+
+_INTERVIEW_TEXT_LIMITS = {
+    "name": 40,
+    "relationship": 40,
+    "description": 2000,
+    "personality": 2000,
+    "speaking_style": 1000,
+    "world": 2000,
+}
+_INTERVIEW_TEXT_FIELDS = tuple(_INTERVIEW_TEXT_LIMITS)
+_INTERVIEW_LIST_FIELDS = ("catchphrases", "boundaries")
+_INTERVIEW_LIST_LIMIT = 8
+
+# 缺失项中文标签（核心四项：名字/关系/性格/说话方式或口头禅，其余为补充）。
+_MISSING_LABELS: dict[str, str] = {
+    "name": "名字",
+    "relationship": "关系",
+    "personality": "性格",
+    "speaking_style": "说话方式或口头禅",
+    "description": "背景",
+    "boundaries": "边界",
+    "world": "背景世界",
+}
+
+_INTERVIEW_TIMEOUT_SEC = 30.0
+
+_INTERVIEW_PROMPT = (
+    "你是「唯一的你」App 的引路人，负责跟用户聊天，一步步把用户心里想要的角色问出来。\n"
+    "身份边界：你不是角色本人，不要替角色说话，不要以第一人称扮演角色，不要把自己当成她。\n"
+    "问话规则：\n"
+    "1. 每一轮只问一个当前最关键的缺失点，不要一次抛好几个问题；\n"
+    "2. 用户这一轮说了很多信息，就直接抽取进对应字段，不要重复追问已经说过的内容；\n"
+    "3. 用中文口语短句，像朋友聊天；\n"
+    "4. 用户没说的字段留空字符串或空数组，绝对不要编造姓名、关系、经历等事实；\n"
+    "5. 只输出一个 JSON 对象，不要代码块围栏、不要解释、不要计划、不要英文分析、不要 <think> 思考块。\n\n"
+    "JSON 字段：\n"
+    '{{"reply":"你这一轮对用户说的话（中文一句追问或总结）",'
+    '"name":"角色名字",'
+    '"relationship":"她跟用户的关系，如 女朋友/老同学/邻居",'
+    '"description":"一句话说清她是谁、在做什么",'
+    '"personality":"性格，短词加一句解释",'
+    '"speaking_style":"她怎么说话：句长、语气词、会不会反问",'
+    '"catchphrases":["口头禅短词"],'
+    '"boundaries":["她不接受的话题/行为"],'
+    '"world":"她所处的背景世界或生活场景"}}\n\n'
+    "当前已收集的草稿（缺的字段下面会是空的）：\n{draft_block}\n"
+    "对话记录：\n{turns_block}\n"
+)
+
+_INTERVIEW_RETRY_HINT = (
+    "\n\n上一次的输出不是合法 JSON。这一次只输出一个 JSON 对象，"
+    "不要代码块围栏、不要解释、不要思考块。"
+)
+
+_CJK_RE = re.compile(r"[一-鿿]")
+_ENGLISH_WORD_RE = re.compile(r"[A-Za-z]{3,}")
+
+
+def _empty_interview_draft() -> dict[str, Any]:
+    return {
+        "name": "",
+        "relationship": "",
+        "description": "",
+        "personality": "",
+        "speaking_style": "",
+        "catchphrases": [],
+        "boundaries": [],
+        "world": "",
+    }
+
+
+def _draft_from_request(draft: InterviewDraftBody | None) -> dict[str, Any]:
+    """前端传入草稿：保留有效字段，空值不编造。"""
+    out = _empty_interview_draft()
+    if draft is None:
+        return out
+    raw = draft.model_dump(exclude_none=True)
+    for key, value in raw.items():
+        if key in _INTERVIEW_TEXT_FIELDS:
+            if value and str(value).strip():
+                out[key] = str(value).strip()[: _INTERVIEW_TEXT_LIMITS[key]]
+        elif key in _INTERVIEW_LIST_FIELDS:
+            items = [str(x).strip() for x in (value or []) if str(x).strip()]
+            out[key] = items[:_INTERVIEW_LIST_LIMIT]
+    return out
+
+
+def _merge_interview_draft(base: dict[str, Any], llm: dict[str, Any]) -> dict[str, Any]:
+    """把本轮模型抽取结果并入草稿：已有有效字段保留，用户新说的内容覆盖；列表去重合并。"""
+    out = dict(base)
+    for key in _INTERVIEW_TEXT_FIELDS:
+        value = llm.get(key)
+        if value is not None and str(value).strip():
+            out[key] = str(value).strip()[: _INTERVIEW_TEXT_LIMITS[key]]
+    for key in _INTERVIEW_LIST_FIELDS:
+        items = list(out[key])
+        raw = llm.get(key)
+        if isinstance(raw, str):
+            raw = [part for part in re.split(r"[，,、\n]", raw)]
+        if isinstance(raw, list):
+            for item in raw:
+                text = str(item).strip()
+                if text and text not in items:
+                    items.append(text)
+        out[key] = items[:_INTERVIEW_LIST_LIMIT]
+    return out
+
+
+def _interview_missing(draft: dict[str, Any]) -> list[str]:
+    missing: list[str] = []
+    if not draft["name"]:
+        missing.append(_MISSING_LABELS["name"])
+    if not draft["relationship"]:
+        missing.append(_MISSING_LABELS["relationship"])
+    if not draft["personality"]:
+        missing.append(_MISSING_LABELS["personality"])
+    # 说话方式与口头禅满足其一即不算缺失（与 ready 判定同口径）。
+    if not draft["speaking_style"] and not draft["catchphrases"]:
+        missing.append(_MISSING_LABELS["speaking_style"])
+    if not draft["description"]:
+        missing.append(_MISSING_LABELS["description"])
+    if not draft["boundaries"]:
+        missing.append(_MISSING_LABELS["boundaries"])
+    if not draft["world"]:
+        missing.append(_MISSING_LABELS["world"])
+    return missing
+
+
+def _interview_ready(draft: dict[str, Any]) -> bool:
+    """核心三项齐全，且说话方式或口头禅至少一项非空。"""
+    core_ok = bool(draft["name"] and draft["relationship"] and draft["personality"])
+    style_ok = bool(draft["speaking_style"]) or bool(draft["catchphrases"])
+    return core_ok and style_ok
+
+
+def _interview_summary(draft: dict[str, Any]) -> str:
+    """基于已有字段复述，不补写用户没说过的事实。"""
+    parts: list[str] = []
+    if draft["name"]:
+        parts.append(f"她叫{draft['name']}")
+    if draft["relationship"]:
+        parts.append(f"是你的{draft['relationship']}")
+    if draft["personality"]:
+        parts.append(draft["personality"])
+    if draft["speaking_style"]:
+        parts.append(f"说话{draft['speaking_style']}")
+    if draft["description"]:
+        parts.append(draft["description"])
+    if draft["world"]:
+        parts.append(draft["world"])
+    if draft["catchphrases"]:
+        parts.append("口头禅：" + "、".join(draft["catchphrases"][:4]))
+    return "，".join(parts)
+
+
+def _interview_draft_block(draft: dict[str, Any]) -> str:
+    return "\n".join(
+        f"{label}：{draft[key] or '（还没说）'}"
+        for key, label in _MISSING_LABELS.items()
+    )
+
+
+def _interview_turns_block(turns: list[InterviewTurnBody]) -> str:
+    lines: list[str] = []
+    for turn in turns[-20:]:
+        who = "引路人" if turn.role == "guide" else "用户"
+        text = turn.text.strip()
+        if text:
+            lines.append(f"{who}：{text}")
+    return "\n".join(lines) or "（还没有对话）"
+
+
+def _sanitize_interview_reply(raw: str) -> str:
+    """剥离思考块与纯英文推理残留；保留中文自然追问（句中英文名随句保留）。"""
+    text = clean_reasoning(str(raw or ""))
+    lines: list[str] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        # 整行没有汉字且含英文词，视为模型推理残留（用户输入里的英文名通常跟中文同句）。
+        if not _CJK_RE.search(line) and _ENGLISH_WORD_RE.search(line):
+            continue
+        lines.append(line)
+    out = " ".join(lines).strip()
+    out = re.sub(r"\s{2,}", " ", out)
+    return out or "再跟我说说她吧"
+
+
+def _interview_llm() -> Any:
+    return deps.llm_of(deps.orchestrator())
+
+
+async def _interview_chat(llm: Any, prompt: str) -> str:
+    if hasattr(llm, "chat"):
+        raw = await llm.chat(
+            query=prompt,
+            max_tokens=1200,
+            temperature=0.7,
+            timeout=_INTERVIEW_TIMEOUT_SEC,
+        )
+    else:
+        raw = await asyncio.to_thread(
+            llm.chat_sync,
+            query=prompt,
+            max_tokens=1200,
+            temperature=0.7,
+            timeout=_INTERVIEW_TIMEOUT_SEC,
+        )
+    return str(raw or "")
+
+
+@router.post("/characters/interview")
+async def character_interview(
+    body: InterviewBody,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """引路人对话访谈：真打模型抽取角色设定，返回可编辑草稿；不落库。"""
+    user_turns = [t for t in body.turns if t.role == "user" and t.text.strip()]
+    if not body.turns or not user_turns:
+        raise deps.app_error(
+            ERR_INPUT, "先跟我说一句她是什么样的", retryable=False, status_code=400
+        )
+
+    base = _draft_from_request(body.draft)
+    llm = _interview_llm()
+    prompt = _INTERVIEW_PROMPT.format(
+        draft_block=_interview_draft_block(base),
+        turns_block=_interview_turns_block(body.turns),
+    )
+
+    parsed: InterviewLLMOut | None = None
+    for attempt in range(2):
+        try:
+            raw = await _interview_chat(
+                llm, prompt if attempt == 0 else prompt + _INTERVIEW_RETRY_HINT
+            )
+        except Exception as exc:  # noqa: BLE001 —— 模型侧故障统一转可重试，不吐堆栈
+            raise deps.app_error(
+                ERR_INTERNAL, "她想了想没说话，再试一次", retryable=True
+            ) from exc
+        data = _extract_persona(raw)
+        if data is None:
+            continue
+        try:
+            parsed = InterviewLLMOut.model_validate(data)
+        except ValidationError:
+            continue
+        break
+
+    if parsed is None:
+        raise deps.app_error(
+            ERR_INTERNAL, "这次没聊清楚，再说一次", retryable=True
+        )
+
+    merged = _merge_interview_draft(base, parsed.model_dump(exclude_none=True))
+    missing = _interview_missing(merged)
+    ready = _interview_ready(merged)
+
+    if ready:
+        summary = _interview_summary(merged)
+        reply = _sanitize_interview_reply(parsed.reply) or summary
+    else:
+        summary = None
+        reply = _sanitize_interview_reply(parsed.reply)
+
+    return InterviewOut(
+        reply=reply,
+        draft=InterviewDraftOut(**merged),
+        ready=ready,
+        missing=missing,
+        summary=summary,
+    ).model_dump()
 
 
 @router.post("/characters")

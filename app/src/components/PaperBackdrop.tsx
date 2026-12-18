@@ -4,7 +4,7 @@
  * 与登录页 LoginScreen 同一套素材与铺法：
  *  - 纸纹显式平铺网格（TILE=360，不依赖各端对 resizeMode="repeat" 的实现差异）；
  *  - 可选右上角水彩（只给四个根 Tab 页，淡彩衬在页眉 / 分组间隙后面）。
- * 绝对定位铺满父容器、pointerEvents="none"；深色墨色主题由 Screen 判定不挂载。
+ * 绝对定位铺满父容器、pointerEvents="none"；全 App 仅浅色纸面主题。
  */
 
 import React from 'react';

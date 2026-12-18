@@ -4,7 +4,7 @@
  * 结构与分布仍照微信朋友圈（封面 + 头像 + 昵称正文 + 赞评块 + 发表页），
  * 视觉改登录页同一套「纸间 Paper Atelier」：
  * 纸底 #F6F1E7、墨 #2D2B27、青石墨链接 #46606F、燕麦赞评块 #F3EEE4、发丝线 #E5DFD2；
- * 墨色夜间主题切换为深色对应值。
+ * 全 App 不提供深色主题，色板固定为浅色。
  */
 
 import type { Theme } from '../../theme/tokens';
@@ -41,8 +41,8 @@ const LIGHT: MomentPalette = {
   greenDisabled: 'rgba(70,96,111,0.38)',
   inputBg: '#F3EEE4',
   inputBorder: '#E5DFD2',
-  popupBg: 'rgba(45,43,39,0.94)',
-  popupText: '#FFFDF9',
+  popupBg: '#FFFDF9',
+  popupText: '#2D2B27',
   icon: '#2D2B27',
   coverName: '#FFFFFF',
   coverOverlay: 'rgba(0,0,0,0.32)',
@@ -51,29 +51,8 @@ const LIGHT: MomentPalette = {
   placeholder: '#6F6B63',
 };
 
-const DARK: MomentPalette = {
-  page: '#111214',
-  text: '#E8E6E1',
-  sub: '#7C7871',
-  link: '#7D90B8',
-  block: '#1E2024',
-  divider: '#26282D',
-  green: '#C98457',
-  greenDisabled: 'rgba(201,132,87,0.38)',
-  inputBg: '#1E2024',
-  inputBorder: '#2C2F35',
-  popupBg: 'rgba(58,61,66,0.97)',
-  popupText: '#FFFFFF',
-  icon: '#E8E6E1',
-  coverName: '#FFFFFF',
-  coverOverlay: 'rgba(0,0,0,0.42)',
-  meAvatarBg: '#2A2E36',
-  meAvatarText: '#7D90B8',
-  placeholder: '#6B6660',
-};
-
-export function momentPalette(theme: Theme): MomentPalette {
-  return theme.name === 'ink' ? DARK : LIGHT;
+export function momentPalette(_theme: Theme): MomentPalette {
+  return LIGHT;
 }
 
 /** 微信式时间：刚刚 / N分钟前 / N小时前 / 昨天 / M月D日 / YYYY年M月D日 */

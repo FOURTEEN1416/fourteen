@@ -89,7 +89,11 @@ def test_memories_fresh_returns_empty() -> None:
                 headers={"Authorization": f"Bearer {token}"},
             )
             assert r.status_code == 200, r.text
-            assert r.json() == {"items": [], "total": 0}
+            assert r.json() == {
+                "items": [],
+                "total": 0,
+                "counts": {"facts": 0, "episodes": 0},
+            }
 
     asyncio.run(_run())
 

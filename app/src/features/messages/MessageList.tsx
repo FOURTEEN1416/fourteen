@@ -160,7 +160,7 @@ export function MessageList({
           <View
             style={[
               styles.timeChip,
-              { backgroundColor: theme.name === 'ink' ? theme.surface2 : cover.timeChip },
+              { backgroundColor: cover.timeChip },
             ]}
           >
             <Text style={[type.meta, { color: theme.text3, fontSize: 12.5 }]}>{item.label}</Text>
@@ -217,7 +217,7 @@ export function MessageList({
           style={[
             styles.float,
             {
-              backgroundColor: theme.name === 'ink' ? theme.surface : cover.vellumLift,
+              backgroundColor: cover.vellumLift,
               borderColor: theme.line,
             },
           ]}

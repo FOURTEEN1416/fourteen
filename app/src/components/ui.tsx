@@ -83,7 +83,7 @@ export function Screen({
       style={[{ flex: 1, backgroundColor: theme.bg, overflow: 'hidden' }, style]}
       edges={edges}
     >
-      {paperBackdrop && theme.name !== 'ink' ? (
+      {paperBackdrop ? (
         <PaperBackdrop watercolor={watercolor} calm={paperCalm} />
       ) : null}
       <View style={styles.column}>

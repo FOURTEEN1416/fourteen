@@ -216,8 +216,8 @@ export function Composer({
       style={[
         styles.bar,
         {
-          // 1.4.5 输入条＝一条半透明纸带（与顶栏呼应），输入框是更亮的硫酸纸片；墨色夜间仍用实底
-          backgroundColor: theme.name === 'ink' ? theme.bg : cover.barVellum,
+          // 1.4.5 输入条＝一条半透明纸带（与顶栏呼应），输入框是更亮的硫酸纸片
+          backgroundColor: cover.barVellum,
           borderTopColor: theme.line,
         },
       ]}
@@ -291,7 +291,7 @@ export function Composer({
             style={[
               styles.inputWrap,
               {
-                backgroundColor: theme.name === 'ink' ? theme.surface : cover.vellumLift,
+                backgroundColor: cover.vellumLift,
                 borderColor: theme.line,
                 maxHeight: MAX_INPUT_HEIGHT,
                 height: inputHeight,
@@ -318,7 +318,7 @@ export function Composer({
             />
           </View>
 
-          {/* 微信式：没输入时右侧是麦克风，有输入才出现「发送」；纸间皮肤＝淡彩纸片 + 青石墨边 + 青石墨字 */}
+          {/* 左侧对齐输入区：没输入时右侧是麦克风，有输入才出现「发送」；纸间皮肤＝淡彩纸片 + 青石墨边 + 青石墨字 */}
           {canSend ? (
             <Pressable
               onPress={handleSend}

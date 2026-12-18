@@ -73,7 +73,7 @@ function Shell() {
 
   return (
     <View style={[styles.root, { backgroundColor: theme.bg }]}>
-      <StatusBar style={theme.name === 'ink' ? 'light' : 'dark'} />
+      <StatusBar style="dark" />
       {status === 'offline' ? (
         <View style={[styles.banner, { backgroundColor: theme.surfaceAlt, borderColor: theme.hair }]}>
           <Text style={[type.meta, { color: theme.textDim }]}>

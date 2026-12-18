@@ -41,6 +41,7 @@ from api.database import User
 from multimodal import moss_bridge
 from orchestrator.voice_detector import detect_voice_request
 from utils.local_time import parse_storage_ts
+from utils.reply_sanitizer import clean_reasoning
 from utils.session_key import owner_of
 
 logger = logging.getLogger("api.app_v1.routes_chat")
@@ -533,6 +534,9 @@ def _to_app_message(
         sticker_id = None
         voice = None
     text_out = "" if recalled_at else text
+    if role == "assistant" and text_out:
+        # 历史 DTO 二次清洗：旧库可能残留思考标签/碎片，出包前再剥一层。
+        text_out = clean_reasoning(text_out)
     # 历史 assistant 文本按当前角色风格重新分块（兼容旧消息：旧库 content 是带标点原文）。
     bubbles: list[str] = []
     if role == "assistant" and message_type == "text" and text_out:
@@ -786,7 +790,7 @@ async def send_message(
         attachments=inbound["attachments"],
     )
 
-    raw_reply = str(result.get("reply") or "")
+    raw_reply = clean_reasoning(str(result.get("reply") or ""))
     cfg = style.style_of(threads.get_style(user_id, cid))
     bubbles = style.plan_bubbles(raw_reply, style=cfg)
     reply_text = "\n".join(bubbles) if bubbles else raw_reply
@@ -1048,7 +1052,7 @@ async def stream_message(
                             retryable=False,
                         )
 
-            raw_reply = "".join(reply_parts)
+            raw_reply = clean_reasoning("".join(reply_parts))
             # 3) 确定性风格后处理：撞句式修正 → 按原始标点/换行切句再去标点打包。
             #    不能先 de_punctuate：标点被删光后 plan_bubbles 只能把整段当成一个超长句。
             diversified = style.diversify(
@@ -1238,4 +1242,4 @@ def _recent_assistant_texts(
             rows = conn.execute(sql, tuple(params)).fetchall()
     except Exception:  # noqa: BLE001
         return []
-    return [str(r["content"] or "") for r in reversed(rows)]
+    return [clean_reasoning(str(r["content"] or "")) for r in reversed(rows)]

@@ -43,6 +43,15 @@ def merge_with_persona_prompt(base_prompt: str, character: CharacterAggregate) -
 def _get_storyline_context(character: CharacterAggregate, enabled: bool, user_key: str = "") -> str:
     if not enabled or not character.storyline_config:
         return ""
+    # 用户级「剧情线」开关：关闭则不注入剧情线上下文。
+    from utils.session_key import owner_of
+
+    _uid = owner_of(str(user_key or ""))
+    if _uid is not None:
+        from api.app_v1 import store
+
+        if not store.is_plugin_enabled(_uid, "storyline"):
+            return ""
     from shisi.storyline.config import StorylineConfig
     from shisi.storyline.engine import get_storyline_engine
     config = StorylineConfig.from_dict(character.storyline_config)

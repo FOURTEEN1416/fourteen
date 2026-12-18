@@ -3,7 +3,7 @@
  *
  * 结构对齐微信朋友圈：
  * 方形头像 + 昵称（#576B95）+ 正文（长文折叠「全文」）+ 单图 + 地点 +
- * 时间/删除 + 右侧「···」按钮（弹出深色 赞 | 评论 气泡）+ 灰底赞评块
+ * 时间/删除 + 右侧「···」按钮（弹出浅色纸签 赞 | 评论 气泡）+ 灰底赞评块
  * （「♡ 名单」与「名字：评论」内联排版）+ 底部评论输入条（发送 / 让她回一句）。
  *
  * 点赞与删除由列表层统一做乐观更新 / 回滚；评论由本组件维护，随动态一次下发。
@@ -326,7 +326,7 @@ export default function MomentItem({
         ) : null}
       </View>
 
-      {/* 微信式深色 赞 | 评论 气泡 */}
+      {/* 纸间浅色 赞 | 评论 气泡 */}
       <Modal
         transparent
         visible={actionOpen}
@@ -337,7 +337,13 @@ export default function MomentItem({
           <View
             style={[
               styles.popup,
-              { backgroundColor: P.popupBg, left: popupLeft, top: popupTop },
+              {
+                backgroundColor: P.popupBg,
+                borderColor: P.divider,
+                borderWidth: StyleSheet.hairlineWidth,
+                left: popupLeft,
+                top: popupTop,
+              },
             ]}
           >
             <Pressable
@@ -522,7 +528,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
   },
-  popupDivider: { width: StyleSheet.hairlineWidth, height: 22, backgroundColor: 'rgba(255,255,255,0.28)' },
+  popupDivider: { width: StyleSheet.hairlineWidth, height: 22, backgroundColor: 'rgba(45,43,39,0.18)' },
   popupText: { fontSize: 14.5, fontWeight: '500' },
 
   commentModal: { flex: 1, justifyContent: 'flex-end' },

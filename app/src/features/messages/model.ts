@@ -81,6 +81,23 @@ export function genClientMsgId(): string {
   return `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/**
+ * 兜底清洗：剥除模型思考标签块（`<think>…</think>`，含跨段未闭合与残留标签）。
+ *
+ * 服务端 provider / 路由已为主链路清洗，这里只是 App 最后防线；
+ * 只作用于思考标签，不删除角色或用户的正常英文对话。
+ */
+export function sanitizeReasoningText(raw: string | null | undefined): string {
+  let text = raw ?? "";
+  // 完整思考块（跨行匹配）
+  text = text.replace(/<think\b[^>]*>[\s\S]*?<\/think\b[^>]*>/gi, "");
+  // 未闭合的开标签：其后到串尾都按思考内容丢弃
+  text = text.replace(/<think\b[^>]*>[\s\S]*$/i, "");
+  // 游离闭合标签 / 裸标签残留
+  text = text.replace(/<\/?think\b[^>]*>/gi, "");
+  return text.trim();
+}
+
 /** 是否已撤回（墓碑态） */
 export function isRecalled(m: ChatMessage): boolean {
   return m.recalledAt > 0;
@@ -164,12 +181,12 @@ export function messageFromApp(msg: AppMessage): ChatMessage {
   const mine = msg.sender.kind === 'user';
   const recalledAt = msg.recalled_at ?? 0;
   const messageType = msg.message_type ?? 'text';
-  const voiceText = msg.voice_text ?? msg.text ?? '';
+  const voiceText = sanitizeReasoningText(msg.voice_text ?? msg.text ?? '');
   // 优先服务端分好的 bubbles；缺省 / 全空时按 text 换行拆分（兼容旧服务端）
   const fromBubbles = Array.isArray(msg.bubbles)
-    ? msg.bubbles.map((s) => (s ?? '').trim()).filter(Boolean)
+    ? msg.bubbles.map((s) => sanitizeReasoningText(s)).filter(Boolean)
     : [];
-  const fromText = (msg.text || '')
+  const fromText = (sanitizeReasoningText(msg.text) || '')
     .split(/\n+/)
     .map((s) => s.trim())
     .filter(Boolean);

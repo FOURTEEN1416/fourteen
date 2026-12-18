@@ -41,7 +41,7 @@ export function EmptyState({ cid, name, status, prompts, onPick }: EmptyStatePro
               styles.chip,
               {
                 // 1.4.5 纸签半透硫酸纸底：透一点纸纹，不再像白色贴纸
-                backgroundColor: theme.name === 'ink' ? theme.surface : cover.vellum,
+                backgroundColor: cover.vellum,
                 borderColor: theme.line,
                 opacity: pressed ? 0.7 : 1,
                 minHeight: touch.min,

@@ -42,6 +42,9 @@ import DiscoverScreen from '../features/discover';
 import MomentsScreen from '../features/moments';
 import ReplayView from '../features/world/ReplayView';
 import SettingsScreen from '../features/settings';
+import PluginsScreen from '../features/settings/PluginsScreen';
+import MemoryBankScreen from '../features/settings/MemoryBankScreen';
+import KnowledgeBaseScreen from '../features/settings/KnowledgeBaseScreen';
 import WorldScreen from '../features/world';
 import { useApp, type SessionStatus } from '../store/appStore';
 import type { Bootstrap } from '../shared/contracts';
@@ -88,6 +91,12 @@ export type RootStackParamList = {
   WorldReplay: undefined;
   // /settings
   Settings: undefined;
+  // /settings/plugins
+  Plugins: undefined;
+  // /settings/memories
+  MemoryBank: undefined;
+  // /settings/knowledge
+  KnowledgeBase: undefined;
   // /me/profile
   MeProfile: undefined;
 };
@@ -317,6 +326,24 @@ function SettingsRoute() {
   return <SettingsScreen onBack={() => nav.goBack()} />;
 }
 
+// /settings/plugins：插件与能力开关 + 配置。
+function PluginsRoute() {
+  const nav = useNavigation<NativeStackNavigationProp<RootStackParamList, 'Plugins'>>();
+  return <PluginsScreen onBack={() => nav.goBack()} />;
+}
+
+// /settings/memories：记忆库（事实 / 情景）检索、编辑、清空。
+function MemoryBankRoute() {
+  const nav = useNavigation<NativeStackNavigationProp<RootStackParamList, 'MemoryBank'>>();
+  return <MemoryBankScreen onBack={() => nav.goBack()} />;
+}
+
+// /settings/knowledge：知识库入库、删除、检索测试。
+function KnowledgeBaseRoute() {
+  const nav = useNavigation<NativeStackNavigationProp<RootStackParamList, 'KnowledgeBase'>>();
+  return <KnowledgeBaseScreen onBack={() => nav.goBack()} />;
+}
+
 // /me/profile：「关于我」9 字段编辑，独立成页，不再平铺在「我」页。
 function MeProfileRoute() {
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList, 'MeProfile'>>();
@@ -370,6 +397,9 @@ const linking: LinkingOptions<RootStackParamList> = {
       // 旧别名仍指向同一屏（/world/today → 生活页，/world/replay → 回放）
       WorldToday: 'world/today',
       Settings: 'settings',
+      Plugins: 'settings/plugins',
+      MemoryBank: 'settings/memories',
+      KnowledgeBase: 'settings/knowledge',
       MeProfile: 'me/profile',
       Main: {
         screens: {
@@ -405,7 +435,7 @@ export function Routes({ status }: { status: SessionStatus }) {
 
   const navTheme: NavTheme = {
     ...DefaultTheme,
-    dark: theme.name === 'ink',
+    dark: false,
     colors: {
       ...DefaultTheme.colors,
       primary: theme.accent,
@@ -461,6 +491,9 @@ export function Routes({ status }: { status: SessionStatus }) {
             <Stack.Screen name="WorldToday" component={WorldTodayRoute} />
             <Stack.Screen name="WorldReplay" component={WorldReplayRoute} />
             <Stack.Screen name="Settings" component={SettingsRoute} />
+            <Stack.Screen name="Plugins" component={PluginsRoute} />
+            <Stack.Screen name="MemoryBank" component={MemoryBankRoute} />
+            <Stack.Screen name="KnowledgeBase" component={KnowledgeBaseRoute} />
             <Stack.Screen name="MeProfile" component={MeProfileRoute} />
           </>
         ) : null}

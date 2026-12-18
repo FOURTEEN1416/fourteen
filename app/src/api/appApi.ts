@@ -19,7 +19,17 @@ import type {
   DailyReport,
   GroupEventView,
   GroupSummary,
+  InterviewDraft,
+  InterviewResponse,
+  InterviewTurn,
+  KnowledgeHit,
+  KnowledgeList,
+  KnowledgeSource,
   MediaUploadResult,
+  MemoryBankItem,
+  MemoryBankList,
+  PluginItem,
+  PluginSettingsList,
   RelationWeb,
   ReplayEvent,
   StatusCenter,
@@ -110,6 +120,18 @@ export const previewCharacter = (payload: {
   history?: Array<{ role: 'user' | 'her'; text: string }>;
 }) =>
   request<{ reply: string; draft: CharacterDraft }>(`${V1}/characters/preview`, {
+    method: 'POST',
+    body: payload,
+    timeoutMs: 45000,
+  });
+
+/** 引路人对话访谈：多轮采集 → 服务端抽取可编辑草稿（不落库，1.7.0） */
+export const postCharacterInterview = (payload: {
+  character_id?: string;
+  turns: InterviewTurn[];
+  draft: InterviewDraft;
+}) =>
+  request<InterviewResponse>(`${V1}/characters/interview`, {
     method: 'POST',
     body: payload,
     timeoutMs: 45000,
@@ -422,3 +444,93 @@ export const callTurnStream = (
 
 export const endCall = (callId: string) =>
   request<{ ended: boolean }>(`${V1}/calls/${encodeURIComponent(callId)}/end`, { method: 'POST' });
+
+// ── 1.7.0 设置：插件与能力 / 记忆库 / 知识库 ────────────────────────────
+
+/** GET /settings/plugins：按 category 分组的能力插件清单 */
+export const getPlugins = () => request<PluginSettingsList>(`${V1}/settings/plugins`);
+
+/** PATCH /settings/plugins/{id}：开关或保存配置；成功返回更新后的条目 */
+export const patchPlugin = (
+  pluginId: string,
+  patch: { enabled?: boolean; config?: Record<string, unknown> },
+) =>
+  request<{ item: PluginItem }>(`${V1}/settings/plugins/${encodeURIComponent(pluginId)}`, {
+    method: 'PATCH',
+    body: patch,
+  });
+
+/** GET /memories：记忆库（事实 / 情景），q 走服务端检索，category 服务端过滤 */
+export const getMemoryBank = (params: {
+  kind?: 'all' | 'fact' | 'episode';
+  q?: string;
+  category?: string;
+  limit?: number;
+  offset?: number;
+}) =>
+  request<MemoryBankList>(`${V1}/memories`, {
+    query: {
+      kind: params.kind ?? 'all',
+      q: params.q || undefined,
+      category: params.category || undefined,
+      limit: params.limit ?? 50,
+      offset: params.offset || undefined,
+    },
+  });
+
+/** PATCH /memories/{id}：改正文 / 分类 / 置信度（记忆库页；与旧 C06 patchMemory 并存） */
+export const patchMemoryEntry = (
+  memoryId: string,
+  patch: { text?: string; category?: string; confidence?: number },
+) =>
+  request<{ updated: boolean; id: string }>(`${V1}/memories/${encodeURIComponent(memoryId)}`, {
+    method: 'PATCH',
+    body: patch,
+  });
+
+/** DELETE /memories/{id}：删一条记忆（记忆库页） */
+export const deleteMemoryEntry = (memoryId: string) =>
+  request<{ deleted: boolean; id: string }>(`${V1}/memories/${encodeURIComponent(memoryId)}`, {
+    method: 'DELETE',
+  });
+
+/** DELETE /memories：清空全部记忆 */
+export const clearMemories = () => request<{ deleted: number }>(`${V1}/memories`, { method: 'DELETE' });
+
+/** GET /knowledge：当前角色已入库的知识来源与块数 */
+export const getKnowledge = (characterId: string) =>
+  request<KnowledgeList>(`${V1}/knowledge`, { query: { character_id: characterId } });
+
+/** POST /knowledge/documents：粘贴文本入库 */
+export const postKnowledgeDocument = (payload: {
+  character_id: string;
+  title: string;
+  content: string;
+}) =>
+  request<{ ok: boolean; source: KnowledgeSource; total_chunks: number }>(`${V1}/knowledge/documents`, {
+    method: 'POST',
+    body: payload,
+    timeoutMs: 45000,
+  });
+
+/** POST /knowledge/crawl：网址抓取入库 */
+export const crawlKnowledge = (payload: { character_id: string; url: string }) =>
+  request<{ ok: boolean; source: KnowledgeSource; total_chunks: number }>(`${V1}/knowledge/crawl`, {
+    method: 'POST',
+    body: payload,
+    timeoutMs: 60000,
+  });
+
+/** DELETE /knowledge/sources/{source_id}：删一个知识来源 */
+export const deleteKnowledgeSource = (sourceId: string, characterId: string) =>
+  request<{ deleted: boolean; total_chunks: number }>(
+    `${V1}/knowledge/sources/${encodeURIComponent(sourceId)}`,
+    { method: 'DELETE', query: { character_id: characterId } },
+  );
+
+/** POST /knowledge/search：检索测试，返回命中片段 / 来源 / 分数 */
+export const searchKnowledge = (payload: { character_id: string; query: string; top_k?: number }) =>
+  request<{ hits: KnowledgeHit[] }>(`${V1}/knowledge/search`, { method: 'POST', body: payload });
+
+// 再导出类型，便于页面从 appApi 引用（权威定义仍在 shared/contracts）
+export type { KnowledgeSource, KnowledgeHit, PluginItem, MemoryBankItem } from '../shared/contracts';

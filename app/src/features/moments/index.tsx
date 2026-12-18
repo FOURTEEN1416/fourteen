@@ -318,8 +318,8 @@ export default function MomentsScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: P.page }]}>
-      {theme.name !== 'ink' ? <PaperBackdrop /> : null}
-      <StatusBar style={scrolled ? 'dark' : 'light'} />
+      <PaperBackdrop />
+      <StatusBar style="dark" />
       <FlatList
         ref={listRef}
         data={items}
@@ -391,7 +391,7 @@ export default function MomentsScreen() {
         onRequestClose={() => setComposerOpen(false)}
       >
         <SafeAreaView edges={['top']} style={[styles.root, { backgroundColor: P.page, overflow: 'hidden' }]}>
-          {theme.name !== 'ink' ? <PaperBackdrop /> : null}
+          <PaperBackdrop />
           <View style={[styles.composeBar, { borderBottomColor: P.divider }]}>
             <Pressable onPress={() => setComposerOpen(false)} hitSlop={10}>
               <Text style={[styles.cancelText, { color: P.text }]}>取消</Text>
