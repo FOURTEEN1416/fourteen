@@ -243,7 +243,7 @@ def plan_bubbles(
 # ── 语音短句分段（TTS 专用）─────────────────────────────
 
 _VOICE_PUNCT = "。！？!?；;…，,、：:～~"
-_VOICE_SPLIT_RE = re.compile(f"[\\n\\r]+|[{re.escape(_VOICE_PUNCT)}]+")
+_VOICE_SPLIT_RE = re.compile(f"[\\s]+|[{re.escape(_VOICE_PUNCT)}]+")
 _QUOTE_TRIM = "\"'“”‘’「」『』 "
 
 
