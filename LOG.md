@@ -7,6 +7,18 @@
 
 ---
 
+## 2026-12-18 MOSS A/B 实测：VL-1.0 可用 / VL-Realtime 服务端报错 / Live-1.1 语音回环成功
+
+- **Key 接入**：`MOSS_API_KEY` 已写入本地与生产 `.env`（gitignored，不入库）。
+- **check**：`/v1/models` 17 个，`moss-vl-1.0`、`moss-vl-realtime-1.0` 在列；`moss-live-1.1` 不在列表但可用（`live-probe` + 完整语音回环成功）。
+- **图片 A/B（同提示词 love.png）**：Agnes 2,504 ms 简洁准确；MOSS-VL-1.0 3,760 ms（含上传）更详细、事实一致。
+- **视频 A/B（3s 静态贴纸 mp4）**：现行 5 帧并行+Agnes 1,799 ms（帧描述重复）；MOSS-VL-1.0 整视频 3,767 ms，单段通顺但静态画面被描述为“眨眼动着口”（疑似幻觉）→ 需真实运动视频复测再决定视频消息默认切换。
+- **VL-Realtime**：连接即收 `error response_failed / realtime video understanding session failed` 并 1011 关闭（稳定 ID 与 snapshot 同），当前服务端不可用。
+- **MOSS-Live-1.1**：`live-probe` 2,644 ms（media.configured：input pcm16/16k、output mp3/24k、video vp9/vp8/h264）；`response.create speech` 首音频 192 ms、总 2,112 ms、21 chunk/7,872 B；4.2s 语音回环：识别“我们出去走走吧。”→ 回复“好呀，出去透透气。”，首音频在开播后 4.75s（≈说话结束后 0.55s），总 6.37s，17 chunk/6,624 B，`response.ended completed` → 通话主引擎切换候选。
+- **文档**：`docs/app/2026-12-18-MOSS接入脚手架.md` 已补实测表；下一步按结果接 MOSS-Live 真全双工通话桥（需 App WebRTC/服务端媒体桥）并用真实运动视频补做 VL-1.0 视频 A/B。
+
+---
+
 ## 2026-12-18 MOSS 多模态接入脚手架 + 旧供应商配置物理清除
 
 - **触发**：用户要求先搭好 MOSS 脚手架，待申请 `MOSS_API_KEY` 后做 A/B 实测；同时把旧 `nex-n2.6` 供应商残留物理清除。
