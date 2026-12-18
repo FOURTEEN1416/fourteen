@@ -256,15 +256,7 @@ export default function MessagesScreen() {
 
   const header = (
     <View style={styles.header}>
-      <Pressable
-        hitSlop={space.sm}
-        accessibilityRole="button"
-        accessibilityLabel="全局搜索"
-        onPress={() => navigateGuarded('/search')}
-        style={styles.headerSide}
-      >
-        <Ionicons name="search" size={23} color={theme.text} />
-      </Pressable>
+      <View style={styles.headerSide} />
       <Text style={[type.nav, styles.headerTitle, { color: theme.text, fontFamily: serifFamily, fontSize: 19, letterSpacing: 2 }]}>消息</Text>
       {plusItems.length > 0 ? (
         <Pressable
@@ -379,24 +371,6 @@ export default function MessagesScreen() {
       <View style={styles.root}>
         {header}
         {searchBox}
-        <View style={styles.entries}>
-          <Pressable
-            style={[styles.entry, { borderColor: theme.line, backgroundColor: theme.surface }]}
-            onPress={() => navigateGuarded('/calls')}
-          >
-            <Ionicons name="call-outline" size={20} color={theme.brand} />
-            <Text style={[type.body, { color: theme.text }]}>通话记录</Text>
-            <Ionicons name="chevron-forward" size={16} color={theme.text3} />
-          </Pressable>
-          <Pressable
-            style={[styles.entry, { borderColor: theme.line, backgroundColor: theme.surface }]}
-            onPress={() => navigateGuarded('/favorites')}
-          >
-            <Ionicons name="star-outline" size={20} color={theme.her} />
-            <Text style={[type.body, { color: theme.text }]}>收藏</Text>
-            <Ionicons name="chevron-forward" size={16} color={theme.text3} />
-          </Pressable>
-        </View>
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={styles.scrollBody}
@@ -616,22 +590,6 @@ const styles = StyleSheet.create({
   subtitle: { marginTop: 4, fontSize: 13.5 },
 
   noResult: { paddingVertical: space.huge, alignItems: 'center' },
-
-  entries: {
-    flexDirection: 'row',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.sm,
-  },
-  entry: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-    borderRadius: radius.button,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
 
   toast: {
     position: 'absolute',
