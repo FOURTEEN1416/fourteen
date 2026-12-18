@@ -1026,14 +1026,51 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                 user_msg_clean, recent,
             )
         tasks["emotion"] = _emotion_task()
-        tasks["memory"] = asyncio.wait_for(
-            asyncio.to_thread(
-                lambda: self.components["memory"].retrieve_context(
-                    query=user_msg_clean, session_id=session_id, top_k=5, character_id=character_id,
+        if voice_mode:
+            # 通话/语音快路径：跳过向量检索/反思（embedding 往返 ~1.4s），
+            # 只用最近对话 + 结构化长期事实（SQLite 本地 <10ms），保住记忆注入又不等网络。
+            def _voice_memory_context() -> str:
+                mem_obj = self.components.get("memory")
+                parts: list[str] = []
+                try:
+                    recent = mem_obj.get_recent_context(
+                        8, session_id=session_id, character_id=character_id
+                    )
+                    if recent:
+                        parts.append("[最近对话]\n" + str(recent))
+                except Exception:  # noqa: BLE001
+                    pass
+                try:
+                    sm_obj = getattr(mem_obj, "structured_memory", None)
+                    if sm_obj is not None and session_id:
+                        uk = sm_obj.user_key_from_session(session_id)
+                        facts = sm_obj.get_facts(
+                            min_confidence=0.3, user_key=uk, limit=5
+                        ) or []
+                        fact_lines = [
+                            str(f.get("fact") or "")
+                            for f in facts
+                            if isinstance(f, dict) and f.get("fact")
+                        ]
+                        if fact_lines:
+                            parts.append("[关于用户的记忆]\n" + "\n".join(fact_lines))
+                except Exception:  # noqa: BLE001
+                    pass
+                return "\n\n".join(parts)
+
+            tasks["memory"] = asyncio.wait_for(
+                asyncio.to_thread(_voice_memory_context),
+                timeout=0.8,
+            )
+        else:
+            tasks["memory"] = asyncio.wait_for(
+                asyncio.to_thread(
+                    lambda: self.components["memory"].retrieve_context(
+                        query=user_msg_clean, session_id=session_id, top_k=5, character_id=character_id,
+                    ),
                 ),
-            ),
-            timeout=MEMORY_RETRIEVE_TIMEOUT_SECONDS,
-        )
+                timeout=MEMORY_RETRIEVE_TIMEOUT_SECONDS,
+            )
         rag = self.components["rag"]
         if hasattr(rag, "retrieve_async"):
             async def _rag_async():
