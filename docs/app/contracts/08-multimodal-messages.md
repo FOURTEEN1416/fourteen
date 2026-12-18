@@ -140,7 +140,7 @@ App 端同时内置本地图（`app/assets/stickers/<id>.png`），优先本地�
   优先用 `bubbles`，缺失/为空时回退按 `text` 换行拆分。
 - 撤回墓碑：`recalled_at > 0` 时清空 `text` / `bubbles`，App 端同时隐藏媒体与贴纸。
 
-## 6. 客户端行为（App 1.5.0）
+## 6. 客户端行为（App 1.5.1 / versionCode 25）
 
 - `Composer`：输入为空时右侧为麦克风按钮（可点）；点击进入录音条（计时、取消、发送）；
   有输入时仍为发送键。
@@ -154,3 +154,5 @@ App 端同时内置本地图（`app/assets/stickers/<id>.png`），优先本地�
   - 长按角色文本消息新增「朗读」：调用 `POST /voice/tts` 后本地播放（同一时刻只播一条）。
 - 发送媒体消息流程：先 `POST /media/upload` 拿 `media_id`，再 `POST /chat/{cid}/stream` 带
   `message_type/media_id/duration_ms/sticker_id`；本地先上屏 pending（本地 uri/base64 预览）。
+- 历史气泡：`GET /chat/{cid}/thread` 的 assistant 文本消息携带服务端按当前角色风格重分的 `bubbles`（旧消息也重分）；App `messageFromApp` 优先用 `bubbles`，缺省时才按 `text` 换行兜底；撤回墓碑清空 `text/bubbles`。
+- 通话页（`CallScreen`）：复用 `Composer` 录音；点麦克风录一句→停止→`POST /media/upload(kind=voice)`→`POST /calls/{id}/turn` 带 `media_id + duration_ms`；本地上屏本人语音气泡（可点播放）与转写 `transcript`；收到回复后上屏文字气泡 + 自动播放 TTS，并附「播放语音」条（`audio_base64`）。文字输入走同一 `turn` 的 `text` 兜底，忙碌时禁用 Composer。

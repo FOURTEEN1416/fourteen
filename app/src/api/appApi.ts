@@ -392,7 +392,8 @@ export const callTurn = (
       duration_ms: args.durationMs ?? 0,
       turn_index: args.turnIndex,
     },
-    timeoutMs: 45000,
+    // 通话轮 = ASR + 编排 + TTS 串行；生产冷启动实测可达 53s，留足 120s 余量
+    timeoutMs: 120000,
   });
 
 export const endCall = (callId: string) =>

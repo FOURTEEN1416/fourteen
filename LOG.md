@@ -7,6 +7,22 @@
 
 ---
 
+## 2026-12-18 多模态 1.5.1 交付（通话语音全链 / 历史分块 / 视频 5–8 帧 / 实机全项复测 · APK 1.5.1）
+
+- **范围**：按用户批注「不许改注释掩盖未实现、要补功能、污染注释死代码物理删除」，把 1.5.0 遗留逐项落地；契约 `docs/app/contracts/02-app-v1-rest.md` §2.12、`08-multimodal-messages.md`；交付文档 `docs/app/2026-12-18-多模态消息-1.5.1.md`。
+- **通话语音全链**：`api/app_v1/contracts.py` `CallTurnBody` 支持 `text/media_id/duration_ms`；`routes_calls.py:63` `call_turn` 校验 `media_id` 归属且 kind=voice → `routes_chat.transcribe_voice_media:222`（共享 ASR，失败回落占位）→ 编排 → `_synthesize_voice` 落 `app_media`；返回 `transcript/media_id/media_duration_ms` + 原 TTS 字段；文字轮兜底；空请求 422。App：`CallScreen.tsx:149-203` 复用 Composer `onSendVoice` → `uploadMedia('voice')` → `callTurn`，本人语音气泡可播 + 她文字/自动播放/「播放语音」条；`callTurn` timeout 45s→120s（生产冷启动实测 52.7s）；文字输入走 `sendText` 兜底。
+- **历史重载分块 + 去硬上限**：`routes_chat.py:610/418-420` `get_thread` 按角色风格给 assistant 文本重分 `bubbles`（旧消息也重分、撤回清空）；App `model.ts:169-176` 优先 `bubbles`，缺省回退换行；`style.py:217-240` 物理删除 `max_bubbles` 配置/参数/尾块拼回，单聊每条严守 ≤30、多人 ≤45，长回复只增条数。新增 `test_plan_bubbles_very_long_never_merges_tail`（301 字 ≥10 条 ≤30）、历史 bubbles 用例、`app/__tests__/model.bubbles.test.ts` 7 例。
+- **视频 5–8 帧时序**：`routes_chat.py:58-59/237` 删除 `_VIDEO_FRAME_MARKS` 3 帧常量；`count=5+min(3,int(duration//6))` 均匀取帧（3s→5、12s→7、≥18s→8），逐帧 prompt 含第 i/total 帧与相对上一帧变化；`VisionHandler.process(prompt=None)`；输出 `[视频画面：按时间顺序 N 帧：…]`；测试断言 12s→7 帧升序/prompt/前缀。
+- **物理删除**：`routes_calls.py` 旧「App 侧发一句文字（通话页未接录音采集）」注释；`CallScreen.tsx` 旧注释与文字-only `Turn` 死代码；`style.py` `max_bubbles/multi_max_bubbles`+尾块合并；`routes_chat.py` 3 帧常量与重复 ASR 块；`router.py` `try/except 该域尚未实现` 吞异常（7 子域全部显式 import 挂载）；见交付文档 §4 清单。
+- **门禁（新鲜实跑）**：后端 `pytest tests/app_v1 tests/rules -q` → **192 passed**；ruff All checks passed；App `tsc --noEmit` 0、`jest --ci` **7 suites / 65 passed**；`build-v151.ps1` `BUILD SUCCESSFUL in 5m 30s`。
+- **部署与生产实测**：commit `d993a95` push → agf-prod `git pull --ff-only && systemctl restart ai-girlfriend` → health `200 {"ok":true,"version":"1.5.1"}`。生产 API：语音 turn 200（冷 52.7s / 热 12.2s，`transcript="今天天气真好，我们出去走走吧。"`、audio 136,992 b64、audio/mpeg 6421ms）；文字 turn 200（`transcript="在忙吗"`, `media_id=null`）；历史旧 73/78/170 字 assistant 文本→3/3/7 条（最长 29/29/30），全量无 >30；新 3s 视频 `md_d534fbcbaa22`→`[视频画面：按时间顺序 5 帧：…]`。
+- **MuMu 实机（APK 1.5.1/25）**：杀进程重进历史旧长回复多条短气泡（`shots/v151_02_chat_reload.png`）、旧语音气泡可辨（`v151_24`）；通话页录 5″ 语音→本人语音气泡+转写+角色文字/「播放语音 8″」自动播（`v151_04/05/06`）；文字 `hello again`→回复+「播放语音 3″」（`v151_10`）；**MuMu 麦克风实测可用**：宿主播放 wav→5″ 语音 `md_75139a16f18c`→ASR 逐字「今天天气真好，我们出去走走吧。」（修正 1.5.0「静音」结论为采集宿主音频）；视频 3″ 气泡+弹层+5 帧描述回复（`v151_19/20`）；相机：授权→系统相机 CaptureActivity→快门→发送→视觉回复 5 条（`v151_23`，MuMu 虚拟取景器镜像宿主画面，真机未测）。
+- **旧灰猫图清理（`mmuibot1218` uid=70）**：生产 `app_v1.sqlite3` 删 `app_media md_6eb565d4f36a`（20,016B）与 `app_message_meta message_id=6760/media_id`；`data/sqlite.db` 删 `chat_history.id=6760`；复核 API `GET /media/md_6eb565d4f36a`→404、thread 无 6760/旧 media、实机重进无旧图；DB count=0；未整号删除测试号。
+- **APK**：`release/唯一的你-1.5.1.apk`，56,828,716 B，sha256 `F1420EC3B14EA89D5F2BB3B75F098424D19EE26C659AD839F45EEEA95302C9BC`。
+- **仍待验证/限制**：通话无 WebRTC（轮次式）；冷启动通话轮 52.7s（热 12.2s）；call turn 写 `chat_history` 而无 `app_message_meta`，历史呈现为纯文本；视频 5 帧描述质量依赖视觉模型（重复/静态帧可能答无法对比，3s 输出 420 字）；相机仅 MuMu 虚拟验证；宿主噪声大时 ASR 会带入杂音尾部；入站语音 DTO `voice` 仍为 null（前端以 media_id 兜底）。记忆回流待 MainAgent 复核写入。
+
+---
+
 ## 2026-12-18 连续长句分块修复已部署生产（追加）
 
 - commit `71e8aee` 已 push 并部署：生产 ff-only 到 `71e8aee` → `systemctl restart ai-girlfriend` → `/api/health` 200。
