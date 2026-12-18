@@ -32,13 +32,19 @@ def _sub_routers() -> list[tuple[str, object]]:
         routes_chat,
         routes_groups,
         routes_identity,
+        routes_me,
         routes_media,
+        routes_memories,
+        routes_modules,
+        routes_moments,
+        routes_portal,
         routes_presence,
+        routes_relationship,
         routes_voice,
         routes_world,
     )
 
-    routers: list[tuple[str, object]] = [
+    return [
         ("identity", routes_identity.router),
         ("characters", routes_characters.router),
         ("chat", routes_chat.router),
@@ -48,26 +54,13 @@ def _sub_routers() -> list[tuple[str, object]]:
         ("voice", routes_voice.router),
         ("calls", routes_calls.router),
         ("presence", routes_presence.router),
+        ("modules", routes_modules.router),
+        ("relationship", routes_relationship.router),
+        ("memories", routes_memories.router),
+        ("moments", routes_moments.router),
+        ("me", routes_me.router),
+        ("portal", routes_portal.router),
     ]
-
-    # 可选域：能力层 / 关系 / 记忆 / 朋友圈 / 我（由各自 owner 落地；缺失时不影响启动）
-    for _name, _mod_name in (
-        ("modules", "routes_modules"),
-        ("relationship", "routes_relationship"),
-        ("memories", "routes_memories"),
-        ("moments", "routes_moments"),
-        ("me", "routes_me"),
-        ("portal", "routes_portal"),
-    ):
-        try:
-            module = __import__(f"api.app_v1.{_mod_name}", fromlist=["router"])
-        except Exception:  # noqa: BLE001 —— 该域尚未实现
-            continue
-        router = getattr(module, "router", None)
-        if router is not None:
-            routers.append((_name, router))
-
-    return routers
 
 
 def install_app_v1(app: FastAPI) -> None:

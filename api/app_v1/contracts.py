@@ -238,7 +238,9 @@ class CallStartBody(BaseModel):
 
 
 class CallTurnBody(BaseModel):
-    text: str = Field(..., min_length=1, max_length=2000)
+    text: str = Field("", max_length=2000)
+    media_id: str = Field("", max_length=128)
+    duration_ms: int = Field(0, ge=0)
     turn_index: int = Field(0, ge=0)
 
 

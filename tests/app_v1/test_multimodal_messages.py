@@ -115,12 +115,15 @@ class _FakeASR:
 
 
 class _FakeVision:
-    """桩视觉：固定返回一句画面描述。"""
+    """桩视觉：固定返回一句画面描述，记录每次 prompt。"""
 
     def __init__(self, llm: Any = None) -> None:
         self.llm = llm
+        self.prompts: list[str] = []
 
-    async def process(self, image_data: Any) -> dict[str, Any]:
+    async def process(self, image_data: Any, prompt: str | None = None) -> dict[str, Any]:
+        if prompt:
+            self.prompts.append(prompt)
         return {"text": "一只猫坐在窗台", "modality": "image"}
 
 
@@ -560,5 +563,135 @@ def test_thread_history_restores_meta_fields(monkeypatch: pytest.MonkeyPatch, tm
             )
             assert reply_with_voice is not None
             assert reply_with_voice["voice"]["mime"] == "audio/mpeg"
+
+    asyncio.run(_run())
+
+# ── ⑧ 视频按时长抽 5–8 帧（时序） ─────────────────────────────
+
+
+def test_video_uses_5_to_8_ordered_frames(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from api.app_v1 import routes_chat
+
+    vision = _FakeVision()
+    timestamps: list[float] = []
+
+    monkeypatch.setattr(
+        "multimodal.multimodal_processor.VisionHandler", lambda llm: vision
+    )
+    monkeypatch.setattr(
+        app_deps, "orchestrator", lambda: SimpleNamespace(components={})
+    )
+    monkeypatch.setattr(
+        routes_chat,
+        "_extract_video_frame",
+        lambda path, ts: timestamps.append(ts) or b"\xff\xd8\xff\x00frame",
+    )
+    monkeypatch.setattr(
+        routes_chat.subprocess,
+        "run",
+        lambda *a, **k: SimpleNamespace(stdout="12.0\n"),
+    )
+
+    async def _run() -> None:
+        out = await routes_chat._describe_video(b"FAKEVIDEO")
+        assert out.startswith("[视频画面：按时间顺序 7 帧："), out
+        assert "1.一只猫坐在窗台" in out
+        assert len(timestamps) == 7, timestamps
+        assert timestamps == sorted(timestamps), timestamps
+        assert len(vision.prompts) == 7, vision.prompts
+        assert "第 1/7 帧" in vision.prompts[0]
+        assert "第 7/7 帧" in vision.prompts[-1]
+
+    asyncio.run(_run())
+
+
+# ── ⑨ 通话轮次语音：上传 media_id → ASR → 编排（voice）→ TTS ──
+
+
+def test_call_voice_turn_transcribes_and_tts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    sm = StructuredMemory(str(tmp_path / "call.sqlite3"))
+
+    async def _run() -> None:
+        monkeypatch.setattr("multimodal.multimodal_processor.ASRHandler", _FakeASR)
+        fake_tts = _FakeTTS()
+        monkeypatch.setattr(app_deps, "get_tts_manager_soft", lambda: fake_tts)
+        monkeypatch.setattr(app_deps, "visible_character_ids", lambda user: ["default"])
+        async with await _client() as c:
+            orch = _stub_orch(monkeypatch, sm)
+            headers = await _consented(c)
+
+            up = await c.post(
+                f"{API_PREFIX}/media/upload",
+                headers=headers,
+                json={
+                    "kind": "voice",
+                    "mime": "audio/wav",
+                    "data_base64": base64.b64encode(b"FAKEWAV").decode("ascii"),
+                    "duration_ms": 3400,
+                },
+            )
+            assert up.status_code == 200, up.text
+            media_id = up.json()["media_id"]
+
+            start = await c.post(
+                f"{API_PREFIX}/calls",
+                headers=headers,
+                json={"character_id": "default", "mode": "audio"},
+            )
+            assert start.status_code == 200, start.text
+            call_id = start.json()["call_id"]
+
+            r = await c.post(
+                f"{API_PREFIX}/calls/{call_id}/turn",
+                headers=headers,
+                json={
+                    "text": "",
+                    "media_id": media_id,
+                    "duration_ms": 3400,
+                    "turn_index": 0,
+                },
+            )
+            assert r.status_code == 200, r.text
+            body = r.json()
+            assert body["transcript"] == "今天天气怎么样", body
+            assert body["reply"] == "我在呢"
+            assert body["media_id"] == media_id
+            assert body["media_duration_ms"] == 3400
+            assert body["audio_base64"], body
+            assert body["mime"] == "audio/mpeg"
+            assert orch.calls[-1]["query"] == "今天天气怎么样"
+            assert orch.calls[-1]["message_type"] == "voice"
+
+            # 文字输入保留兜底
+            r2 = await c.post(
+                f"{API_PREFIX}/calls/{call_id}/turn",
+                headers=headers,
+                json={"text": "在忙吗", "turn_index": 1},
+            )
+            assert r2.status_code == 200, r2.text
+            b2 = r2.json()
+            assert b2["transcript"] == "在忙吗"
+            assert b2["media_id"] is None
+            assert orch.calls[-1]["query"] == "在忙吗"
+
+            # text / media_id 都空 → 422
+            r3 = await c.post(
+                f"{API_PREFIX}/calls/{call_id}/turn",
+                headers=headers,
+                json={"text": "", "turn_index": 2},
+            )
+            assert r3.status_code == 422, r3.text
+
+            # 冒用非本人 / 非 voice 的 media_id → 422
+            r4 = await c.post(
+                f"{API_PREFIX}/calls/{call_id}/turn",
+                headers=headers,
+                json={"text": "", "media_id": "md_not_mine", "turn_index": 3},
+            )
+            assert r4.status_code == 422, r4.text
 
     asyncio.run(_run())

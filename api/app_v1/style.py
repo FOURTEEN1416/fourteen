@@ -16,7 +16,8 @@ prompt 里写了「短句、少标点」，模型照样四条长句。`split_rep
 三件事
 ------
 1. `de_punctuate`  —— 去标点：。，！？；：、 以及全角/半角变体；问句靠语序。
-2. `plan_bubbles`  —— 拆条：单聊每条 ≤30 字（长回复继续拆块，硬上限 8 条）；多人每条 ≤45 字（硬上限 4 条）。
+2. `plan_bubbles`  —— 拆条：单聊每条 ≤30 字，多人每条 ≤45 字；长回复始终按 max_chars
+   继续拆块，不合并超长尾气泡。
 3. `looks_repetitive` —— 连续两条不得同一句式开头、不得复述上一轮。
 
 风格参数按角色存在 `app_style_profile`（见 threads.get_style/put_style），
@@ -35,11 +36,8 @@ DEFAULT_STYLE: dict[str, Any] = {
     "punctuation_rate": 0.0,
     # 单条气泡字数上限
     "max_chars": 30,
-    # 短回复最多几条气泡（超出按 max_chars 继续拆块；硬上限见 plan_bubbles）
-    "max_bubbles": 2,
     # 多人会话里的上限（每人只说一句）
     "multi_max_chars": 45,
-    "multi_max_bubbles": 1,
     # 表情：默认不加
     "emoji_rate": 0.0,
     # 角色口头禅（不强制出现，只用于校验「像不像」）
@@ -222,7 +220,6 @@ def plan_bubbles(
     style: dict[str, Any] | None = None,
     multi: bool = False,
     max_chars: int | None = None,
-    max_bubbles: int | None = None,
 ) -> list[str]:
     """把模型原文变成「一条条要发出去的消息」。
 
@@ -231,6 +228,7 @@ def plan_bubbles(
 
     输入必须是**还没去标点/换行的原文**：先按换行与标点切句，再逐句去标点、打包，
     否则长段落会被 de_punctuate 抹成一个无标点 clause 而无法分块。
+    每条气泡严格 ≤ max_chars，长回复继续增加条数，不做尾块合并。
     """
     cfg = style_of(style)
     limit_chars = int(
@@ -238,26 +236,8 @@ def plan_bubbles(
         if max_chars is not None
         else (cfg["multi_max_chars"] if multi else cfg["max_chars"])
     )
-    limit_count = int(
-        max_bubbles
-        if max_bubbles is not None
-        else (cfg["multi_max_bubbles"] if multi else cfg["max_bubbles"])
-    )
     limit_chars = max(8, limit_chars)
-    limit_count = max(1, limit_count)
-
-    bubbles = _pack(_clauses(text), limit_chars)
-    if not bubbles:
-        return []
-    if len(bubbles) > limit_count:
-        # 长回复按 max_chars 继续拆块；仅在超过硬上限时把余下块拼回最后一条（不插空格）
-        ceiling = max(limit_count, 4 if multi else 8)
-        if len(bubbles) <= ceiling:
-            return bubbles
-        head = bubbles[: ceiling - 1]
-        tail = "".join(bubbles[ceiling - 1 :]).strip()
-        bubbles = [*head, tail]
-    return bubbles
+    return _pack(_clauses(text), limit_chars)
 
 
 # ── 重复检测 ──────────────────────────────────────────

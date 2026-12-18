@@ -165,6 +165,15 @@ export function messageFromApp(msg: AppMessage): ChatMessage {
   const recalledAt = msg.recalled_at ?? 0;
   const messageType = msg.message_type ?? 'text';
   const voiceText = msg.voice_text ?? msg.text ?? '';
+  // 优先服务端分好的 bubbles；缺省 / 全空时按 text 换行拆分（兼容旧服务端）
+  const fromBubbles = Array.isArray(msg.bubbles)
+    ? msg.bubbles.map((s) => (s ?? '').trim()).filter(Boolean)
+    : [];
+  const fromText = (msg.text || '')
+    .split(/\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const bubbles = recalledAt > 0 ? [] : fromBubbles.length > 0 ? fromBubbles : fromText;
   return {
     key: msg.message_id || msg.client_msg_id || genClientMsgId(),
     messageId: msg.message_id || null,
@@ -172,12 +181,7 @@ export function messageFromApp(msg: AppMessage): ChatMessage {
     sender: mine ? 'user' : msg.sender.kind === 'system' ? 'system' : 'character',
     characterId: mine ? '' : msg.sender.id,
     name: msg.sender.name,
-    bubbles: recalledAt > 0
-      ? []
-      : (msg.text || '')
-          .split(/\n+/)
-          .map((s) => s.trim())
-          .filter(Boolean),
+    bubbles,
     ts: msg.ts,
     status: msg.status,
     emotionTag: msg.emotion_tag,

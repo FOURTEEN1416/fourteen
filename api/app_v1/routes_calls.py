@@ -1,28 +1,29 @@
 """App 通话路由：轮次式语音通话（transport=sse-voice）。
 
-诚实标注：本批**没有** WebRTC 媒体网关，也没有驱动的数字人。所以这里做的是
-「一句一停」的轮次通话：App 侧发一句文字（通话页未接录音采集）→ 一轮编排
-（message_type="voice"）→ 服务端用 TTS 回一段 MiMo 音频；webrtc 恒为 false。
+不做 WebRTC 媒体网关：App 录一句语音上传为 media_id（或文字兜底）→ 服务端
+转写 → 一轮编排（message_type="voice"）→ 返回回复文字 + TTS 音频。
 `webrtc` 恒为 false，App 据此隐藏视频入口（02 §2.12）。
 """
 
 from __future__ import annotations
 
 import asyncio
-import base64
 import logging
 import time
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends
 
-from api.app_v1 import deps, store
+from api.app_v1 import deps, store, threads
 from api.app_v1.contracts import (
     ERR_CHARACTER,
+    ERR_INPUT,
     ERR_OFFLINE,
     CallStartBody,
     CallTurnBody,
 )
+from api.app_v1.routes_chat import _synthesize_voice, transcribe_voice_media
 from api.database import User
 
 logger = logging.getLogger("api.app_v1.routes_calls")
@@ -69,10 +70,22 @@ async def call_turn(call_id: str, body: CallTurnBody, user: User = Depends(deps.
     if int(record.get("turn_index") or 0) >= TURN_LIMIT:
         raise deps.app_error(ERR_OFFLINE, "这通电话说太久了，重新打一次吧", retryable=True, retry_after_sec=1)
 
+    text = (body.text or "").strip()
+    media_id = (body.media_id or "").strip()
+    transcript = text
+    media_row: dict[str, Any] | None = None
+    if media_id:
+        media_row = await asyncio.to_thread(threads.get_media, uid_id, media_id)
+        if media_row is None or str(media_row.get("kind") or "") != "voice":
+            raise deps.app_error(ERR_INPUT, "语音不存在或无权访问", retryable=False)
+        transcript = await transcribe_voice_media(media_row)
+    elif not text:
+        raise deps.app_error(ERR_INPUT, "通话内容为空", retryable=False)
+
     orch = deps.orchestrator()
     try:
         result = await orch.process_message(
-            body.text,
+            transcript,
             str(record["session_id"]),
             "voice",
             str(record["character_id"]),
@@ -92,24 +105,21 @@ async def call_turn(call_id: str, body: CallTurnBody, user: User = Depends(deps.
     emotion = str(((result or {}).get("emotion") or {}).get("label") or "")
     await asyncio.to_thread(store.bump_call_turn, uid_id, call_id)
 
-    audio_b64 = ""
-    mime = "audio/wav"
-    duration_ms = 0
-    manager = deps.get_tts_manager_soft()
-    if manager is not None and reply:
-        try:
-            audio = await manager.synthesize(reply, emotion=emotion)
-            if audio is not None and getattr(audio, "data", None):
-                data: bytes = audio.data
-                audio_b64 = base64.b64encode(data).decode("ascii")
-                mime = audio.mime
-                duration_ms = int(len(data) / 16000 * 1000)
-        except Exception as exc:  # noqa: BLE001
-            # 语音失败但文字仍要送达：通话不因 TTS 挂掉而中断
-            logger.warning("通话 TTS 失败 user=%s: %s", uid_id, exc)
+    voice_payload = await _synthesize_voice(uid_id, reply, (result or {}).get("emotion"))
+    audio_b64 = str((voice_payload or {}).get("audio_base64") or "")
+    mime = str((voice_payload or {}).get("mime") or "audio/mpeg")
+    duration_ms = int((voice_payload or {}).get("duration_ms") or 0)
+    media_duration_ms = int(
+        body.duration_ms
+        or (media_row or {}).get("duration_ms")
+        or 0
+    )
 
     return {
         "reply": reply,
+        "transcript": transcript,
+        "media_id": media_id or None,
+        "media_duration_ms": media_duration_ms,
         "audio_base64": audio_b64,
         "mime": mime,
         "duration_ms": duration_ms,

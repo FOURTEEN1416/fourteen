@@ -235,3 +235,46 @@ def test_nonstream_route_chunks_continuous_long_sentence(
     import asyncio
 
     asyncio.run(_run())
+
+
+def test_plan_bubbles_very_long_never_merges_tail() -> None:
+    raw = "今晚的月亮很亮" * 43  # 301 字无标点，>8 条也不能拼回尾块
+    bubbles = style.plan_bubbles(raw)
+
+    assert len(bubbles) >= 10, bubbles
+    assert all(len(b) <= 30 for b in bubbles), bubbles
+    assert _flatten(bubbles) == raw
+
+
+def test_thread_history_exposes_chunked_bubbles_for_old_assistant_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    sm = StructuredMemory(str(tmp_path / "hist.sqlite3"))
+    orch = _Orch(sm, LONG_CONTINUOUS)
+
+    async def _run() -> None:
+        from api.deps import deps as core_deps
+
+        async with await _client() as c:
+            monkeypatch.setattr(core_deps, "orch", orch)
+            monkeypatch.setattr(app_deps, "character_card", lambda cid: {"id": cid, "name": "十四"})
+            headers = await _register(c)
+            r = await c.post(
+                f"{API_PREFIX}/chat/default/messages",
+                headers=headers,
+                json={"client_msg_id": "bc_hist_1", "text": "在吗", "message_type": "text"},
+            )
+            assert r.status_code == 200, r.text
+            sent_bubbles = r.json()["bubbles"]
+            th = await c.get(f"{API_PREFIX}/chat/default/thread", headers=headers)
+            assert th.status_code == 200, th.text
+            msgs = th.json()["messages"]
+            assistant = next(m for m in msgs if m["sender"]["kind"] == "character")
+            assert assistant["text"] == LONG_CONTINUOUS  # 旧库原文原样保留
+            assert assistant["bubbles"] == sent_bubbles
+            assert len(assistant["bubbles"]) >= 2
+            assert all(len(b) <= 30 for b in assistant["bubbles"])
+
+    import asyncio
+
+    asyncio.run(_run())

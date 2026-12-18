@@ -380,10 +380,18 @@ export const tts = (cid: string, text: string, emotion = '') =>
 export const startCall = (cid: string, mode: 'audio' | 'video') =>
   request<CallSession>(`${V1}/calls`, { method: 'POST', body: { character_id: cid, mode } });
 
-export const callTurn = (callId: string, text: string, turnIndex: number) =>
+export const callTurn = (
+  callId: string,
+  args: { text?: string; mediaId?: string; durationMs?: number; turnIndex: number },
+) =>
   request<CallTurnResult>(`${V1}/calls/${encodeURIComponent(callId)}/turn`, {
     method: 'POST',
-    body: { text, turn_index: turnIndex },
+    body: {
+      text: args.text ?? '',
+      media_id: args.mediaId ?? '',
+      duration_ms: args.durationMs ?? 0,
+      turn_index: args.turnIndex,
+    },
     timeoutMs: 45000,
   });
 

@@ -36,7 +36,7 @@ class MultimodalProcessor:
 class VisionHandler:
     def __init__(self, llm_gateway=None):
         self._llm = llm_gateway
-    async def process(self, image_data: Any) -> dict[str, Any]:
+    async def process(self, image_data: Any, prompt: str | None = None) -> dict[str, Any]:
         if self._llm and hasattr(self._llm, 'chat'):
             try:
                 from multimodal.image_attachment import to_data_url
@@ -49,7 +49,7 @@ class VisionHandler:
                     }
                 messages = [
                     {"role": "user", "content": [
-                        {"type": "text", "text": IMAGE_DESCRIBE_PROMPT},
+                        {"type": "text", "text": prompt or IMAGE_DESCRIBE_PROMPT},
                         {"type": "image_url", "image_url": {"url": url}},
                     ]},
                 ]

@@ -1,7 +1,9 @@
-# 08 · App 多模态消息契约（v1.5.0，2026-12-18 冻结）
+# 08 · App 多模态消息契约（v1.5.1，2026-12-18）
 
-> 面向 App 1.5.0（versionCode 24）与 BFF `/api/app/v1`。字段名为 snake_case，与
+> 面向 App 1.5.1（versionCode 25）与 BFF `/api/app/v1`。字段名为 snake_case，与
 > `app/src/shared/contracts.ts` 一一对应。所有新字段对旧客户端可缺省。
+> v1.5.1：通话支持语音轮次（`/calls/{id}/turn` 接受 `media_id`）；历史 `AppMessage` 增 `bubbles`；
+> 视频抽帧改按时长 5–8 帧时序理解；气泡无硬上限（每条严格 ≤max_chars）。
 
 ## 1. 消息类型
 
@@ -82,8 +84,10 @@ App 端同时内置本地图（`app/assets/stickers/<id>.png`），优先本地�
   `multimodal.image.mode=off` 时退化为 `[图片]` 占位文本）。
 - `voice`：读取音频 → `ASRHandler.process(audio, source_format=...)` 转写 → 转写文本作为
   `text` 进入编排器；转写失败/未配置时文本为 `[语音消息，暂无法转文字]` 但仍回复。
-- `video`：ffmpeg 抽 3 帧（10% / 50% / 85%）→ 逐帧 `VisionHandler.process` 描述拼成
-  `[视频画面：...]` 作为文本进入编排器（失败则 `[视频消息]`）。
+- `video`：ffmpeg 按时长均匀抽 5–8 帧（≤6s→5 帧、12s→7 帧、≥18s→8 帧，均匀取帧中心），
+  按时间顺序逐帧 `VisionHandler.process(prompt=第 i/n 帧)` 描述并指出相对上一帧的变化，拼成
+  `[视频画面：按时间顺序 n 帧：1.…；2.…]` 作为文本进入编排器（失败则 `[视频消息]`）。
+  上限：上传 ≤12 MiB；App 录制/选择 `videoMaxDuration=30s`。
 - `sticker`：文本规范为 `[表情包：{label}]` 进入编排器，让她对人发的表情包作出自然回应。
 - 用户文本 / 媒体消息落上游 `chat_history` 的 `content` 采用上述语义文本（占位/转写），
   App 侧元数据（`message_type/media_id/sticker_id/duration_ms/voice_text`）落在
@@ -125,12 +129,16 @@ App 端同时内置本地图（`app/assets/stickers/<id>.png`），优先本地�
   "media_duration_ms": 0,
   "sticker_id": "hug | null",
   "voice_text": "",
-  "voice": { "media_id": "md_xxx", "mime": "audio/mpeg", "duration_ms": 1800 } | null
+  "voice": { "media_id": "md_xxx", "mime": "audio/mpeg", "duration_ms": 1800 } | null,
+  "bubbles": ["服务端按当前角色风格拆好的气泡（assistant 文本消息；其余为 []）"]
 }
 ```
 
 - 旧文本消息缺省 `message_type = "text"`，其余字段为空/null。
-- 撤回墓碑：`recalled_at > 0` 时既有逻辑清空 `text` / `bubbles`，App 端同时隐藏媒体与贴纸。
+- `bubbles`：`GET /thread` 中 assistant 文本消息按当前角色 `app_style_profile`（缺省默认风格）
+  走 `style.plan_bubbles` 重新分块后下发（兼容旧库只存带标点原文的行）；App `messageFromApp`
+  优先用 `bubbles`，缺失/为空时回退按 `text` 换行拆分。
+- 撤回墓碑：`recalled_at > 0` 时清空 `text` / `bubbles`，App 端同时隐藏媒体与贴纸。
 
 ## 6. 客户端行为（App 1.5.0）
 

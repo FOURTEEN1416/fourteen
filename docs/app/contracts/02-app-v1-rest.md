@@ -171,11 +171,17 @@ POST /calls {"character_id":"shisi","mode":"audio"}
 → {"call_id":"call_...","mode":"audio","transport":"sse-voice","webrtc":false,
    "ice_servers":[],"expires_at":1765603200,"turn_limit":60}
 
-POST /calls/{id}/turn {"text":"在忙吗","turn_index":0}
-→ {"reply":"刚弄完一版","audio_base64":"...","mime":"audio/wav","duration_ms":2100,"emotion":"tired"}
+POST /calls/{id}/turn {"text":"","media_id":"md_xxx","duration_ms":3200,"turn_index":0}
+→ {"reply":"刚弄完一版","transcript":"在忙吗","media_id":"md_xxx","media_duration_ms":3200,
+   "audio_base64":"...","mime":"audio/mpeg","duration_ms":2100,"emotion":"tired"}
 ```
 
-**诚实标注**：本批不做 WebRTC 媒体网关，通话是「轮次式语音」（App 侧 VAD 收一句 → BFF 一轮 → 回音频）。`webrtc:false` 必须由 App 用于隐藏「视频通话」入口，不假装有实时视频。
+- 语音轮：App 录一句 → `POST /media/upload`（kind=voice）→ `call_id/turn` 带 `media_id`；服务端
+  ASR 转写为 `transcript` 并作为本轮用户文本进入编排（`message_type="voice"`），返回 TTS 音频。
+- 文字轮（兜底）：`{"text":"在忙吗","turn_index":0}`，`transcript` 回原文，`media_id=null`。
+- `text` 与 `media_id` 至少一个非空，否则 422。
+
+**边界**：本批不做 WebRTC 媒体网关（`webrtc` 恒为 false，App 不显示视频入口）；通话是「轮次式语音」：App 录音上传一句 → BFF 一轮 → 回文字 + TTS 音频。
 
 ## 3. 幂等与去重
 

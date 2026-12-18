@@ -55,7 +55,8 @@ _EMOTION_STICKER: dict[str, str] = {
     "SULLEN": "angry",
 }
 
-_VIDEO_FRAME_MARKS = (0.1, 0.5, 0.85)
+_VIDEO_MIN_FRAMES = 5
+_VIDEO_MAX_FRAMES = 8
 _FFMPEG_TIMEOUT = 10.0
 
 
@@ -218,8 +219,23 @@ def _extract_video_frame(path: str, ts: float) -> bytes | None:
         return None
 
 
+async def transcribe_voice_media(media_row: dict[str, Any]) -> str:
+    """读取 app_media 的语音字节 → ASR 转写；失败回落固定占位（不抛）。"""
+    from multimodal.multimodal_processor import ASRHandler
+
+    media_mime = str(media_row.get("mime") or "")
+    asr = ASRHandler(_asr_config())
+    result = await asr.process(
+        media_row["data"], source_format=_mime_to_format(media_mime)
+    )
+    voice_text = str(result.get("text") or "").strip()
+    if not voice_text or voice_text.startswith("[语音消息"):
+        return "[语音消息，暂无法转文字]"
+    return voice_text
+
+
 async def _describe_video(data: bytes) -> str:
-    """ffmpeg 抽帧 → VisionHandler 逐帧描述；失败退回 '[视频消息]'。"""
+    """按视频时长均匀抽 5–8 帧，按时间顺序逐帧描述并拼接画面变化。"""
     tmp_path: str | None = None
     try:
         with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tf:
@@ -238,10 +254,20 @@ async def _describe_video(data: bytes) -> str:
             duration = float((probe.stdout or "0").strip() or 0)
         except (FileNotFoundError, subprocess.TimeoutExpired, OSError, ValueError):
             duration = 0.0
-        marks = _VIDEO_FRAME_MARKS if duration > 0.2 else (0.0,)
+        if duration > 0.2:
+            count = _VIDEO_MIN_FRAMES + min(
+                _VIDEO_MAX_FRAMES - _VIDEO_MIN_FRAMES,
+                int(duration // 6),
+            )
+            marks = [
+                min(duration * (i + 0.5) / count, max(0.0, duration - 0.05))
+                for i in range(count)
+            ]
+        else:
+            marks = [0.0]
         frames: list[bytes] = []
-        for mark in marks:
-            frame = await asyncio.to_thread(_extract_video_frame, tmp_path, duration * mark)
+        for ts in marks:
+            frame = await asyncio.to_thread(_extract_video_frame, tmp_path, ts)
             if frame:
                 frames.append(frame)
         if not frames:
@@ -251,15 +277,21 @@ async def _describe_video(data: bytes) -> str:
         llm = getattr(deps.orchestrator(), "components", {}).get("llm")
         vision = VisionHandler(llm)
         descs: list[str] = []
-        for frame in frames:
+        total = len(frames)
+        for i, frame in enumerate(frames):
             b64 = base64.b64encode(frame).decode("ascii")
-            result = await vision.process(b64)
+            prompt = (
+                f"这是一段视频按时间顺序抽取的第 {i + 1}/{total} 帧。"
+                "请用一句话描述这一帧的主体与动作，并指出相对上一帧可见的画面变化；"
+                "只描述实际看到的，不要猜剧情。"
+            )
+            result = await vision.process(b64, prompt=prompt)
             desc = str(result.get("text") or "").strip()
             if desc and not desc.startswith("[收到一张图片"):
-                descs.append(desc)
+                descs.append(f"{i + 1}.{desc}")
         if not descs:
             return "[视频消息]"
-        return "[视频画面：" + "；".join(descs) + "]"
+        return "[视频画面：按时间顺序 " + f"{total} 帧：" + "；".join(descs) + "]"
     except Exception as exc:  # noqa: BLE001
         logger.warning("视频理解失败: %s", exc)
         return "[视频消息]"
@@ -305,13 +337,7 @@ async def _prepare_inbound(user_id: int, body: MessageBody) -> dict[str, Any]:
         # write_chat_history_sync 跳过 user 行，进而让 _bind_client_id 绑定到上一条。
         text = text or "[图片]"
     elif msg_type == "voice":
-        from multimodal.multimodal_processor import ASRHandler
-
-        asr = ASRHandler(_asr_config())
-        result = await asr.process(media_row["data"], source_format=_mime_to_format(media_mime))
-        voice_text = str(result.get("text") or "")
-        if not voice_text or voice_text.startswith("[语音消息"):
-            voice_text = "[语音消息，暂无法转文字]"
+        voice_text = await transcribe_voice_media(media_row)
         text = voice_text
     elif msg_type == "video":
         text = await _describe_video(media_row["data"])
@@ -337,6 +363,7 @@ def _to_app_message(
     cid: str,
     card: dict[str, Any],
     meta: dict[str, Any] | None = None,
+    style_cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """上游 chat_history 行 → AppMessage（DTO §2.5）。
 
@@ -381,18 +408,24 @@ def _to_app_message(
             "mime": str(info.get("voice_mime") or ""),
             "duration_ms": int(info.get("voice_duration_ms") or 0),
         }
-    # 撤回墓碑：隐藏媒体与贴纸。
+    # 撤回墓碑：隐藏媒体与贴纸；文本气泡同样清空。
     if recalled_at:
         media_id = None
         sticker_id = None
         voice = None
+    text_out = "" if recalled_at else text
+    # 历史 assistant 文本按当前角色风格重新分块（兼容旧消息：旧库 content 是带标点原文）。
+    bubbles: list[str] = []
+    if role == "assistant" and message_type == "text" and text_out:
+        bubbles = style.plan_bubbles(text_out, style=style_cfg)
 
     return {
         "message_id": str(row.get("id") or ""),
         "thread_id": _thread_id(cid),
         "client_msg_id": str(info.get("client_msg_id") or "") or None,
         "sender": {"kind": kind, "id": sender_id, "name": name, "avatar_url": avatar},
-        "text": "" if recalled_at else text,
+        "text": text_out,
+        "bubbles": bubbles,
         "ts": _ts_epoch(row.get("created_at")),
         "emotion_tag": str(row.get("emotion_tag") or ""),
         "reply_to": reply_to,
@@ -574,8 +607,9 @@ async def get_thread(
 
     rows = await asyncio.to_thread(_query_thread_sync, sm, user_id, cid, before_id, limit)
     metas = threads.meta_of(user_id, [str(r.get("id") or "") for r in rows])
+    style_cfg = style.style_of(threads.get_style(user_id, cid))
     messages = [
-        _to_app_message(row, user, cid, card, metas.get(str(row.get("id") or "")))
+        _to_app_message(row, user, cid, card, metas.get(str(row.get("id") or "")), style_cfg)
         for row in rows
     ]
     next_before_id = int(rows[0]["id"]) if rows else None

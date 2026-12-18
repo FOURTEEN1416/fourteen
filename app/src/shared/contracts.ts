@@ -226,6 +226,8 @@ export interface AppMessage {
   sticker_id?: string | null;
   /** 语音转写文本（与服务端落库 text 同值） */
   voice_text?: string;
+  /** 服务端分好的气泡分段；缺省 / 空时前端按 text 换行拆分（兼容旧服务端） */
+  bubbles?: string[];
   /** 她的语音回复；null = 本轮无语音 */
   voice?: VoiceMedia | null;
 }
@@ -358,6 +360,12 @@ export interface CallSession {
 
 export interface CallTurnResult {
   reply: string;
+  /** 本轮用户语音转写文本（文字轮为原文） */
+  transcript: string;
+  /** 用户本轮上传媒体 ID；无媒体为 null */
+  media_id: string | null;
+  /** 用户本轮媒体时长毫秒；无媒体为 0 */
+  media_duration_ms: number;
   audio_base64: string;
   mime: string;
   duration_ms: number;
