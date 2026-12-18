@@ -38,6 +38,7 @@ from api.app_v1.contracts import (
     RecallBody,
 )
 from api.database import User
+from multimodal import moss_bridge
 from orchestrator.voice_detector import detect_voice_request
 from utils.local_time import parse_storage_ts
 from utils.session_key import owner_of
@@ -126,6 +127,26 @@ def _asr_config() -> dict[str, Any]:
 def _image_mode() -> str:
     full = _read_system_config()
     return str(((full.get("multimodal") or {}).get("image") or {}).get("mode") or "auto")
+
+
+def _media_filename(media_row: dict[str, Any]) -> str:
+    """按 MIME 推一个上传文件名（MOSS /v1/files 用，仅取扩展名）。"""
+    mime = str(media_row.get("mime") or "").lower()
+    ext = "bin"
+    for candidate, guess in (
+        ("jpeg", "jpg"),
+        ("jpg", "jpg"),
+        ("png", "png"),
+        ("gif", "gif"),
+        ("webp", "webp"),
+        ("mp4", "mp4"),
+        ("webm", "webm"),
+        ("mov", "mov"),
+    ):
+        if candidate in mime:
+            ext = guess
+            break
+    return f"attachment.{ext}"
 
 
 def _mime_to_format(mime: str) -> str:
@@ -272,7 +293,15 @@ async def transcribe_voice_media(media_row: dict[str, Any]) -> str:
 
 
 async def _describe_video(data: bytes) -> str:
-    """按视频时长均匀抽 5–8 帧，按时间顺序逐帧描述并拼接画面变化。"""
+    """按视频时长均匀抽 5–8 帧，按时间顺序逐帧描述并拼接画面变化。
+
+    主链路优先 MOSS-VL 整视频理解；缺 key / 超时 / HTTP 错误 / 空结果 /
+    状态非 completed 时自动降级下方 5–8 帧 + Agnes VisionHandler 现行链。
+    """
+    if moss_bridge.vision_primary_enabled():
+        moss_result = await moss_bridge.describe_video(data, "clip.mp4")
+        if moss_result is not None:
+            return "[视频画面：" + moss_result.text + "]"
     tmp_path: str | None = None
     try:
         with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tf:
@@ -384,14 +413,30 @@ async def _prepare_inbound(user_id: int, body: MessageBody) -> dict[str, Any]:
     media_mime = str(media_row["mime"]) if media_row else ""
 
     if msg_type == "image":
-        if _image_mode() != "off" and media_row is not None:
+        moss_desc = ""
+        if (
+            _image_mode() != "off"
+            and media_row is not None
+            and moss_bridge.vision_primary_enabled()
+        ):
+            moss_result = await moss_bridge.describe_image(
+                media_row["data"], _media_filename(media_row)
+            )
+            if moss_result is not None:
+                moss_desc = moss_result.text.strip()
+        if moss_desc:
+            # MOSS-VL 主链路成功：用描述文本进编排，不再把图片直传给 Agnes 视觉。
+            text = f"{text}\n{moss_desc}".strip() if text else moss_desc
+        elif _image_mode() != "off" and media_row is not None:
             b64 = base64.b64encode(media_row["data"]).decode("ascii")
             from multimodal.image_attachment import build_attachments
 
             attachments = build_attachments([b64])
-        # 有附件时也要给历史 / 工作记忆一个非空用户文本：空文本会导致
-        # write_chat_history_sync 跳过 user 行，进而让 _bind_client_id 绑定到上一条。
-        text = text or "[图片]"
+            # 有附件时也要给历史 / 工作记忆一个非空用户文本：空文本会导致
+            # write_chat_history_sync 跳过 user 行，进而让 _bind_client_id 绑定到上一条。
+            text = text or "[图片]"
+        else:
+            text = text or "[图片]"
     elif msg_type == "voice":
         voice_text = await transcribe_voice_media(media_row)
         text = voice_text

@@ -13,6 +13,7 @@ SSE 逐段回传音频（App 边到边播）→ 播完自动重新监听。
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import logging
 import time
@@ -32,12 +33,18 @@ from api.app_v1.contracts import (
     CallTurnBody,
 )
 from api.app_v1.routes_chat import (
+    _bind_reply_meta,
+    _estimate_voice_ms,
+    _mime_to_format,
+    _new_id,
     _sse,
     _synthesize_voice_segment,
     _synthesize_voice_segments,
     transcribe_voice_media,
 )
 from api.database import User
+from multimodal import moss_bridge
+from multimodal.moss_client import MossError
 
 logger = logging.getLogger("api.app_v1.routes_calls")
 
@@ -61,6 +68,89 @@ def _emotion_label(emotion: Any) -> str:
     if isinstance(emotion, dict):
         return str(emotion.get("label") or emotion.get("primary_emotion") or "")
     return str(emotion or "")
+
+
+def _live_persona(card: dict[str, Any]) -> tuple[str, str, str]:
+    """从角色卡取 Live 会话人设：name / prompt / 口语短句 instructions。"""
+    name = str(card.get("name") or "").strip()
+    persona = card.get("persona") if isinstance(card.get("persona"), dict) else {}
+    prompt_parts: list[str] = []
+    description = str(card.get("description") or "").strip()
+    if description:
+        prompt_parts.append(description)
+    identity = str(persona.get("identity") or "").strip()
+    if identity:
+        prompt_parts.append(identity)
+    traits = persona.get("traits") or []
+    if isinstance(traits, list):
+        prompt_parts.extend(str(t).strip() for t in traits if str(t).strip())
+    boundaries = str(persona.get("boundaries") or "").strip()
+    if boundaries:
+        prompt_parts.append(boundaries)
+    prompt = "。".join(prompt_parts)
+
+    habits = str(persona.get("speaking_habits") or "").strip()
+    speaking_style = card.get("speaking_style") if isinstance(card.get("speaking_style"), dict) else {}
+    catchphrases = speaking_style.get("catchphrases") or []
+    instruction_parts = [
+        "用口语化的中文短句回答，一次只说一两句，不要旁白、不要列表、不要表情符号",
+        habits,
+    ] + [str(c).strip() for c in catchphrases if str(c).strip()]
+    instructions = "；".join(p for p in instruction_parts if p)
+    return name, prompt, instructions
+
+
+def _memory_handle(orch: Any) -> Any:
+    return getattr(orch, "components", {}).get("memory")
+
+
+def _record_live_history(
+    orch: Any,
+    transcript: str,
+    reply: str,
+    session_id: str,
+    character_id: str,
+) -> None:
+    """Live 成功路径写回用户/助手两行历史与工作记忆（与旧链同一 memory 管道）。"""
+    memory = _memory_handle(orch)
+    writer = getattr(memory, "write_chat_history_sync", None)
+    if writer is None:
+        return
+    with contextlib.suppress(Exception):
+        writer(
+            user_msg=transcript,
+            reply=reply,
+            session_id=session_id,
+            character_id=character_id,
+            channel="app",
+        )
+
+
+def _save_live_voice(
+    uid_id: int, result: moss_bridge.LiveTurnResult
+) -> dict[str, Any] | None:
+    """把 MOSS 下行音频落 app_media，返回兼容 voice payload（含单段 segments）。"""
+    if not result.audio:
+        return None
+    duration_ms = int(result.duration_ms or 0) or _estimate_voice_ms(result.audio, result.mime)
+    saved = threads.save_media(
+        uid_id, "voice", result.mime, result.audio, duration_ms=duration_ms
+    )
+    segment = {
+        "index": 0,
+        "text": result.reply,
+        "media_id": saved["media_id"],
+        "mime": result.mime,
+        "duration_ms": duration_ms,
+        "audio_base64": base64.b64encode(result.audio).decode("ascii"),
+    }
+    return {
+        "media_id": saved["media_id"],
+        "mime": result.mime,
+        "duration_ms": duration_ms,
+        "audio_base64": base64.b64encode(result.audio).decode("ascii"),
+        "segments": [segment],
+    }
 
 
 async def _validated_call_body(
@@ -146,21 +236,86 @@ async def call_turn(call_id: str, body: CallTurnBody, user: User = Depends(deps.
     t0 = time.perf_counter()
     record, text, media_id, media_row = await _validated_call_body(user, call_id, body)
     uid_id = int(user.id)
+    orch = deps.orchestrator()
+    character_id = str(record["character_id"])
+    session_id = str(record["session_id"])
+
+    # 主链路：MOSS-Live 语音入 → 文本 + mp3 出；缺 key / 超时 / 错误 / 空结果 /
+    # 状态非 completed 自动回退下方现行 ASR→LLM→TTS 链（不预跑 ASR 省延迟）。
+    live_result = None
+    provider = "fallback"
+    if media_id and media_row is not None and moss_bridge.live_primary_enabled():
+        card = deps.character_card(character_id)
+        p_name, p_prompt, instructions = _live_persona(card)
+        try:
+            live_result = await moss_bridge.run_live_turn(
+                audio_bytes=media_row["data"],
+                source_format=_mime_to_format(media_row["mime"]),
+                persona_name=p_name,
+                persona_prompt=p_prompt,
+                instructions=instructions,
+                user=str(uid_id),
+            )
+            provider = "moss"
+        except MossError as exc:
+            logger.warning(
+                "通话 MOSS Live 失败回退旧链 user=%s code=%s", uid_id, exc.code
+            )
+            live_result = None
+        except Exception as exc:  # noqa: BLE001 —— 任何异常都不阻断通话，回退旧链
+            logger.warning(
+                "通话 MOSS Live 异常回退旧链 user=%s err=%s", uid_id, type(exc).__name__
+            )
+            live_result = None
+
+    if live_result is not None:
+        reply = live_result.reply
+        live_transcript = live_result.transcript or text or "语音消息"
+        voice_payload = _save_live_voice(uid_id, live_result) or {}
+        await asyncio.to_thread(store.bump_call_turn, uid_id, call_id)
+        _record_live_history(orch, live_transcript, reply, session_id, character_id)
+        if voice_payload:
+            _bind_reply_meta(
+                uid_id, character_id, session_id, _new_id("m"),
+                sticker_id="", voice=voice_payload,
+            )
+        media_duration_ms = int(body.duration_ms or (media_row or {}).get("duration_ms") or 0)
+        elapsed_total = int((time.perf_counter() - t0) * 1000)
+        timings = {
+            "asr_ms": 0,
+            "llm_first_token_ms": live_result.elapsed_ms,
+            "tts_first_ms": live_result.elapsed_ms,
+            "first_segment_ms": elapsed_total,
+            "total_ms": elapsed_total,
+            "live_elapsed_ms": live_result.elapsed_ms,
+        }
+        return {
+            "reply": reply,
+            "transcript": live_transcript,
+            "media_id": media_id or None,
+            "media_duration_ms": media_duration_ms,
+            "audio_base64": str(voice_payload.get("audio_base64") or ""),
+            "mime": str(voice_payload.get("mime") or "audio/mpeg"),
+            "duration_ms": int(voice_payload.get("duration_ms") or 0),
+            "emotion": "",
+            "segments": voice_payload.get("segments") or [],
+            "timings": timings,
+            "provider": provider,
+        }
+
     t_asr = time.perf_counter()
     transcript = text
     if media_id and media_row is not None:
         transcript = await transcribe_voice_media(media_row)
     asr_ms = int((time.perf_counter() - t_asr) * 1000)
-
-    orch = deps.orchestrator()
     t_llm = time.perf_counter()
     try:
         if hasattr(orch, "process_message"):
             result = await orch.process_message(
                 transcript,
-                str(record["session_id"]),
+                session_id,
                 "voice",
-                str(record["character_id"]),
+                character_id,
                 user_id=uid_id,
             )
         else:
@@ -207,6 +362,7 @@ async def call_turn(call_id: str, body: CallTurnBody, user: User = Depends(deps.
         "emotion": emotion,
         "segments": voice_payload.get("segments") or [],
         "timings": timings,
+        "provider": provider,
     }
 
 
@@ -225,13 +381,93 @@ async def call_turn_stream(
     async def _gen() -> AsyncIterator[str]:
         t0 = time.perf_counter()
         stream_gen: Any = None
-        t_asr = time.perf_counter()
         timings: dict[str, int] = {}
         segments_meta: list[dict[str, Any]] = []
         reply_final = ""
         emotion_label = ""
         try:
             transcript = text
+            # 主链路：MOSS-Live 语音入 → 文本 + mp3 出；失败/超时/空结果回退下方旧链。
+            live_result = None
+            provider = "fallback"
+            if media_id and media_row is not None and moss_bridge.live_primary_enabled():
+                card = deps.character_card(character_id)
+                p_name, p_prompt, instructions = _live_persona(card)
+                try:
+                    live_result = await moss_bridge.run_live_turn(
+                        audio_bytes=media_row["data"],
+                        source_format=_mime_to_format(media_row["mime"]),
+                        persona_name=p_name,
+                        persona_prompt=p_prompt,
+                        instructions=instructions,
+                        user=str(uid_id),
+                    )
+                    provider = "moss"
+                except MossError as exc:
+                    logger.warning(
+                        "通话流 MOSS Live 失败回退旧链 user=%s code=%s", uid_id, exc.code
+                    )
+                    live_result = None
+                except Exception as exc:  # noqa: BLE001 —— 任何异常都回退旧链
+                    logger.warning(
+                        "通话流 MOSS Live 异常回退旧链 user=%s err=%s",
+                        uid_id, type(exc).__name__,
+                    )
+                    live_result = None
+
+            if live_result is not None:
+                reply_final = live_result.reply
+                live_transcript = live_result.transcript or text or "语音消息"
+                timings["asr_ms"] = 0
+                timings["live_elapsed_ms"] = live_result.elapsed_ms
+                yield _sse(
+                    {
+                        "type": "transcript",
+                        "text": live_transcript,
+                        "media_id": media_id or None,
+                        "media_duration_ms": media_duration_ms,
+                        "timings": {"live_elapsed_ms": live_result.elapsed_ms},
+                    }
+                )
+                voice_payload = _save_live_voice(uid_id, live_result) or {}
+                if voice_payload:
+                    seg = voice_payload["segments"][0]
+                    segments_meta.append(
+                        {
+                            "index": seg["index"],
+                            "text": seg["text"],
+                            "media_id": seg["media_id"],
+                            "mime": seg["mime"],
+                            "duration_ms": seg["duration_ms"],
+                        }
+                    )
+                    timings["tts_first_ms"] = live_result.elapsed_ms
+                    timings["first_segment_ms"] = int((time.perf_counter() - t0) * 1000)
+                    yield _sse({"type": "segment", **seg, "timings": timings})
+                await asyncio.to_thread(store.bump_call_turn, uid_id, call_id)
+                _record_live_history(orch, live_transcript, reply_final, session_id, character_id)
+                if voice_payload:
+                    _bind_reply_meta(
+                        uid_id, character_id, session_id, _new_id("m"),
+                        sticker_id="", voice=voice_payload,
+                    )
+                timings["llm_first_token_ms"] = live_result.elapsed_ms
+                timings["total_ms"] = int((time.perf_counter() - t0) * 1000)
+                yield _sse(
+                    {
+                        "type": "done",
+                        "reply": reply_final,
+                        "emotion": emotion_label,
+                        "segments": segments_meta,
+                        "timings": timings,
+                        "provider": provider,
+                    }
+                )
+                yield "data: [DONE]\n\n"
+                return
+
+            # 回退旧链：ASR → LLM 流式 → 短句 TTS。
+            t_asr = time.perf_counter()
             if media_id and media_row is not None:
                 transcript = await transcribe_voice_media(media_row)
             timings["asr_ms"] = int((time.perf_counter() - t_asr) * 1000)
@@ -338,6 +574,7 @@ async def call_turn_stream(
                     "emotion": emotion_label,
                     "segments": segments_meta,
                     "timings": timings,
+                    "provider": provider,
                 }
             )
             yield "data: [DONE]\n\n"
