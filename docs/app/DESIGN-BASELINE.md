@@ -1,0 +1,217 @@
+# 《唯一的你》App 设计基线（已验收 · 不可回退）
+
+> 本文是 App（`app/`，Expo React Native + TypeScript）**已验收、不可回退**的设计基线与改动纪律。
+> 代码锚点：main HEAD `c59c175`（单聊顶栏收口为唯一「⋯」+ 全屏聊天信息页）；1.8.0 全量代码 `1f2aa8a`；版本 `app/app.json:5` = `1.8.0`。
+> 配套纪律文件：`docs/app/CHANGE-DISCIPLINE.md`（变更流程、回归页清单、报告单格式）。
+>
+> 证据口径：下文每条 `file:line` 均已逐行读代码核对；区分「已读代码确认」与「待验证」。注释 / docstring / 文件名 / grep 命中不作为结论依据。
+
+---
+
+## 0. 定位口径（用户原话语义，不得改写）
+
+1. **体验还原微信**：交互层级、手感、信息架构按微信 IM 还原；四格底部导航（消息 / 通讯录 / 发现 / 我）、会话列表、双侧气泡、输入栏、发现分组、朋友圈结构等沿用其操作感。
+2. **视觉保持纸感浅色设计**：PaperBackdrop 纸纹底、墨色文字、暖色点缀（陶土 / 苔绿 / 青石墨），细发丝线、衬线标题（`serifFamily`）。**禁止深色页、禁止微信绿白皮肤**；色值唯一来源是 `app/src/theme/tokens.ts`，组件不得硬编码色值。
+3. **功能是增强版 Web**：换皮不得删功能——原型 / 参考项目的结构与能力在 App 侧只增不减，不能因为视觉换皮把既有入口、能力、媒体类型、设置项拿掉。
+4. **未经用户指出不得改动已满意部分**；改动过程中发现「改一处坏一处」视为**阻塞级事故**：立即停止扩散，回退到改动前状态，按事故流程登记。
+
+### 0.1 真值裁决
+
+- 代码实况（`app/src/` 实际路由 / 组件 / 数据流）> 现行文档 > `docs/history/`。
+- 契约 `docs/app/contracts/06-app-ui.md` §3.1 旧色板表（绿主色 / 夜间深色）已被 1.7.0 纸感浅色主题取代，**不得作为配色依据**；现行视觉真源 = `theme/tokens.ts`。
+
+---
+
+## 1. 基线条目（逐条 file:line 证据）
+
+### a. 1.6.0 通话 / 视频通话 + MOSS 主链 + Agnes 降级
+
+**已读代码确认。**
+
+- App 通话屏：
+  - `app/src/features/messages/CallScreen.tsx:1-7`——语音通话全屏页（纸间浅色、大头像 / 暖色光晕、真实计时、状态文案；自动循环由 `useCallLoop` 驱动）。
+  - `app/src/features/messages/VideoCallScreen.tsx:1-7`——视频通话全屏页（角色立绘 + 氛围背景、本机摄像头小窗 / 翻转 / 权限降级；复用 `useCallLoop`）。
+  - `app/src/features/messages/useCallLoop.ts:1-10`——本地 VAD → 录音上传 → SSE turn 流 → 段序播放 → 回到监听的无人值守多轮循环；异常可恢复，挂断 / 卸载清理流、录音器、播放器与定时器。
+  - 路由注册：`app/src/navigation/routes.tsx:29-30`（import `CallScreen` / `VideoCallScreen`）、`:687-688`（`Call` / `VideoCall` 栈页）。
+- 服务端通话链（MOSS Live 主链，失败回落现行链）：
+  - `api/app_v1/routes_calls.py:46-47`——import `moss_bridge` / `MossError`。
+  - `api/app_v1/routes_calls.py:257-282`——`moss_bridge.live_primary_enabled()` 开时走 `run_live_turn`；`MossError` / 缺 key / 空结果回落 `None`，`provider="fallback"`。
+  - `api/app_v1/routes_calls.py:323,484-487`——回落现行 ASR → LLM 流式 → 短句分段 TTS 链。
+  - `api/app_v1/routes_calls.py:387-487`——SSE turn 流：`transcript` → `segment` × N → `done`，按句切分逐段合成即时下发。
+- 视觉理解 MOSS 主链 + Agnes 降级：
+  - `api/app_v1/routes_chat.py:418-437`——`moss_bridge.describe_image` 成功则用 MOSS-VL 描述进编排；失败回退把图片附件直传现行 Agnes 视觉链。
+  - `multimodal/moss_bridge.py:7-8`（`MOSS_VISION_PRIMARY` / `MOSS_LIVE_PRIMARY` 开关判定）、`:134-135`（图片理解返回 `None` 即降级信号）。
+  - LLM 供应商降级链：`llm_provider/multi_provider_gateway.py:47`——`DEFAULT_FALLBACK_CHAIN = ["agnes", "zhipu", "xunfei", "baidu"]`。
+
+### b. 1.7.0 全 App 浅色纸感、无深色页（主题层）
+
+**已读代码确认。**
+
+- `app/src/theme/tokens.ts:1-2`——全 App 唯一色值 / 尺寸来源；头注明确「全 App 不提供深色主题」。
+- `tokens.ts:15`——`ThemeName = 'daylight' | 'paper'`，主题联合类型内无 dark。
+- `tokens.ts:63-106`——`daylight` 浅纸面（纸 `#F4EFE4` / 纸面 `#FFFDF9` / 墨 `#2D2B27` / 青石墨 `#46606F` / 陶土 `#8A4F39`）。
+- `tokens.ts:107-148`——`paper` 暖米浅变体，仍为浅色。
+- `tokens.ts:194-201`——纸感层：纸纹透明度、硫酸纸衬、墨笔短条；去硬边界不等于删纸感层（硫酸纸衬 / 纸纹 / 墨笔条保留，以毛边 / 羽化呈现）。
+- `tokens.ts:251-259`——`rowH` 行高刻度；`:276`——`touch.min = 44` 触控最小尺寸；`:290-294`——`serifFamily` 衬线标题字体栈。
+- `app/src/theme/ThemeProvider.tsx:16-21`——默认主题 `daylight`；`:23-37`——主题上下文注入。
+- `app/src/navigation/routes.tsx:577-589`——导航主题 `dark: false`，背景 / 卡片 / 文字 / 边线全部取主题 token。
+- `app/app.json:7`——`"userInterfaceStyle": "light"`。
+- **已知例外（媒体播放器层，非页面主题）**：朋友圈视频回放弹层 `app/src/features/moments/MomentItem.tsx:499` 用深色底 `#1B1A16`；该层是视频播放器遮罩，不构成深色页面。改动播放器层时不得把深色带进普通页面。
+
+### c. 每条消息都有头像（消息气泡组件）
+
+**已读代码确认。**
+
+- `app/src/features/messages/MessageBubble.tsx:10-11`——头像口径：左侧 assistant 与右侧 user 的**每一条消息、每一段气泡**都渲染头像，不再按分组 / 连续消息隐藏；`showAvatar` 仅为兼容调用方保留，不参与显隐判定。
+- 她侧头像渲染点：表情包 `:199-202`、图片 `:241-244`、语音 `:293-296`、视频 `:365-368`、文本 `:432-435`。
+- 我侧头像渲染点：表情包 `:222-225`、图片 `:274-277`、语音 `:346-349`、视频 `:399-402`、文本 `:549-553`。
+
+### d. 推理泄漏过滤（reasoning / think 过滤处）
+
+**已读代码确认。**
+
+- 后端过滤模块：`utils/reply_sanitizer.py:27-36`——`<think>` 开 / 闭标签正则（大小写不敏感、允许属性 / 空白，含分片边界宽松形态与未闭合兜底）；`:143-145`——`clean_reasoning` 一次性最终清洗（剥思考块 / 未闭合 think / 残留标签，折叠空行）。
+- 后端调用点：
+  - `api/app_v1/routes_chat.py:546,803,1067,1257`（出包前 / 落库前 / 历史还原清洗）。
+  - `api/app_v1/routes_calls.py:285,348,433,579`（通话链回复清洗）。
+  - `llm_provider/openai_compatible_provider.py:266,332,426,562`；`llm_provider/llm_gateway.py:161,200,348`（供应商层兜底清洗）。
+- App 兜底：`app/src/features/messages/model.ts:85-97`——剥除模型思考标签块（含跨段未闭合与残留标签）。
+- 回归测试：`tests/app_v1/test_reasoning_guard.py:47,70,86,90,94`（think 块剥离 / 英文正文保留 / 空输入 / 无标签正文不误伤）。
+
+### e. 引路人造人对话页（引路人 / navigator）
+
+**已读代码确认。**
+
+- `app/src/features/character/index.tsx:1-14`——`/character/new` 入口；1.7.0 起为「引路人对话式造人」，页面编排交给 `InterviewChat`。
+- `app/src/features/character/InterviewChat.tsx:1-9`——对话只负责采集（真实调 `POST /characters/interview`，draft 服务端合并）；`ready=true` 后走 `previewCharacter` → 可编辑设定卡 → `createCharacter` 落库；不做纯对话直接落库。
+- `app/src/features/character/interviewModel.ts:9-14`——`GUIDE_WELCOME` / `GUIDE_WELCOME_HINT` / `RELATION_CHIPS`（引路人文案与关系 chips）。
+- 路由：`app/src/navigation/routes.tsx:690`（`CharacterNew` 栈页）；深链 `:511`（`character/new`）。
+
+### f. 设置页三功能入口（语音 / 模型 / 关于等实际入口）
+
+**已读代码确认。** 入口全部为真实跳转，非假开关。
+
+- `app/src/features/settings/index.tsx:249-254`——「模型设置」→ `/settings/ai`（供应商、模型与自有密钥）。
+- `app/src/features/settings/index.tsx:256-261`——「语音供应商」→ `/settings/voice-ai`（引擎、接口地址与音色）。
+- `app/src/features/settings/index.tsx:280-285`——「关于」→ `/settings/about`（版本、服务状态）。
+- 账号类入口：`index.tsx:195-228`——账号总览 / 修改密码 / 协议与同意 / 数据导出 / 已登录设备。
+
+### g. 消息页 + 两项（新建 / 搜索）
+
+**已读代码确认。**
+
+- `app/src/features/messages/index.tsx:259-267`——顶栏全局搜索图标 → `/search`（全局搜索页）。
+- `app/src/features/messages/index.tsx:269-278`——顶栏「+」弹层：发起群聊 / 添加朋友（创建角色）。
+- `app/src/features/messages/index.tsx:294-315`——页内搜索框，本地过滤会话标题 / 副标题。
+- `app/src/features/messages/plusMenuConfig.ts:27-45`——「+」两项菜单项与 FeatureFlags 接线（`group` / `create_character` 关则隐藏对应项）。
+- 页内快捷入口：`index.tsx:383-390`（通话记录）、`:391-398`（收藏）。
+
+### h. 全 App 用户可见文案无「微信」二字
+
+**已读代码确认。**
+
+- 检索命令（PowerShell，仓库根目录）：
+  - 全量命中：`Select-String -Path app/src/**/*.ts,app/src/**/*.tsx -Pattern '微信'`
+  - 字符串字面量：`Select-String -Path app/src/**/*.ts,app/src/**/*.tsx -Pattern '["'']微信'`
+- 结论：
+  - 字符串字面量 **0 命中**；全量命中均为 `//` 行注释或 `*` 块注释（描述「微信式结构」「微信绿」等设计来源），不渲染进界面。
+  - 后端 `api/app_v1` 命中同为注释 / docstring，不下发给 App；`app.json` 与原生工程无「微信」字样或图标。
+- 历史验收记录：`docs/app/2026-12-18-清除App内微信字样.md`（1.4.7 实机 uiautomator 逐页核对，`has微信=False`）。
+
+### i. 1.8.0 已验收功能清单
+
+**已读代码确认（路由注册 + 组件文件头 + 单测）。** 下表按能力分组，证据指向实现文件；路由注册集中在 `app/src/navigation/routes.tsx`。
+
+| 能力 | 实现文件 / 证据 |
+|---|---|
+| 线程内搜索 | `features/messages/ThreadSearchBar.tsx:1-3`；`ChatShell.tsx:1201` 挂载线程搜索条 |
+| 转发（单条 / 批量） | `features/messages/ForwardSheet.tsx:1-3`；批量 `batchMessages` 走 `ChatShell`（`:954,976,993`） |
+| 多选 | `features/messages/SelectionBar.tsx:1-3`（已选数量 + 转发 / 删除 / 收藏 / 退出多选） |
+| 收藏 | `features/messages/FavoritesScreen.tsx:1-3`；`favoriteMessage` 调用点 `ChatShell.tsx:929` |
+| 导出 / 清空聊天记录 | 动作收口于 `features/messages/chatThreadActions.ts`（`exportThreadAndShare` `:26-31`、`clearThreadMessagesOnly` `:34-36`）；群聊入口仍在 `ChatShell.tsx:1311-1322` ActionSheet |
+| 全局搜索 | `features/messages/GlobalSearchScreen.tsx:1-3`；路由 `routes.tsx:704` |
+| 通话记录 / 详情 | `features/messages/CallHistoryScreen.tsx:1-3`、`CallDetailScreen.tsx:1-3`；路由 `routes.tsx:706-707` |
+| 设置 11 屏 | 账号 / 改密 / 协议 / 导出 / 设备 / AI / 语音 / 诊断 / 反馈 / 关于 / 通知：import `routes.tsx:57-67`，注册 `:709-718`、`:708` |
+| 人设与音色 | `features/cast/PersonaFields.tsx:1-5`（性格 / 锚点 / 示例对话 / 系统提示词）、`VoicePicker.tsx:1-5`（目录 / 试听 / 绑定解绑）、`ProfileScreen.tsx:1-5`（基础 / 人设 / 语气分区） |
+| 角色资产 | `features/cast/AssetsScreen.tsx:1-6`（角色卡导出 / 预设模板 / 语音克隆入口 / 训练状态与数据集） |
+| 剧情线 / 世界书 | `features/world/StorylineEditorScreen.tsx:1-4`（章节 → 节点 → 走向分支 + 检测）、`WorldBibleScreen.tsx:1-4`（设定条目 CRUD）；路由 `routes.tsx:719-720` |
+| 洞察 / 成就 / 日记 | `features/me/InsightsScreen.tsx:1-5`（情绪趋势 + 心理快照）、`AchievementsScreen.tsx:1-4`（成就墙）、`DiaryScreen.tsx:1-4`（分页日记）；路由 `routes.tsx:700-702` |
+| 朋友圈多模态 | `features/moments/MomentItem.tsx:175-179,236-261`（配图 + 视频回放弹层）；`moments/index.tsx` 封面 / 赞评块 / 发表页 |
+| 群管理 | `features/messages/GroupInfoScreen.tsx:1-7`（改名 / 成员列表 / 退群）；`GroupChat.tsx:14,47` 覆盖层挂载；`CreateGroup.tsx` 建群 |
+| @ 成员 | `features/messages/AtPicker.tsx:1-5`（按名搜索群成员，点选插入 `@名字 `） |
+| 生物识别锁 | `lib/appLock.ts:13,89-114`（`expo-local-authentication` 探测 / 生物识别认证，失败回退 6 位 PIN）；`App.tsx:23-27,139-140,170`（`LockGate` 接线） |
+| 触觉反馈 | `lib/haptics.ts:1-10`（light / success / warn 三档，不可用静默回退）；`Composer.tsx:30`、`share/ShareSheet.tsx:21` 调用 |
+| 离线队列 | `lib/offlineQueue.ts:21-33,281-314,420-451`（入队 / FIFO 重发 / 失败标记 / 缓存读写）；单测 `app/__tests__/mobileEnhance.test.ts`（入队顺序 / 成功出队 / 失败标记） |
+| 跨端草稿 | `Composer.tsx:128,215-216,224-225`（读远端草稿、变更 debounce 上行、清空上行）；`lib/syncPrefs.ts:303`（`queueThreadSync`）；`lib/useServerDraft.ts:31-64` |
+
+### j. 单聊顶栏收口 + 消息列表页结构（不可回退）
+
+**已读代码确认。**
+
+- **单聊对话页顶栏** = 返回 + 标题 / 副标题 + 唯一「⋯」（`accessibilityLabel="聊天信息"`），点开进聊天信息页；**不再有通话图标与搜索图标**。
+  - `app/src/features/messages/ChatHeader.tsx:17-29`——右侧动作全部为可选 prop：`onInfo` `:22`、`onSearch` `:24`、`onMore` `:26`、`showCall` `:27`、`onOpenCall` `:28`；谁传谁渲染。
+  - 渲染点：`onSearch` `:85-95`、`onInfo` `:96-106`（标签「聊天信息」`:101`）、`onMore` `:107-117`、通话 `:118-128`。
+  - `app/src/features/messages/ChatShell.tsx:1140-1147`——顶栏动作按会话类型分档：`kind === 'direct'` 只传 `{ onInfo: onOpenInfo }`；群聊传 `{ onSearch, onMore }`。
+  - 路由透传：`app/src/navigation/routes.tsx:275`（`onOpenInfo → navigate('ChatInfo', { cid })`）。
+- **群聊顶栏保持原状**：仍传 `onSearch` + `onMore`（沿用原有搜索 / 更多，本轮未改）；群信息走 `GroupChat.tsx:14,47` 覆盖层。
+- **消息列表页结构不得改动**：标题「消息」+ 页内搜索框 + 右上「+」。
+  - `app/src/features/messages/index.tsx:268`——页眉标题「消息」（衬线、字距 2）。
+  - `index.tsx:294-315`——页内搜索框；`:269-278`——右上「+」弹层入口。
+
+---
+
+## 2. 1.8.0 新增：单聊聊天信息页（已交付）
+
+> **状态：已交付，属不可回退基线的一部分。** 锚点 commit `c59c175`（已 push）。页内所有开关 / 入口均接真实链路，无假开关；群聊同名页复用同一组件（群名编辑 / 成员网格 / 退群）。
+
+### 2.1 入口与路由
+
+- 入口：单聊顶栏唯一「⋯」→ 全屏栈页 `ChatInfo`（见 §1-j）。
+- 路由注册：`app/src/navigation/routes.tsx:684`（`Stack.Screen name="ChatInfo"`）；深链 `:567`（`chat/:cid/info`）；参数类型 `:95`。
+- 路由装配：`routes.tsx:289-318` `ChatInfoRoute`——`kind="direct"`、`targetId=cid`，并接线真实跳转：
+  - 角色资料 `:305` → `CastProfile`；语音通话 `:306` → `Call`；视频通话 `:307` → `VideoCall`；
+  - 记忆 `:308` → `MemoryBank`；知识库 `:309` → `KnowledgeBase`；剧情线 `:310` → `WorldStoryline`；
+  - 投诉 `:311-316` → `SettingsFeedback`（`kind='complaint'`，内容预填角色上下文）。
+
+### 2.2 页内分区与真实链路（`app/src/features/messages/ChatInfoScreen.tsx`）
+
+- **角色卡 + 语音 / 视频通话**：`:278-324`——角色卡 `:280-296`（点进资料）；语音通话 `:299-310`、视频通话 `:311-322`。
+- **聊天记录**：`:396-429`——
+  - 查找聊天记录 `:399-405` → `openSearch` `:175-178`（写一次性意图 `search` 后返回聊天页，由聊天页打开线程内搜索）；
+  - 导出聊天记录（单聊）`:409-416` → `doExport` `:180-193`；
+  - 清空聊天记录 `:420-428` → `askClear` `:195-221`（二次确认 Alert；清空只删这段消息，不动记忆事实 / 情景；成功后写意图 `reload` 重拉历史）。
+- **消息设置**：`:431-457`——免打扰 `:434-440`、置顶聊天 `:442-448`、提醒 `:450-456`；开关先落本地 `setPref` 回显，再 `queueThreadSync` 上行 `/sync/threads`（`patchPref` `:153-173`，字段 `pinned` / `muted` / `alert` / `background`）。
+- **聊天背景**：`:459-504`——4 套浅色纸感预设（`CHAT_BACKGROUNDS`，来自 `lib/chatBackground`），点选写 `background` 偏好并跨端同步；聊天页底衬叠对应 wash 膜。
+- **她的设定与内容**：`:506-559`——角色资料与设置 `:512-523`、她的记忆 `:524-535`、她的知识库 `:536-547`、她的剧情线 `:548-556`，全部为 §2.1 已登记的真实路由。
+- **投诉**：`:561-571` → `onComplain`，跳反馈页预填「投诉」+ 角色上下文。
+- **群聊退群**：`:573-583`——`askLeave` `:239-260`（二次确认后 `leaveGroup`，收尾回消息列表）。
+
+### 2.3 通知偏好真实生效
+
+- `app/src/lib/notifications.ts:76` `configureHandler()`——前台通知真实消费线程偏好：`:83` 免打扰 `muted`、`:84` 提醒 `alert`；`:86` `shouldShowBanner = !muted && alertOn`、`:88` `shouldPlaySound = !muted`（免打扰不响不弹；提醒关不弹 banner，列表与角标照旧）。
+- 偏好读 `threadPrefs` 进程内镜像（`getPrefSync` `:14`）；未加载时按默认（提醒开）处理。
+
+### 2.4 动作收口、一次性意图与背景膜
+
+- 动作收口：`app/src/features/messages/chatThreadActions.ts`——`exportThreadAndShare` `:26-31`（导出正文 → 缓存文件 → 系统分享）；`clearThreadMessagesOnly` `:34-36`（只调清空接口，返回删除条数）。
+- 一次性意图总线：`app/src/features/messages/chatInfoBus.ts`——`requestThreadIntent` `:15-18`（信息页写下意图）；`consumeThreadIntents` `:21-26`（聊天页 focus 时取出并清空，不会返回后重复触发）。
+- 聊天页消费：`ChatShell.tsx:284-297`——`useFocusEffect` 重读背景偏好（`:287-289`）、消费意图（`:290-292`：`reload` 重拉历史、`search` 打开线程内搜索）。
+- 背景膜：`ChatShell.tsx:174,1186-1187`——`bgWash` 状态叠 `StyleSheet.absoluteFill` 膜，`pointerEvents="none"` 不挡操作。
+
+### 2.5 门禁与本轮未改范围
+
+- 门禁（按 `c59c175` 提交记录；测试文件已读代码确认）：`npx tsc --noEmit` 0 错；`npx jest --ci` 21 suites / 200 tests 全绿；新增 `app/__tests__/chatInfo.test.ts`（背景预设解析 / 意图一次性消费 / 偏好默认值与同步镜像）。
+- **本轮未改（严禁改动范围）**：`app/src/features/messages/index.tsx`（消息列表页）、`GroupChat.tsx`、`GroupInfoScreen.tsx`；git diff 确认三者无改动。
+
+---
+
+## 3. 改动纪律（摘要）
+
+完整流程见 `docs/app/CHANGE-DISCIPLINE.md`。要点：
+
+1. **变更前先对照本基线**：逐条核对需求落在哪条基线内，凡触碰 §1 / §2 条目必须先判「基线保持 / 基线变更」。
+2. **逐项映射需求**：每条需求 → 涉及文件 → 所属 ownership → 回归页；不允许夹带未映射的改动。
+3. **只改 ownership 文件**；禁止无关重构、禁止顺手改名 / 抽抽象 / 整理格式。
+4. **禁止改主题色、已有布局、已有文案**（除非需求明确要求）；色值只走 `tokens.ts`。
+5. **提交前逐页回归**（回归页清单见纪律文件）；报告单列「基线保持 / 变更文件 / 回归结果」三栏。
+6. 发现「改一处坏一处」立即停止扩散、回退改动前状态，按阻塞级事故处理。
