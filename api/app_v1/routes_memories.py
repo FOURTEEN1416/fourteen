@@ -17,11 +17,14 @@ from datetime import timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from api.app_v1 import deps
-from api.app_v1.contracts import ERR_INPUT
+from api.app_v1 import deps, threads
+from api.app_v1 import store_v18_memory as mem_store
+from api.app_v1.contracts import ERR_CHARACTER, ERR_INPUT
 from api.database import User
+from group_runtime import room_store
+from group_runtime.models import GroupEvent, new_event_id, now_ts
 from utils.local_time import parse_storage_ts
 from utils.session_key import owner_of  # noqa: F401 —— 与读侧同口径的归属判定
 
@@ -49,6 +52,15 @@ class MemoryPatch(BaseModel):
     text: str | None = None
     category: str | None = None
     confidence: float | None = None
+
+
+class ForwardBody(BaseModel):
+    target_kind: str = Field(..., pattern="^(chat|group)$")
+    target_id: str = Field(..., min_length=1, max_length=128)
+
+
+class ScopeBody(BaseModel):
+    character_id: str = Field(..., min_length=1, max_length=128)
 
 
 # ── 句柄 ──────────────────────────────────────────────
@@ -104,8 +116,14 @@ def _load_facts(
     offset: int = 0,
     q: str = "",
     category: str = "",
+    favorite_ids: set[str] | None = None,
+    scope_ids: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
-    """读取当前用户的事实记忆 + 总数；任何异常降级为空。"""
+    """读取当前用户的事实记忆 + 总数；任何异常降级为空。
+
+    事实表无角色列：`scope_ids` 来自 `app_v18_memory_scope` 关联表，
+    未关联的事实只在不带角色过滤的「全部」列表出现。
+    """
     sm = _sm()
     if sm is None:
         return [], 0
@@ -148,9 +166,14 @@ def _load_facts(
         confidence = min(1.0, max(0.0, confidence))
         category_norm = _normalize_category(row["category"])
         row_keys = row.keys()
+        memory_id = str(row["id"])
+        if favorite_ids is not None and memory_id not in favorite_ids:
+            continue
+        if scope_ids is not None and memory_id not in scope_ids:
+            continue
         items.append(
             {
-                "id": str(row["id"]),
+                "id": memory_id,
                 "kind": "fact",
                 "text": fact,
                 "fact": fact,
@@ -182,8 +205,15 @@ def _load_episodes(
     offset: int = 0,
     q: str = "",
     category: str = "",
+    favorite_ids: set[str] | None = None,
+    scope_ids: set[str] | None = None,
+    character_id: str = "",
 ) -> tuple[list[dict[str, Any]], int]:
-    """读取当前用户的情景回忆（向量库 episodic_memory）；归属不符一律剔除。"""
+    """读取当前用户的情景回忆（向量库 episodic_memory）；归属不符一律剔除。
+
+    角色口径：情景 metadata 自带 `character_id`；同时按 session_id 含 cid 兜底，
+    `scope_ids` 关联表记录手动指定的归属。三者命中其一即计入该角色。
+    """
     vm = _vm()
     coll = _episode_coll(vm)
     if coll is None:
@@ -226,9 +256,17 @@ def _load_episodes(
         except (TypeError, ValueError):
             created = 0
         episode_id = str(meta.get("episode_id") or eid)
+        memory_id = f"{_EPISODE_PREFIX}{episode_id}"
+        if favorite_ids is not None and memory_id not in favorite_ids:
+            continue
+        if character_id:
+            meta_cid = str(meta.get("character_id") or "")
+            in_scope = scope_ids is not None and memory_id in scope_ids
+            if not (in_scope or meta_cid == character_id or character_id in sid):
+                continue
         rows.append(
             {
-                "id": f"{_EPISODE_PREFIX}{episode_id}",
+                "id": memory_id,
                 "kind": "episode",
                 "text": text,
                 "fact": text,
@@ -272,27 +310,75 @@ def _find_episode(vm: Any, episode_id: str, user_id: int) -> dict[str, Any] | No
     return None
 
 
+# ── 归属解析（收藏 / 转发 / 关联共用）────────────────────
+
+
+def _fact_owned(uid: int, memory_id: str) -> dict[str, Any] | None:
+    """按 id 定位事实并校验归属当前用户；不归属返回 None。"""
+    sm = _sm()
+    if sm is None or not memory_id.isdigit():
+        return None
+    prefix = f"{uid}:"
+    try:
+        with sm.get_connection() as conn:
+            row = conn.execute(
+                "SELECT id, fact, category, status FROM user_facts "
+                "WHERE id=? AND status='active' "
+                "AND (user_key='' OR substr(user_key,1,?)=?)",
+                (int(memory_id), len(prefix), prefix),
+            ).fetchone()
+    except Exception:  # noqa: BLE001
+        return None
+    return dict(row) if row else None
+
+
+def _resolve_memory(uid: int, memory_id: str) -> dict[str, Any] | None:
+    """解析一条记忆的归属与正文；返回 {kind, text, episode?}，不归属返回 None。"""
+    if memory_id.startswith(_EPISODE_PREFIX):
+        episode_id = memory_id[len(_EPISODE_PREFIX) :]
+        found = _find_episode(_vm(), episode_id, uid)
+        if found is None:
+            return None
+        text = str(found["content"] or "").strip() or str(
+            found["meta"].get("summary") or ""
+        ).strip()
+        return {"kind": "episode", "text": text, "episode": found}
+    row = _fact_owned(uid, memory_id)
+    if row is None:
+        return None
+    return {"kind": "fact", "text": str(row["fact"] or "").strip(), "fact": row}
+
+
 # ── 端点 ──────────────────────────────────────────────
 
 
 @router.get("/memories")
 async def memories(
-    cid: str = Query("", description="角色 id（事实表无角色列，预留过滤位）"),
+    character_id: str = Query("", description="角色 id（事实表无角色列，按关联表过滤）"),
     kind: str = Query("fact", pattern="^(all|fact|episode)$"),
     q: str = Query("", description="按 text/fact 关键词过滤"),
     category: str = Query("", description="按类别筛：偏好/习惯/关系/经历/约定"),
+    favorite: bool = Query(False, description="只看已收藏"),
     limit: int = Query(_DEFAULT_LIMIT, ge=1, le=_MAX_LIMIT),
     offset: int = Query(0, ge=0),
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
     """用户被她记住的小事：偏好/习惯/关系/经历/约定 + 情景回忆（DTO §2.2）。"""
     uid = int(user.id)
+    fav_ids = mem_store.favorite_ids(uid) if favorite else None
+    scope_ids = mem_store.scope_memory_ids(uid, character_id) if character_id else None
     fact_items, fact_total = ([], 0)
     ep_items, ep_total = ([], 0)
     if kind in ("all", "fact"):
-        fact_items, fact_total = _load_facts(uid, limit, offset, q, category)
+        fact_items, fact_total = _load_facts(
+            uid, limit, offset, q, category,
+            favorite_ids=fav_ids, scope_ids=scope_ids,
+        )
     if kind in ("all", "episode"):
-        ep_items, ep_total = _load_episodes(uid, limit, offset, q, category)
+        ep_items, ep_total = _load_episodes(
+            uid, limit, offset, q, category,
+            favorite_ids=fav_ids, scope_ids=scope_ids, character_id=character_id,
+        )
 
     if kind == "fact":
         items, total = fact_items, fact_total
@@ -312,6 +398,125 @@ async def memories(
         "items": items,
         "total": total,
         "counts": {"facts": fact_total, "episodes": ep_total},
+    }
+
+
+@router.post("/memories/{memory_id}/favorite")
+async def favorite_memory(
+    memory_id: str,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """收藏一条记忆（事实 / 情景均可）；严格校验归属。"""
+    uid = int(user.id)
+    resolved = _resolve_memory(uid, memory_id)
+    if resolved is None:
+        raise deps.app_error(ERR_INPUT, "这条没找到", retryable=False)
+    mem_store.add_favorite(uid, memory_id, resolved["kind"])
+    return {"id": memory_id, "kind": resolved["kind"], "favorited": True}
+
+
+@router.delete("/memories/{memory_id}/favorite")
+async def unfavorite_memory(
+    memory_id: str,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """取消收藏；未收藏 / 不归属一律 404。"""
+    uid = int(user.id)
+    if not mem_store.is_favorite(uid, memory_id):
+        raise deps.app_error(ERR_INPUT, "这条没找到", retryable=False)
+    mem_store.remove_favorite(uid, memory_id)
+    return {"id": memory_id, "favorited": False}
+
+
+@router.post("/memories/{memory_id}/scope")
+async def bind_memory_scope(
+    memory_id: str,
+    body: ScopeBody,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """把一条记忆手动关联到某个角色（写入 app_v18_memory_scope）。"""
+    uid = int(user.id)
+    resolved = _resolve_memory(uid, memory_id)
+    if resolved is None:
+        raise deps.app_error(ERR_INPUT, "这条没找到", retryable=False)
+    deps.character_card(body.character_id)
+    mem_store.bind_scope(uid, memory_id, resolved["kind"], body.character_id)
+    return {"id": memory_id, "character_id": body.character_id}
+
+
+@router.delete("/memories/{memory_id}/scope")
+async def unbind_memory_scope(
+    memory_id: str,
+    character_id: str = Query(..., min_length=1, max_length=128),
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """解除记忆与某角色的关联（不删除记忆本体）。"""
+    uid = int(user.id)
+    ok = mem_store.unbind_scope(uid, memory_id, character_id)
+    if not ok:
+        raise deps.app_error(ERR_INPUT, "关联不存在", retryable=False)
+    return {"id": memory_id, "character_id": character_id, "unbound": True}
+
+
+@router.post("/memories/{memory_id}/forward")
+async def forward_memory(
+    memory_id: str,
+    body: ForwardBody,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """把一条记忆以用户身份写进目标线程（单聊 / 群聊），返回消息 id。"""
+    uid = int(user.id)
+    resolved = _resolve_memory(uid, memory_id)
+    if resolved is None:
+        raise deps.app_error(ERR_INPUT, "这条没找到", retryable=False)
+    text = str(resolved["text"] or "").strip()
+    if not text:
+        raise deps.app_error(ERR_INPUT, "这条记不住", retryable=False)
+
+    if body.target_kind == "chat":
+        deps.character_card(body.target_id)
+        session_id = threads.get_or_create(uid, "direct", body.target_id)
+        sm = _sm()
+        if sm is None:
+            raise deps.app_error(ERR_INPUT, "记忆还没准备好", retryable=True)
+        prefix = f"{uid}:"
+        with sm.get_connection() as conn:
+            cur = conn.execute(
+                "INSERT INTO chat_history(role, content, session_id, character_id, "
+                "user_key, emotion_tag, turn_id) VALUES(?,?,?,?,?,?,?)",
+                (
+                    "user",
+                    text[:1000],
+                    session_id,
+                    body.target_id,
+                    prefix,
+                    "",
+                    "",
+                ),
+            )
+            message_id = str(cur.lastrowid)
+        return {
+            "message_id": message_id,
+            "target_kind": "chat",
+            "target_id": body.target_id,
+        }
+
+    svc = deps.group_service()
+    room = svc.get_room(uid, body.target_id)
+    if room is None:
+        raise deps.app_error(ERR_CHARACTER, retryable=False)
+    evt = GroupEvent(
+        id=new_event_id(),
+        room_id=body.target_id,
+        ts=now_ts(),
+        sender_id=f"user:{uid}",
+        text=text[:1000],
+    )
+    room_store.GroupStore().append_event(uid, evt)
+    return {
+        "message_id": evt.id,
+        "target_kind": "group",
+        "target_id": body.target_id,
     }
 
 
@@ -442,43 +647,70 @@ def _delete_episode(uid: int, memory_id: str) -> dict[str, Any]:
 
 @router.delete("/memories")
 async def clear_memories(
+    character_id: str = Query("", description="只清该角色关联的记忆；留空清空全部"),
     user: User = Depends(deps.require_consent),
 ) -> dict[str, Any]:
-    """清空当前用户全部活跃事实 + 情景记忆；只影响当前 user。"""
+    """清空记忆；带 character_id 时只删该角色关联的事实 + 情景，否则保持全清空语义。"""
     uid = int(user.id)
     deleted = 0
+    prefix = f"{uid}:"
+    scope_ids = mem_store.scope_memory_ids(uid, character_id) if character_id else None
 
     sm = _sm()
     if sm is not None:
-        prefix = f"{uid}:"
         try:
             with sm.get_connection() as conn:
-                cur = conn.execute(
-                    "UPDATE user_facts SET status='deleted', updated_at=? "
-                    "WHERE status='active' AND (user_key='' OR substr(user_key,1,?)=?)",
-                    (int(time.time()), len(prefix), prefix),
-                )
-                deleted += int(cur.rowcount or 0)
+                if scope_ids is not None:
+                    if scope_ids:
+                        placeholders = ",".join("?" * len(scope_ids))
+                        cur = conn.execute(
+                            f"UPDATE user_facts SET status='deleted', updated_at=? "
+                            f"WHERE status='active' AND id IN ({placeholders}) "
+                            "AND (user_key='' OR substr(user_key,1,?)=?)",
+                            (int(time.time()), *scope_ids, len(prefix), prefix),
+                        )
+                        deleted += int(cur.rowcount or 0)
+                else:
+                    cur = conn.execute(
+                        "UPDATE user_facts SET status='deleted', updated_at=? "
+                        "WHERE status='active' AND (user_key='' OR substr(user_key,1,?)=?)",
+                        (int(time.time()), len(prefix), prefix),
+                    )
+                    deleted += int(cur.rowcount or 0)
         except Exception:  # noqa: BLE001
             logger.warning("清空事实记忆失败: user=%s", uid)
 
     vm = _vm()
     coll = _episode_coll(vm)
     if coll is not None:
-        prefix = f"{uid}:"
         try:
-            got = coll.get(where={"type": "episode"}, include=["metadatas"])
+            got = coll.get(where={"type": "episode"}, include=["metadatas", "documents"])
             ids = got.get("ids") or []
             metas = got.get("metadatas") or []
-            mine = [
-                eid
-                for i, eid in enumerate(ids)
-                if str((metas[i] if i < len(metas) else {}).get("session_id") or "").startswith(prefix)
-            ]
+            mine: list[str] = []
+            for i, eid in enumerate(ids):
+                meta = metas[i] if i < len(metas) else {}
+                sid = str(meta.get("session_id") or "")
+                if not sid.startswith(prefix):
+                    continue
+                if scope_ids is None:
+                    mine.append(eid)
+                    continue
+                episode_id = str(meta.get("episode_id") or eid)
+                memory_id = f"{_EPISODE_PREFIX}{episode_id}"
+                meta_cid = str(meta.get("character_id") or "")
+                if (
+                    memory_id in scope_ids
+                    or meta_cid == character_id
+                    or character_id in sid
+                ):
+                    mine.append(eid)
             if mine:
                 coll.delete(ids=mine)
                 deleted += len(mine)
         except Exception:  # noqa: BLE001
             logger.warning("清空情景记忆失败: user=%s", uid)
 
+    if scope_ids is not None:
+        mem_store.unbind_scope_character(uid, character_id)
     return {"deleted": deleted}

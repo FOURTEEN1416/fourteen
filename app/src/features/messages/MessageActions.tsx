@@ -21,6 +21,12 @@ interface MessageActionsProps {
   onDeleteLocal: (msg: ChatMessage) => void;
   /** 朗读角色消息（TTS 合成后本地播放） */
   onRead?: (msg: ChatMessage) => void;
+  /** 收藏 / 取消收藏单条 */
+  onFavorite?: (msg: ChatMessage) => void;
+  /** 转发单条到其他会话 */
+  onForward?: (msg: ChatMessage) => void;
+  /** 进入多选态 */
+  onMultiSelect?: (msg: ChatMessage) => void;
 }
 
 /** 复制文本：优先 Web clipboard；原生无 clipboard 依赖时静默兜底，不打断对话。 */
@@ -47,6 +53,9 @@ export function MessageActions({
   onRecall,
   onDeleteLocal,
   onRead,
+  onFavorite,
+  onForward,
+  onMultiSelect,
 }: MessageActionsProps) {
   if (!message) return null;
 
@@ -67,6 +76,15 @@ export function MessageActions({
   }
   if (!recalled) {
     actions.push({ label: '引用', onPress: () => onQuote(message) });
+  }
+  if (!recalled && onFavorite) {
+    actions.push({ label: '收藏', onPress: () => onFavorite(message) });
+  }
+  if (!recalled && onForward) {
+    actions.push({ label: '转发', onPress: () => onForward(message) });
+  }
+  if (onMultiSelect) {
+    actions.push({ label: '多选', onPress: () => onMultiSelect(message) });
   }
   if (canRecall) {
     actions.push({ label: '撤回', danger: true, onPress: () => onRecall(message) });

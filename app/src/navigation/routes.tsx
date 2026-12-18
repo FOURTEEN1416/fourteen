@@ -28,8 +28,13 @@ import { AppBar, ErrorState, Loading, Screen } from '../components/ui';
 import AuthScreen, { ConsentScreen } from '../features/auth';
 import CallScreen from '../features/messages/CallScreen';
 import VideoCallScreen from '../features/messages/VideoCallScreen';
+import CallHistoryScreen from '../features/messages/CallHistoryScreen';
+import CallDetailScreen from '../features/messages/CallDetailScreen';
+import FavoritesScreen from '../features/messages/FavoritesScreen';
+import GlobalSearchScreen from '../features/messages/GlobalSearchScreen';
 import CastScreen from '../features/cast';
 import ProfileScreen from '../features/cast/ProfileScreen';
+import { AssetsScreen } from '../features/cast/AssetsScreen';
 import CharacterScreen from '../features/character';
 import CreateGroup from '../features/messages/CreateGroup';
 import DirectChat from '../features/messages/DirectChat';
@@ -37,6 +42,9 @@ import GroupChat from '../features/messages/GroupChat';
 import LifeView from '../features/world/LifeView';
 import MeScreen from '../features/me';
 import ProfileEditScreen from '../features/me/ProfileEditScreen';
+import InsightsScreen from '../features/me/InsightsScreen';
+import AchievementsScreen from '../features/me/AchievementsScreen';
+import DiaryScreen from '../features/me/DiaryScreen';
 import MessagesScreen from '../features/messages';
 import DiscoverScreen from '../features/discover';
 import MomentsScreen from '../features/moments';
@@ -45,7 +53,20 @@ import SettingsScreen from '../features/settings';
 import PluginsScreen from '../features/settings/PluginsScreen';
 import MemoryBankScreen from '../features/settings/MemoryBankScreen';
 import KnowledgeBaseScreen from '../features/settings/KnowledgeBaseScreen';
+import AccountScreen from '../features/settings/AccountScreen';
+import ChangePasswordScreen from '../features/settings/ChangePasswordScreen';
+import ConsentScreen2 from '../features/settings/ConsentScreen';
+import DataExportScreen from '../features/settings/DataExportScreen';
+import DevicesScreen from '../features/settings/DevicesScreen';
+import AiSettingsScreen from '../features/settings/AiSettingsScreen';
+import VoiceProviderScreen from '../features/settings/VoiceProviderScreen';
+import DiagnosticsScreen from '../features/settings/DiagnosticsScreen';
+import FeedbackScreen from '../features/settings/FeedbackScreen';
+import AboutScreen from '../features/settings/AboutScreen';
+import NoticeCenterScreen from '../features/settings/NoticeCenterScreen';
 import WorldScreen from '../features/world';
+import StorylineEditorScreen from '../features/world/StorylineEditorScreen';
+import WorldBibleScreen from '../features/world/WorldBibleScreen';
 import { useApp, type SessionStatus } from '../store/appStore';
 import type { Bootstrap } from '../shared/contracts';
 import { useTheme } from '../theme/ThemeProvider';
@@ -99,6 +120,35 @@ export type RootStackParamList = {
   KnowledgeBase: undefined;
   // /me/profile
   MeProfile: undefined;
+  // /me/insights、/me/achievements、/me/diary
+  MeInsights: undefined;
+  MeAchievements: undefined;
+  MeDiary: undefined;
+  // /cast/:cid/assets
+  CastAssets: { cid: string };
+  // /search、/favorites
+  Search: undefined;
+  Favorites: undefined;
+  // /calls、/calls/:id
+  Calls: undefined;
+  CallDetail: { callId: string };
+  // /notices
+  Notices: undefined;
+  // /settings/account*（账号与安全）
+  SettingsAccount: undefined;
+  SettingsPassword: undefined;
+  SettingsConsent: undefined;
+  SettingsExport: undefined;
+  SettingsDevices: undefined;
+  // /settings/ai、/settings/voice-ai、/settings/diagnostics、/settings/feedback、/settings/about
+  SettingsAi: undefined;
+  SettingsVoiceAi: undefined;
+  SettingsDiagnostics: undefined;
+  SettingsFeedback: undefined;
+  SettingsAbout: undefined;
+  // /world/storyline、/world/bible
+  WorldStoryline: undefined;
+  WorldBible: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -351,6 +401,75 @@ function MeProfileRoute() {
 }
 
 // ---------------------------------------------------------------------------
+// 1.8.0 新增栈页：只剩「返回」的屏统一用 makeBackRoute 生成（props 只有 onBack）。
+// ---------------------------------------------------------------------------
+
+type AnyNav = NativeStackNavigationProp<RootStackParamList>;
+
+function makeBackRoute(Screen: React.ComponentType<{ onBack: () => void }>) {
+  function BackRoute({ navigation }: { navigation: AnyNav }) {
+    return <Screen onBack={() => navigation.goBack()} />;
+  }
+  BackRoute.displayName = `BackRoute(${Screen.displayName || Screen.name || 'Screen'})`;
+  return BackRoute;
+}
+
+const SettingsAccountRoute = makeBackRoute(AccountScreen);
+const SettingsPasswordRoute = makeBackRoute(ChangePasswordScreen);
+const SettingsConsentRoute = makeBackRoute(ConsentScreen2);
+const SettingsExportRoute = makeBackRoute(DataExportScreen);
+const SettingsDevicesRoute = makeBackRoute(DevicesScreen);
+const SettingsAiRoute = makeBackRoute(AiSettingsScreen);
+const SettingsVoiceAiRoute = makeBackRoute(VoiceProviderScreen);
+const SettingsDiagnosticsRoute = makeBackRoute(DiagnosticsScreen);
+const SettingsFeedbackRoute = makeBackRoute(FeedbackScreen);
+const SettingsAboutRoute = makeBackRoute(AboutScreen);
+const NoticesRoute = makeBackRoute(NoticeCenterScreen);
+const SearchRoute = makeBackRoute(GlobalSearchScreen);
+const FavoritesRoute = makeBackRoute(FavoritesScreen);
+const CallsRoute = makeBackRoute(CallHistoryScreen);
+const MeInsightsRoute = makeBackRoute(InsightsScreen);
+const MeAchievementsRoute = makeBackRoute(AchievementsScreen);
+const MeDiaryRoute = makeBackRoute(DiaryScreen);
+
+function CallDetailRoute({
+  route,
+  navigation,
+}: {
+  route: RouteProp<RootStackParamList, 'CallDetail'>;
+  navigation: AnyNav;
+}) {
+  return <CallDetailScreen callId={route.params.callId} onBack={() => navigation.goBack()} />;
+}
+
+function CastAssetsRoute({
+  route,
+  navigation,
+}: {
+  route: RouteProp<RootStackParamList, 'CastAssets'>;
+  navigation: AnyNav;
+}) {
+  const { cid } = route.params;
+  return (
+    <AssetsScreen
+      cid={cid}
+      onBack={() => navigation.goBack()}
+      onCreated={(newCid) => navigation.replace('CastProfile', { cid: newCid })}
+    />
+  );
+}
+
+function WorldStorylineRoute({ navigation }: { navigation: AnyNav }) {
+  const boot = useApp((s) => s.boot);
+  return <StorylineEditorScreen cid={activeCid(boot)} onBack={() => navigation.goBack()} />;
+}
+
+function WorldBibleRoute({ navigation }: { navigation: AnyNav }) {
+  const boot = useApp((s) => s.boot);
+  return <WorldBibleScreen cid={activeCid(boot)} onBack={() => navigation.goBack()} />;
+}
+
+// ---------------------------------------------------------------------------
 // 冷启动门：本地令牌恢复 + bootstrap；失败给「再试一次」，不留白屏。
 // ---------------------------------------------------------------------------
 
@@ -401,6 +520,28 @@ const linking: LinkingOptions<RootStackParamList> = {
       MemoryBank: 'settings/memories',
       KnowledgeBase: 'settings/knowledge',
       MeProfile: 'me/profile',
+      // 1.8.0 深链
+      MeInsights: 'me/insights',
+      MeAchievements: 'me/achievements',
+      MeDiary: 'me/diary',
+      CastAssets: 'cast/:cid/assets',
+      Search: 'search',
+      Favorites: 'favorites',
+      Calls: 'calls',
+      CallDetail: 'calls/:callId',
+      Notices: 'notices',
+      SettingsAccount: 'settings/account',
+      SettingsPassword: 'settings/account/password',
+      SettingsConsent: 'settings/account/consent',
+      SettingsExport: 'settings/account/export',
+      SettingsDevices: 'settings/account/devices',
+      SettingsAi: 'settings/ai',
+      SettingsVoiceAi: 'settings/voice-ai',
+      SettingsDiagnostics: 'settings/diagnostics',
+      SettingsFeedback: 'settings/feedback',
+      SettingsAbout: 'settings/about',
+      WorldStoryline: 'world/storyline',
+      WorldBible: 'world/bible',
       Main: {
         screens: {
           Messages: 'messages',
@@ -495,6 +636,27 @@ export function Routes({ status }: { status: SessionStatus }) {
             <Stack.Screen name="MemoryBank" component={MemoryBankRoute} />
             <Stack.Screen name="KnowledgeBase" component={KnowledgeBaseRoute} />
             <Stack.Screen name="MeProfile" component={MeProfileRoute} />
+            <Stack.Screen name="MeInsights" component={MeInsightsRoute} />
+            <Stack.Screen name="MeAchievements" component={MeAchievementsRoute} />
+            <Stack.Screen name="MeDiary" component={MeDiaryRoute} />
+            <Stack.Screen name="CastAssets" component={CastAssetsRoute} />
+            <Stack.Screen name="Search" component={SearchRoute} />
+            <Stack.Screen name="Favorites" component={FavoritesRoute} />
+            <Stack.Screen name="Calls" component={CallsRoute} />
+            <Stack.Screen name="CallDetail" component={CallDetailRoute} />
+            <Stack.Screen name="Notices" component={NoticesRoute} />
+            <Stack.Screen name="SettingsAccount" component={SettingsAccountRoute} />
+            <Stack.Screen name="SettingsPassword" component={SettingsPasswordRoute} />
+            <Stack.Screen name="SettingsConsent" component={SettingsConsentRoute} />
+            <Stack.Screen name="SettingsExport" component={SettingsExportRoute} />
+            <Stack.Screen name="SettingsDevices" component={SettingsDevicesRoute} />
+            <Stack.Screen name="SettingsAi" component={SettingsAiRoute} />
+            <Stack.Screen name="SettingsVoiceAi" component={SettingsVoiceAiRoute} />
+            <Stack.Screen name="SettingsDiagnostics" component={SettingsDiagnosticsRoute} />
+            <Stack.Screen name="SettingsFeedback" component={SettingsFeedbackRoute} />
+            <Stack.Screen name="SettingsAbout" component={SettingsAboutRoute} />
+            <Stack.Screen name="WorldStoryline" component={WorldStorylineRoute} />
+            <Stack.Screen name="WorldBible" component={WorldBibleRoute} />
           </>
         ) : null}
       </Stack.Navigator>

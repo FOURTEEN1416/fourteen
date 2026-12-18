@@ -11,6 +11,7 @@ import contextlib
 import json
 import re
 from collections import Counter
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -23,6 +24,7 @@ from api.app_v1.contracts import (
     ERR_CHARACTER,
     ERR_INPUT,
     ERR_INTERNAL,
+    ERR_OFFLINE,
     CharacterDraftBody,
     CharacterPreviewBody,
     StyleProfileBody,
@@ -958,3 +960,219 @@ async def delete_character(
         "receipt": receipt,
         "active_character_id": "default" if active_switched else deps.active_character_id(),
     }
+
+
+# ── 1.8.0：创建后人设编辑（P0-3：基础 / 人设 / 人设卡）──────────────────
+
+
+def _writable_card(cid: str, user: User) -> dict[str, Any]:
+    """写路径校验：内置角色拒改；他人角色按 404 语义拒绝，不暴露存在性。"""
+    if is_builtin(cid):
+        raise deps.app_error(ERR_INPUT, "内置角色不能编辑", retryable=False)
+    card = _load_card(cid)
+    owner = str(card.get("owner") or card.get("user_id") or "").strip()
+    if owner and owner != _owner_for(user):
+        raise deps.app_error(ERR_CHARACTER, retryable=False)
+    return card
+
+
+def _persona_view(card: dict[str, Any]) -> dict[str, Any]:
+    """角色卡 → App 人设投影（字段全部来自真实卡结构，不发明键）。"""
+    mes_example = str(card.get("mes_example") or "")
+    examples = [x.strip() for x in re.split(r"<START>", mes_example) if x.strip()]
+    return {
+        "name": str(card.get("name") or ""),
+        "description": str(card.get("description") or ""),
+        "personality": card.get("personality") or {},
+        "system_prompt": str(card.get("system_prompt") or ""),
+        "anchors": [str(a) for a in (card.get("core_anchors") or [])],
+        "example_dialogs": examples,
+        "speaking_style": card.get("speaking_style") or {},
+    }
+
+
+def _persist_card(cid: str, data: dict[str, Any]) -> None:
+    """写盘并失效 persona 缓存 / 知识索引（与上游 update_character_persona 同口径）。"""
+    from api.routers.character_routes import _invalidate_knowledge_index, _save_character
+
+    data["updated_at"] = datetime.now(timezone.utc).isoformat()
+    data["version"] = int(data.get("version", 1)) + 1
+    if not _save_character(cid, data):
+        raise deps.app_error(ERR_INTERNAL, "人设没存下来，再试一次", retryable=True)
+    with contextlib.suppress(Exception):
+        from api.deps import deps as core_deps
+
+        if core_deps.orch and hasattr(core_deps.orch, "invalidate_character_persona_cache"):
+            core_deps.orch.invalidate_character_persona_cache(cid)
+    _invalidate_knowledge_index(cid)
+
+
+class PersonaEditBody(BaseModel):
+    description: str | None = Field(None, max_length=2000)
+    personality: dict[str, Any] | None = None
+    system_prompt: str | None = Field(None, max_length=4000)
+    anchors: list[str] | None = None
+    example_dialogs: list[str] | None = None
+    speaking_style: dict[str, Any] | None = None
+
+
+@router.get("/characters/{cid}/persona")
+async def get_persona(cid: str, user: User = Depends(deps.current_user)) -> dict[str, Any]:
+    """读取人设：描述 / 性格 / 系统提示 / 锚点 / 示例对话 / 说话方式。"""
+    if not _is_visible(cid, user):
+        raise deps.app_error(ERR_CHARACTER, retryable=False)
+    return _persona_view(_load_card(cid))
+
+
+@router.put("/characters/{cid}/persona")
+async def put_persona(
+    cid: str,
+    body: PersonaEditBody,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """写入人设并回读一致；未传字段保留原值。"""
+    card = _writable_card(cid, user)
+    data = dict(card)
+    if body.description is not None:
+        data["description"] = str(body.description).strip()[:2000]
+    if body.personality is not None:
+        merged = dict(data.get("personality") or {})
+        merged.update({k: v for k, v in body.personality.items() if v is not None})
+        data["personality"] = merged
+    if body.system_prompt is not None:
+        data["system_prompt"] = str(body.system_prompt).strip()[:4000]
+    if body.anchors is not None:
+        data["core_anchors"] = [str(a).strip() for a in body.anchors if str(a).strip()][:8]
+    if body.example_dialogs is not None:
+        examples = [str(x).strip() for x in body.example_dialogs if str(x).strip()]
+        data["mes_example"] = "<START>".join(examples)
+    if body.speaking_style is not None:
+        merged = dict(data.get("speaking_style") or {})
+        merged.update({k: v for k, v in body.speaking_style.items() if v is not None})
+        data["speaking_style"] = merged
+    _persist_card(cid, data)
+    return _persona_view(_load_card(cid))
+
+
+@router.get("/characters/{cid}/persona-card")
+async def get_persona_card(cid: str, user: User = Depends(deps.current_user)) -> dict[str, Any]:
+    """代理 shisi 人设卡服务（CharaCardV2 结构）；服务未装配按 503 信封返回。"""
+    if not _is_visible(cid, user):
+        raise deps.app_error(ERR_CHARACTER, retryable=False)
+    from api.deps import deps as core_deps
+
+    char_mgr = getattr(core_deps.shisi_reg, "character_manager", None)
+    if char_mgr is None:
+        raise deps.app_error(ERR_OFFLINE, "角色管理器未初始化", retryable=True, retry_after_sec=5)
+    card = char_mgr.load_character(cid)
+    if card is None:
+        raise deps.app_error(ERR_CHARACTER, retryable=False)
+    from api.routers import persona_card_routes as _pcr
+
+    return _pcr._chara_card_to_persona_data(card)
+
+
+class PersonaCardBody(BaseModel):
+    card: dict[str, Any]
+
+
+@router.put("/characters/{cid}/persona-card")
+async def put_persona_card(
+    cid: str,
+    body: PersonaCardBody,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """代理写 shisi 人设卡（双重校验），并同步真源角色卡文件。"""
+    _writable_card(cid, user)
+    from api.deps import deps as core_deps
+
+    char_mgr = getattr(core_deps.shisi_reg, "character_manager", None)
+    if char_mgr is None:
+        raise deps.app_error(ERR_OFFLINE, "角色管理器未初始化", retryable=True, retry_after_sec=5)
+    from shisi.character.models import CharaCardV2
+
+    try:
+        card = CharaCardV2.model_validate(body.card)
+    except ValidationError:
+        raise deps.app_error(ERR_INPUT, "角色卡数据无效", retryable=False) from None
+    from shisi.character.validator import ValidationError as ShisiValidationError
+
+    try:
+        ok = char_mgr.update_character(cid, card)
+    except ShisiValidationError as exc:
+        raise deps.app_error(
+            ERR_INPUT, "角色卡未通过安全校验: " + "；".join(exc.errors), retryable=False
+        ) from exc
+    if not ok:
+        raise deps.app_error(ERR_CHARACTER, retryable=False)
+
+    from api.routers.character_routes import _invalidate_knowledge_index, _load_character, _save_character
+
+    file_data = _load_character(cid) or {"id": cid}
+    merged: dict[str, Any] = {
+        **file_data,
+        "name": card.data.name,
+        "description": card.data.description,
+        "scenario": card.data.scenario,
+        "first_mes": card.data.first_mes,
+        "mes_example": card.data.mes_example,
+        "creator_notes": card.data.creator_notes,
+        "tags": card.data.tags,
+    }
+    if isinstance(card.data.personality, (str, dict)):
+        merged["personality"] = card.data.personality
+    if not _save_character(cid, merged):
+        raise deps.app_error(ERR_INTERNAL, "角色卡已写入运行态，但真源文件写入失败", retryable=True)
+    with contextlib.suppress(Exception):
+        from api.deps import deps as core_deps
+
+        if core_deps.orch and hasattr(core_deps.orch, "invalidate_character_persona_cache"):
+            core_deps.orch.invalidate_character_persona_cache(cid)
+    _invalidate_knowledge_index(cid)
+    return {"status": "updated", "character_id": cid}
+
+
+class ProfilePatchBody(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=40)
+    relationship: str | None = Field(None, max_length=40)
+    description: str | None = Field(None, max_length=2000)
+    personality: dict[str, Any] | None = None
+    relation_tags: list[str] | None = None
+
+
+@router.patch("/characters/{cid}/profile")
+async def patch_profile(
+    cid: str,
+    body: ProfilePatchBody,
+    request: Request,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """基础字段局部更新：名字 / 关系 / 描述 / 性格 / 关系标签；返回最新角色。"""
+    card = _writable_card(cid, user)
+    data = dict(card)
+    if body.name is not None:
+        from utils.character_helpers import sanitize_character_name
+
+        data["name"] = sanitize_character_name(body.name)
+    if body.relationship is not None:
+        data["relationship"] = str(body.relationship).strip()[:40]
+    if body.description is not None:
+        data["description"] = str(body.description).strip()[:2000]
+    if body.personality is not None:
+        merged = dict(data.get("personality") or {})
+        merged.update({k: v for k, v in body.personality.items() if v is not None})
+        data["personality"] = merged
+    if body.relation_tags is not None:
+        data["tags"] = [str(t).strip() for t in body.relation_tags if str(t).strip()][:8]
+    _persist_card(cid, data)
+    refreshed = _load_card(cid)
+    summary = _summary(
+        refreshed, cid, deps.active_character_id(), store.unread_map(int(user.id)), request
+    )
+    return {**summary, "card": refreshed}
+
+
+# 1.8.0 角色资产域（导出 / 预设 / 克隆 / 训练）挂在本域路由器下，前缀统一由 router.py 加。
+from api.app_v1 import routes_assets_v18  # noqa: E402
+
+router.include_router(routes_assets_v18.router)

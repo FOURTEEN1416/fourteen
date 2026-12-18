@@ -16,10 +16,13 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { File, Paths } from 'expo-file-system';
 import {
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  Share,
   StyleSheet,
   Text,
   View,
@@ -36,6 +39,18 @@ import {
   uploadMedia,
   type ModuleRunResult,
 } from '../../api/appApi';
+import {
+  aggregateBatch,
+  batchMessages,
+  clearThreadMessages,
+  deleteMessage,
+  exportThread,
+  favoriteMessage,
+  forwardMessage,
+  shouldClearMessages,
+  type TargetKind,
+  type ThreadSearchHit,
+} from '../../api/chatManageApi';
 import { playBase64, playSegmentQueue, stopIfPlaying } from '../../api/audio';
 import { streamRequest, type StreamHandle } from '../../api/sse';
 import { ErrorState, Screen, Skeleton } from '../../components/ui';
@@ -56,9 +71,14 @@ import { Composer, type ReplyDraft } from './Composer';
 import { EmptyState } from './EmptyState';
 import { EmojiPanel } from './EmojiPanel';
 import { MessageActions, copyText } from './MessageActions';
-import { MessageList, type ListRow } from './MessageList';
+import { ActionSheet } from './ActionSheet';
+import { MessageList, type ListRow, type MessageListHandle } from './MessageList';
 import { PlusPanel } from './PlusPanel';
 import { CapabilitySheet } from './CapabilitySheet';
+import { ForwardSheet, type ForwardTarget } from './ForwardSheet';
+import { type AtMember } from './AtPicker';
+import { SelectionBar } from './SelectionBar';
+import { ThreadSearchBar } from './ThreadSearchBar';
 import {
   bodyText,
   genClientMsgId,
@@ -127,6 +147,18 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
   const [streamError, setStreamError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
+  // 1.8.0：线程内搜索 / 多选 / 转发 / 收藏 / 导出清空
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [forwardOpen, setForwardOpen] = useState(false);
+  const [forwardSingleId, setForwardSingleId] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  const listRef = useRef<MessageListHandle>(null);
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const nextBeforeRef = useRef<number | string | null>(null);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const multiStreamRef = useRef<StreamHandle | null>(null);
@@ -144,6 +176,13 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
     .map((id) => boot?.characters.find((c) => c.id === id)?.name)
     .filter((n): n is string => Boolean(n));
   const multiSubtitle = memberNames.length > 0 ? memberNames.join('、') : `${memberIds.length} 人`;
+
+  // 1.8.0：@ 成员（多人会话可提到房间里的角色；单聊不显示入口）
+  const atMembers: AtMember[] = memberIds
+    .map((id) => boot?.characters.find((c) => c.id === id))
+    .filter((c): c is NonNullable<typeof c> => Boolean(c))
+    .map((c) => ({ character_id: c.id, name: c.name }));
+  const [mentions, setMentions] = useState<AtMember[]>([]);
 
   const prompts =
     kind === 'direct'
@@ -607,13 +646,21 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
       if (!trimmed) return;
       const localId = retryMsg?.clientMsgId ?? genClientMsgId();
       const replyTo = reply?.messageId ?? null;
+      // 提到谁：文本里真的还留着 `@名字` 才算（删掉 @ 文本就不再提），重试按原消息还原
+      const picked =
+        kind === 'multi'
+          ? (retryMsg ? atMembers.filter((m) => retryMsg.mentions.includes(m.name)) : mentions).filter(
+              (m) => trimmed.includes(`@${m.name}`),
+            )
+          : [];
+      const mentionNames = picked.map((m) => m.name);
 
       if (kind === 'multi') {
         if (busyRef.current) return;
         spokeRef.current = false;
         setSilenceNotice(false);
         if (!retryMsg) {
-          setMessages((prev) => [...prev, pushMine(trimmed, localId)]);
+          setMessages((prev) => [...prev, pushMine(trimmed, localId, { mentions: mentionNames })]);
         } else {
           setMessages((prev) =>
             prev.map((m) => (m.key === retryMsg.key ? { ...m, status: 'pending' } : m)),
@@ -621,13 +668,14 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
         }
         setInput('');
         setReply(null);
+        setMentions([]);
         setStreamError(null);
         busyRef.current = true;
         setSending(true);
         startMultiStream(groupStreamPath(targetId), {
           client_msg_id: localId,
           text: trimmed,
-          mentions: [],
+          mentions: picked.map((m) => m.character_id),
           reply_to: replyTo ?? '',
         });
         return;
@@ -647,7 +695,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
       // 重试复用同一 client_msg_id，服务端据此幂等去重
       stream.open(localId, trimmed, { sessionId, replyTo });
     },
-    [kind, pushMine, reply, startMultiStream, stream, targetId, threadId],
+    [kind, pushMine, reply, startMultiStream, stream, targetId, threadId, atMembers, mentions],
   );
 
   /** 重试：媒体消息复用已上传 media_id；上传阶段失败则提示重选；文本走原链路 */
@@ -763,10 +811,203 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
     [targetId, kind],
   );
 
-  const handleDeleteLocal = useCallback((msg: ChatMessage) => {
-    setMessages((prev) => prev.filter((m) => m.key !== msg.key));
-    setActionMsg(null);
+  // ── 1.8.0 搜索定位 / 多选 / 转发 / 收藏 / 导出清空 ──────────────────────
+
+  const forwardTargets = useMemo<ForwardTarget[]>(() => {
+    const direct = (boot?.conversations ?? [])
+      .filter((c) => c.kind === 'direct')
+      .map((c) => {
+        const character = boot?.characters.find((x) => x.id === c.character_id);
+        return {
+          kind: 'chat' as TargetKind,
+          id: c.character_id,
+          title: c.title || character?.name || c.character_id,
+          subtitle: character?.tagline || '',
+        };
+      });
+    const groups = (boot?.groups ?? []).map((g) => ({
+      kind: 'group' as TargetKind,
+      id: g.room_id,
+      title: g.name,
+      subtitle: `${g.member_count} 人`,
+      stack: g.avatar_stack,
+    }));
+    return [...direct, ...groups];
+  }, [boot]);
+
+  const clearHighlight = useCallback(() => {
+    if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    highlightTimer.current = null;
+    setHighlightId(null);
   }, []);
+
+  const locateHit = useCallback((hit: ThreadSearchHit) => {
+    const ok = listRef.current?.scrollToMessage(hit.message_id) ?? false;
+    if (!ok) {
+      setToast({ id: Date.now(), text: '未在当前加载的消息中找到', retryable: false });
+      return;
+    }
+    setHighlightId(hit.message_id);
+    if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    highlightTimer.current = setTimeout(() => setHighlightId(null), 2000);
+  }, []);
+
+  const enterSelectMode = useCallback((msg: ChatMessage) => {
+    setActionMsg(null);
+    setSelectMode(true);
+    setSelectedIds([msg.messageId ?? msg.key]);
+  }, []);
+
+  const toggleSelect = useCallback((id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }, []);
+
+  const exitSelectMode = useCallback(() => {
+    setSelectMode(false);
+    setSelectedIds([]);
+  }, []);
+
+  const handleLongPress = useCallback(
+    (msg: ChatMessage) => {
+      if (selectMode) toggleSelect(msg.messageId ?? msg.key);
+      else setActionMsg(msg);
+    },
+    [selectMode, toggleSelect],
+  );
+
+  const handleFavorite = useCallback(
+    async (msg: ChatMessage) => {
+      setActionMsg(null);
+      if (!msg.messageId) {
+        setToast({ id: Date.now(), text: '这条消息还不能收藏', retryable: false });
+        return;
+      }
+      try {
+        await favoriteMessage(targetId, msg.messageId);
+        setToast({ id: Date.now(), text: '已收藏', retryable: false });
+      } catch (err) {
+        setToast({ id: Date.now(), text: err instanceof Error ? err.message : '收藏没成功', retryable: false });
+      }
+    },
+    [targetId],
+  );
+
+  const handleForward = useCallback((msg: ChatMessage) => {
+    setActionMsg(null);
+    setForwardSingleId(msg.messageId);
+    setForwardOpen(true);
+  }, []);
+
+  const handleForwardTarget = useCallback(
+    async (target: ForwardTarget) => {
+      setForwardOpen(false);
+      const ids = forwardSingleId ? [forwardSingleId] : selectedIds;
+      if (ids.length === 0) return;
+      try {
+        if (forwardSingleId) {
+          await forwardMessage(targetId, forwardSingleId, target.kind, target.id);
+          setToast({ id: Date.now(), text: '已转发', retryable: false });
+        } else {
+          const res = await batchMessages(targetId, 'forward', selectedIds, {
+            targetKind: target.kind,
+            targetId: target.id,
+          });
+          const agg = aggregateBatch(res.results);
+          setToast({
+            id: Date.now(),
+            text: `已转发 ${agg.ok_count} 条${agg.fail_count ? `，${agg.fail_count} 条失败` : ''}`,
+            retryable: false,
+          });
+          exitSelectMode();
+        }
+      } catch (err) {
+        setToast({ id: Date.now(), text: err instanceof Error ? err.message : '转发没成功', retryable: false });
+      }
+    },
+    [forwardSingleId, selectedIds, targetId, exitSelectMode],
+  );
+
+  const handleBatchDelete = useCallback(async () => {
+    if (selectedIds.length === 0) return;
+    try {
+      const res = await batchMessages(targetId, 'delete', selectedIds);
+      const agg = aggregateBatch(res.results);
+      setMessages((prev) => prev.filter((m) => !selectedIds.includes(m.messageId ?? m.key)));
+      setToast({
+        id: Date.now(),
+        text: `已删除 ${agg.ok_count} 条${agg.fail_count ? `，${agg.fail_count} 条失败` : ''}`,
+        retryable: false,
+      });
+      exitSelectMode();
+    } catch (err) {
+      setToast({ id: Date.now(), text: err instanceof Error ? err.message : '删除没成功', retryable: false });
+    }
+  }, [selectedIds, targetId, exitSelectMode]);
+
+  const handleBatchFavorite = useCallback(async () => {
+    if (selectedIds.length === 0) return;
+    try {
+      const res = await batchMessages(targetId, 'favorite', selectedIds);
+      const agg = aggregateBatch(res.results);
+      setToast({
+        id: Date.now(),
+        text: `已收藏 ${agg.ok_count} 条${agg.fail_count ? `，${agg.fail_count} 条失败` : ''}`,
+        retryable: false,
+      });
+      exitSelectMode();
+    } catch (err) {
+      setToast({ id: Date.now(), text: err instanceof Error ? err.message : '收藏没成功', retryable: false });
+    }
+  }, [selectedIds, targetId, exitSelectMode]);
+
+  const handleHideMessage = useCallback(
+    async (msg: ChatMessage) => {
+      setActionMsg(null);
+      if (msg.messageId) {
+        try {
+          await deleteMessage(targetId, msg.messageId);
+        } catch {
+          /* 失败仍本地移除，下次拉历史以服务端为准 */
+        }
+      }
+      setMessages((prev) => prev.filter((m) => m.key !== msg.key));
+    },
+    [targetId],
+  );
+
+  const handleExport = useCallback(async () => {
+    setMoreOpen(false);
+    try {
+      const res = await exportThread(targetId, 'md');
+      const fileName = res.filename || `chat-${targetId}.md`;
+      const file = new File(Paths.cache, fileName);
+      await file.write(res.content);
+      await Share.share({ title: fileName, message: '聊天记录导出', url: file.uri });
+    } catch (err) {
+      setToast({ id: Date.now(), text: err instanceof Error ? err.message : '导出没成功', retryable: false });
+    }
+  }, [targetId]);
+
+  const handleClear = useCallback(() => {
+    setMoreOpen(false);
+    Alert.alert('清空聊天记录', '只清空这段聊天里的消息记录，不会清除她记住的事实与情景记忆。确定清空吗？', [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '清空记录',
+        style: 'destructive',
+        onPress: async () => {
+          if (!shouldClearMessages(true, messages.length)) return;
+          try {
+            await clearThreadMessages(targetId);
+            setMessages([]);
+            setToast({ id: Date.now(), text: '聊天记录已清空', retryable: false });
+          } catch (err) {
+            setToast({ id: Date.now(), text: err instanceof Error ? err.message : '清空没成功', retryable: false });
+          }
+        },
+      },
+    ]);
+  }, [messages.length, targetId]);
 
   const handleCapabilityResult = useCallback(
     (result: ModuleRunResult) => {
@@ -887,7 +1128,29 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
           showCall={kind === 'direct'}
           onBack={onBack}
           onOpenCall={onOpenCall}
+          onSearch={() => {
+            setMoreOpen(false);
+            setSearchOpen((v) => !v);
+          }}
+          onMore={() => setMoreOpen((v) => !v)}
         />
+
+        {searchOpen ? (
+          <ThreadSearchBar cid={targetId} onClose={() => setSearchOpen(false)} onLocate={locateHit} />
+        ) : null}
+
+        {selectMode ? (
+          <SelectionBar
+            count={selectedIds.length}
+            onForward={() => {
+              setForwardSingleId(null);
+              setForwardOpen(true);
+            }}
+            onDelete={handleBatchDelete}
+            onFavorite={handleBatchFavorite}
+            onCancel={exitSelectMode}
+          />
+        ) : null}
 
         {!hasChat ? (
           <EmptyState
@@ -899,15 +1162,17 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
           />
         ) : (
           <MessageList
+            ref={listRef}
             kind={kind}
             rows={rows}
             typing={typing}
             hasMore={hasMore}
             prepending={prepending}
             onPrepend={() => void loadHistory(true)}
-            onLongPress={setActionMsg}
+            onLongPress={handleLongPress}
             onRetry={retryMessage}
             footer={kind === 'multi' ? multiFooter : undefined}
+            highlightId={highlightId}
           />
         )}
 
@@ -925,6 +1190,12 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
           direct={kind === 'direct'}
           onSendVoice={(base64, mime, durationMs) => void sendMedia('voice', base64, mime, durationMs)}
           onRecordingError={(text) => setToast({ id: Date.now(), text, retryable: false })}
+          atMembers={kind === 'multi' ? atMembers : undefined}
+          onMention={(member) =>
+            setMentions((prev) =>
+              prev.some((m) => m.character_id === member.character_id) ? prev : [...prev, member],
+            )
+          }
         />
 
         <PlusPanel
@@ -961,8 +1232,29 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
           onCopy={handleCopy}
           onQuote={handleQuote}
           onRecall={handleRecall}
-          onDeleteLocal={handleDeleteLocal}
+          onDeleteLocal={handleHideMessage}
           onRead={handleRead}
+          onFavorite={handleFavorite}
+          onForward={handleForward}
+          onMultiSelect={enterSelectMode}
+        />
+
+        <ForwardSheet
+          visible={forwardOpen}
+          targets={forwardTargets}
+          onClose={() => setForwardOpen(false)}
+          onSelect={handleForwardTarget}
+        />
+
+        <ActionSheet
+          visible={moreOpen}
+          title="聊天记录"
+          actions={[
+            { label: '搜索聊天记录', onPress: () => { setMoreOpen(false); setSearchOpen(true); } },
+            { label: '导出聊天记录', onPress: () => void handleExport() },
+            { label: '清空聊天记录', danger: true, onPress: handleClear },
+          ]}
+          onClose={() => setMoreOpen(false)}
         />
 
         {toast ? (

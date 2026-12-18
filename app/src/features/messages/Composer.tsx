@@ -27,6 +27,9 @@ import { readAsStringAsync, EncodingType } from 'expo-file-system/legacy';
 
 import { useTheme } from '../../theme/ThemeProvider';
 import { cover, radius, rowH, space, touch } from '../../theme/tokens';
+import { success as hapticSuccess } from '../../lib/haptics';
+import { clearThreadSyncTimer, fetchServerThreads, queueThreadSync } from '../../lib/syncPrefs';
+import { AtPicker, mentionTag, type AtMember } from './AtPicker';
 
 /** 模块级草稿表：key = draftKey，value = 未发送文本。 */
 const drafts = new Map<string, string>();
@@ -62,6 +65,10 @@ export interface ComposerProps {
   onSendVoice?: (base64: string, mime: string, durationMs: number) => void;
   /** 录音 / 权限失败提示 */
   onRecordingError?: (message: string) => void;
+  /** 多人会话可 @ 的成员（有值才出现 @ 入口） */
+  atMembers?: AtMember[];
+  /** 选中成员：调用方把 character_id 记进 mentions，随消息一起上行 */
+  onMention?: (member: AtMember) => void;
 }
 
 interface WebKeyEvent {
@@ -85,6 +92,8 @@ export function Composer({
   direct = true,
   onSendVoice,
   onRecordingError,
+  atMembers,
+  onMention,
 }: ComposerProps) {
   const { theme, type } = useTheme();
   const restoredRef = useRef(false);
@@ -93,7 +102,9 @@ export function Composer({
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [atOpen, setAtOpen] = useState(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const canAt = Boolean(atMembers && atMembers.length > 0);
 
   const canSend = value.trim().length > 0 && !disabled && !sending;
   const lineCount = Math.max(
@@ -102,14 +113,22 @@ export function Composer({
   );
   const inputHeight = 40 + (lineCount - 1) * LINE_HEIGHT;
 
-  // 回来时回填草稿：仅在挂载后执行一次。
+  // 回来时回填草稿：本地优先，本地没有则取服务端草稿（跨端）。
   useEffect(() => {
     if (!draftKey || restoredRef.current) return;
     const saved = drafts.get(draftKey);
     if (saved != null) {
       restoredRef.current = true;
       onChange(saved);
+      return;
     }
+    restoredRef.current = true;
+    void fetchServerThreads()
+      .then((rows) => {
+        const remote = rows.find((r) => r.thread_id === draftKey)?.draft ?? '';
+        if (remote) onChange(remote);
+      })
+      .catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
 
@@ -117,13 +136,14 @@ export function Composer({
   useEffect(() => {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
+      if (draftKey) clearThreadSyncTimer(draftKey);
       try {
         recorder.stop();
       } catch {
         /* 设备已释放 */
       }
     };
-  }, [recorder]);
+  }, [recorder, draftKey]);
 
   const startRecording = async () => {
     if (busy || recording || disabled) return;
@@ -172,6 +192,7 @@ export function Composer({
         return;
       }
       const base64 = await readAsStringAsync(uri, { encoding: EncodingType.Base64 });
+      void hapticSuccess();
       onSendVoice?.(base64, 'audio/mp4', Math.round(durationSec * 1000));
     } catch (err) {
       onRecordingError?.(err instanceof Error ? err.message : '语音没录上');
@@ -190,15 +211,36 @@ export function Composer({
   };
 
   const handleChange = (text: string) => {
-    if (draftKey) drafts.set(draftKey, text);
+    if (draftKey) {
+      drafts.set(draftKey, text);
+      queueThreadSync(draftKey, { draft: text });
+    }
     onChange(text);
   };
 
   const handleSend = () => {
     if (!canSend) return;
-    if (draftKey) drafts.delete(draftKey);
+    if (draftKey) {
+      drafts.delete(draftKey);
+      queueThreadSync(draftKey, { draft: '' });
+    }
+    void hapticSuccess();
     onChange('');
     onSend();
+  };
+
+  /** 选中 @ 成员：把 `@名字 ` 拼进输入（缺空格自动补），并把成员交给调用方记 mentions。 */
+  const handlePickMember = (name: string) => {
+    const member = (atMembers ?? []).find((m) => m.name === name);
+    const needsSpace = value.length > 0 && !/\s$/.test(value);
+    setAtOpen(false);
+    if (draftKey) {
+      const next = `${value}${needsSpace ? ' ' : ''}${mentionTag(name)}`;
+      drafts.set(draftKey, next);
+      queueThreadSync(draftKey, { draft: next });
+    }
+    onChange(`${value}${needsSpace ? ' ' : ''}${mentionTag(name)}`);
+    if (member) onMention?.(member);
   };
 
   // Web/桌面：Enter 发送，Shift+Enter 换行；原生端走多行输入与发送键。
@@ -287,6 +329,22 @@ export function Composer({
             </Pressable>
           )}
 
+          {canAt ? (
+            <Pressable
+              onPress={() => setAtOpen(true)}
+              disabled={disabled}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="提到成员"
+              style={({ pressed }) => [
+                styles.at,
+                { opacity: disabled ? 0.4 : pressed ? 0.7 : 1 },
+              ]}
+            >
+              <Text style={[styles.atText, { color: theme.text }]}>@</Text>
+            </Pressable>
+          ) : null}
+
           <View
             style={[
               styles.inputWrap,
@@ -350,6 +408,13 @@ export function Composer({
           )}
         </View>
       )}
+
+      <AtPicker
+        visible={atOpen && canAt}
+        members={atMembers ?? []}
+        onPick={handlePickMember}
+        onClose={() => setAtOpen(false)}
+      />
     </View>
   );
 }
@@ -383,6 +448,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  at: {
+    width: 30,
+    height: touch.min,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  atText: { fontSize: 19, fontWeight: '600' },
   recBar: {
     flex: 1,
     flexDirection: 'row',

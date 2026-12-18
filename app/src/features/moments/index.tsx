@@ -38,6 +38,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { launchImageLibraryAsync } from 'expo-image-picker';
 
 import {
   createMoment,
@@ -53,7 +54,7 @@ import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { serifFamily } from '../../theme/tokens';
 import MomentItem from './MomentItem';
-import { momentPalette } from './palette';
+import { momentPalette, VISIBILITY_OPTIONS, type MomentVisibility } from './palette';
 
 const PAGE = 10;
 const COVER_H = 240;
@@ -64,6 +65,13 @@ const IMAGE_OPTIONS: ReadonlyArray<{ key: CharacterPhotoKey; label: string }> = 
   { key: 'life-desk', label: '书桌' },
   { key: 'life-dusk', label: '傍晚' },
 ];
+
+/** 发表草稿里的自选媒体（本机 uri；后端无动态媒体字段，刷新后不回显）。 */
+interface DraftAttachment {
+  kind: 'image' | 'video';
+  uri: string;
+  durationMs?: number;
+}
 
 export default function MomentsScreen() {
   const navigation = useNavigation();
@@ -89,6 +97,8 @@ export default function MomentsScreen() {
   const [imageKey, setImageKey] = useState<CharacterPhotoKey | ''>('');
   const [place, setPlace] = useState('');
   const [mood, setMood] = useState('');
+  const [attachment, setAttachment] = useState<DraftAttachment | null>(null);
+  const [visibility, setVisibility] = useState<MomentVisibility>('public');
   const [posting, setPosting] = useState(false);
 
   const nextBeforeRef = useRef<number | null>(null);
@@ -217,7 +227,25 @@ export default function MomentsScreen() {
     setImageKey('');
     setPlace('');
     setMood('');
+    setAttachment(null);
+    setVisibility('public');
     setComposerOpen(true);
+  };
+
+  const pickAttachment = async (kind: DraftAttachment['kind']) => {
+    try {
+      const result = await launchImageLibraryAsync({
+        mediaTypes: kind === 'image' ? ['images'] : ['videos'],
+        base64: false,
+        videoMaxDuration: 30,
+      });
+      if (result.canceled) return;
+      const asset = result.assets?.[0];
+      if (!asset) return;
+      setAttachment({ kind, uri: asset.uri, durationMs: asset.duration ?? 0 });
+    } catch {
+      Alert.alert('没选上', '换一张图片或视频试试。');
+    }
   };
 
   const post = async () => {
@@ -232,7 +260,14 @@ export default function MomentsScreen() {
         mood: mood.trim() || undefined,
         character_id: cid || undefined,
       });
-      setItems((prev) => [created, ...prev]);
+      // 自选媒体 / 可见范围后端暂无字段，只挂在本机乐观条目上；刷新后以服务端为准。
+      const optimistic: AppMoment = {
+        ...created,
+        localUri: attachment?.uri,
+        mediaKind: attachment?.kind,
+        visibility,
+      } as AppMoment;
+      setItems((prev) => [optimistic, ...prev]);
       setComposerOpen(false);
       // 发表后回到顶部，第一条就是刚发的动态（与微信一致）
       requestAnimationFrame(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
@@ -470,6 +505,68 @@ export default function MomentsScreen() {
                 })}
               </View>
 
+              <Text style={[styles.composeLabel, { color: P.sub }]}>
+                自选图片 / 视频（仅本机预览，不同步服务器）
+              </Text>
+              <View style={styles.imageRow}>
+                <Pressable onPress={() => void pickAttachment('image')} style={styles.imagePick}>
+                  <View style={[styles.imagePickBox, { borderColor: P.inputBorder, borderWidth: 1 }]}>
+                    {attachment?.kind === 'image' ? (
+                      <Image source={{ uri: attachment.uri }} style={styles.imagePickImg} resizeMode="cover" />
+                    ) : (
+                      <View style={[styles.imagePickImg, styles.pickIconBox]}>
+                        <Ionicons name="image-outline" size={26} color={P.sub} />
+                      </View>
+                    )}
+                  </View>
+                  <Text style={[styles.imagePickLabel, { color: P.sub }]}>图片</Text>
+                </Pressable>
+                <Pressable onPress={() => void pickAttachment('video')} style={styles.imagePick}>
+                  <View style={[styles.imagePickBox, { borderColor: P.inputBorder, borderWidth: 1 }]}>
+                    {attachment?.kind === 'video' ? (
+                      <View style={[styles.imagePickImg, styles.pickIconBox]}>
+                        <Ionicons name="play-circle" size={28} color={P.sub} />
+                      </View>
+                    ) : (
+                      <View style={[styles.imagePickImg, styles.pickIconBox]}>
+                        <Ionicons name="videocam-outline" size={26} color={P.sub} />
+                      </View>
+                    )}
+                  </View>
+                  <Text style={[styles.imagePickLabel, { color: P.sub }]}>视频</Text>
+                </Pressable>
+                {attachment ? (
+                  <Pressable onPress={() => setAttachment(null)} style={styles.imagePick}>
+                    <View style={[styles.imagePickBox, { borderColor: P.inputBorder, borderWidth: 1 }]}>
+                      <View style={[styles.imagePickImg, styles.pickIconBox]}>
+                        <Ionicons name="trash-outline" size={22} color={P.sub} />
+                      </View>
+                    </View>
+                    <Text style={[styles.imagePickLabel, { color: P.sub }]}>移除</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              <View style={[styles.composeRow, { borderTopColor: P.divider }]}>
+                <Ionicons name="eye-outline" size={19} color={P.sub} />
+                {VISIBILITY_OPTIONS.map((opt) => (
+                  <Pressable
+                    key={opt.value}
+                    onPress={() => setVisibility(opt.value)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`可见范围 ${opt.label}`}
+                    style={styles.visibilityChip}
+                  >
+                    <Ionicons
+                      name={visibility === opt.value ? 'radio-button-on' : 'radio-button-off'}
+                      size={15}
+                      color={P.link}
+                    />
+                    <Text style={[styles.composeRowInput, { color: P.text, flex: 0 }]}>{opt.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+
               <View style={[styles.composeRow, { borderTopColor: P.divider }]}>
                 <Ionicons name="location-outline" size={19} color={P.sub} />
                 <TextInput
@@ -618,6 +715,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   imagePickLabel: { fontSize: 11 },
+  pickIconBox: { alignItems: 'center', justifyContent: 'center' },
+  visibilityChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingRight: 14 },
   composeRow: {
     flexDirection: 'row',
     alignItems: 'center',

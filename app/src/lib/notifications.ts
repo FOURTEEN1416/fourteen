@@ -10,8 +10,10 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 import { registerDevice, unregisterDevice } from '../api/appApi';
+import { request } from '../api/client';
 
 const K_DEVICE_ID = 'agf.device_id';
+const V1 = '/api/app/v1';
 
 type PermissionState = 'granted' | 'denied' | 'undetermined';
 
@@ -63,16 +65,48 @@ export async function getPushTokenOrNull(): Promise<string | null> {
   }
 }
 
-/** 设置前台通知展示行为：前台也展示 banner 与通知列表。 */
+/** 设置前台通知展示行为：前台也展示 banner、通知列表与角标。 */
 export function configureHandler(): void {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: true,
       shouldShowList: true,
       shouldPlaySound: true,
-      shouldSetBadge: false,
+      shouldSetBadge: true,
     }),
   });
+}
+
+/** 汇总按线程的未读数（纯函数，便于测试；脏值 / 负数按 0 计）。 */
+export function totalUnread(byThread: Record<string, number> | undefined | null): number {
+  if (!byThread) return 0;
+  return Object.values(byThread).reduce(
+    (sum, n) => sum + Math.max(0, Number.isFinite(Number(n)) ? Number(n) : 0),
+    0,
+  );
+}
+
+/** 设置系统角标数；设备 / 系统不支持时静默失败。 */
+export async function setBadge(count: number): Promise<void> {
+  try {
+    await Notifications.setBadgeCountAsync(Math.max(0, Math.floor(count)));
+  } catch {
+    /* 不支持角标：不阻断主链路 */
+  }
+}
+
+/** 拉取未读数并同步系统角标；失败返回 0 不清空已有角标。 */
+export async function syncUnreadBadge(): Promise<number> {
+  try {
+    const data = await request<{ total?: number; by_thread?: Record<string, number> }>(
+      `${V1}/notifications/unread`,
+    );
+    const total = typeof data.total === 'number' ? data.total : totalUnread(data.by_thread);
+    await setBadge(total);
+    return total;
+  } catch {
+    return 0;
+  }
 }
 
 async function readStoredDeviceId(): Promise<string | null> {

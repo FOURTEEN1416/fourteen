@@ -1,9 +1,14 @@
 /**
- * 记忆库（1.7.0）：真实调用 GET /memories。
+ * 记忆库（1.8.0 增强）：真实调用 GET /memories 与并行实现的增强端点。
  *
- * - 展示事实 / 情景条目：分类、置信度、时间、来源；服务端 q 检索（输入防抖）。
- * - 分类筛选（服务端 category）；单条编辑（PATCH text）、单条删除（DELETE）、清空全部（DELETE /memories）。
- * - 操作后重新拉取保证一致；空态 / 错误态 / 重试 / loading 齐全。
+ * 保留 1.7.0 既有能力：事实 / 情景展示、分类与检索、单条编辑、单条删除、
+ * 清空全部、空态 / 错误态 / 重试 / loading 齐全。
+ *
+ * 1.8.0 新增：
+ * - 收藏筛选（只看收藏）与单条收藏开关；
+ * - 转发到角色 / 群；
+ * - 按角色筛选；
+ * - 按角色清空（二次确认，文案与全清空明确区分）。
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -22,21 +27,41 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { clearMemories, deleteMemoryEntry, getMemoryBank, patchMemoryEntry } from '../../api/appApi';
+import { deleteMemoryEntry, patchMemoryEntry } from '../../api/appApi';
+import {
+  clearMemoriesByCharacter,
+  favoriteMemory,
+  forwardMemory,
+  getMemoriesV2,
+  unfavoriteMemory,
+} from '../../api/insightApi';
 import { AppBar, EmptyState, ErrorState, Loading, Screen } from '../../components/ui';
 import { formatChatTime } from '../../lib/chatTime';
 import type { MemoryBankItem } from '../../shared/contracts';
+import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
+import { memoryClearGate } from '../me/insightModel';
 import { confidencePercent, memoryDisplayText } from './lib';
 
 type KindFilter = 'all' | 'fact' | 'episode';
 
 const KIND_LABEL: Record<KindFilter, string> = { all: '全部', fact: '事实', episode: '情景' };
 
+/** 本地行模型：既有字段 + 收藏态 + 角色归属（V2 端点回读）。 */
+type RowItem = MemoryBankItem & { favorite?: boolean; character_id?: string };
+
+interface ForwardTarget {
+  kind: 'character' | 'group';
+  id: string;
+  name: string;
+}
+
 export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
   const { theme, type } = useTheme();
-  const [items, setItems] = useState<MemoryBankItem[]>([]);
+  const boot = useApp((s) => s.boot);
+
+  const [items, setItems] = useState<RowItem[]>([]);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState({ facts: 0, episodes: 0 });
   const [loading, setLoading] = useState(true);
@@ -47,25 +72,58 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
   const [qSent, setQSent] = useState('');
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [charFilter, setCharFilter] = useState('');
+  const [onlyFav, setOnlyFav] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const [editing, setEditing] = useState<MemoryBankItem | null>(null);
+  const [editing, setEditing] = useState<RowItem | null>(null);
   const [editText, setEditText] = useState('');
+  const [forwarding, setForwarding] = useState<RowItem | null>(null);
+
+  const charOptions = useMemo<ForwardTarget[]>(
+    () => (boot?.characters ?? []).map((c) => ({ kind: 'character', id: c.id, name: c.name })),
+    [boot],
+  );
+  const groupOptions = useMemo<ForwardTarget[]>(
+    () =>
+      (boot?.groups ?? []).map((g) => ({
+        kind: 'group' as const,
+        id: g.room_id,
+        name: g.name || g.room_id,
+      })),
+    [boot],
+  );
 
   const load = useCallback(
     async (opts: { silent?: boolean } = {}) => {
       if (!opts.silent) setLoading(true);
       setError(null);
       try {
-        const res = await getMemoryBank({
-          kind: 'all',
+        const res = await getMemoriesV2({
+          favorite: onlyFav || undefined,
+          characterId: charFilter || undefined,
           q: qSent || undefined,
-          category: categoryFilter || undefined,
           limit: 50,
         });
-        setItems(res.items ?? []);
-        setTotal(res.total ?? 0);
-        setCounts(res.counts ?? { facts: 0, episodes: 0 });
+        const mapped: RowItem[] = (res.items ?? []).map((m) => ({
+          id: m.id,
+          kind: m.kind,
+          text: m.text,
+          fact: m.text,
+          category: m.category,
+          confidence: m.confidence,
+          created_at: m.created_at,
+          source: m.source,
+          editable: m.editable,
+          favorite: m.favorite,
+          character_id: m.character_id,
+        }));
+        setItems(mapped);
+        setTotal(res.total ?? mapped.length);
+        setCounts({
+          facts: mapped.filter((m) => m.kind === 'fact').length,
+          episodes: mapped.filter((m) => m.kind === 'episode').length,
+        });
       } catch (err) {
         setError(err instanceof Error ? err.message : '没接上，再试一次');
       } finally {
@@ -73,7 +131,7 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
         setRefreshing(false);
       }
     },
-    [qSent, categoryFilter],
+    [onlyFav, charFilter, qSent],
   );
 
   useEffect(() => {
@@ -102,7 +160,7 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
     [items, kindFilter],
   );
 
-  const openEdit = useCallback((m: MemoryBankItem) => {
+  const openEdit = useCallback((m: RowItem) => {
     setEditing(m);
     setEditText(memoryDisplayText(m));
   }, []);
@@ -127,7 +185,7 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
   }, [editing, editText, busy, load]);
 
   const confirmDelete = useCallback(
-    (m: MemoryBankItem) => {
+    (m: RowItem) => {
       Alert.alert('删除这条记忆', `「${memoryDisplayText(m)}」删掉后她就不记得了。`, [
         { text: '取消', style: 'cancel' },
         {
@@ -146,21 +204,54 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
     [load],
   );
 
+  const toggleFavorite = useCallback(
+    async (m: RowItem) => {
+      const next = !m.favorite;
+      setItems((prev) => prev.map((x) => (x.id === m.id ? { ...x, favorite: next } : x)));
+      try {
+        if (next) await favoriteMemory(m.id);
+        else await unfavoriteMemory(m.id);
+      } catch {
+        setItems((prev) => prev.map((x) => (x.id === m.id ? { ...x, favorite: !next } : x)));
+      }
+    },
+    [],
+  );
+
+  const pickTarget = useCallback(
+    async (target: ForwardTarget) => {
+      if (!forwarding || busy) return;
+      setBusy(true);
+      try {
+        await forwardMemory(forwarding.id, { target_kind: target.kind, target_id: target.id });
+        setForwarding(null);
+        Alert.alert('已转发', `转给了 ${target.name}`);
+      } catch (err) {
+        Alert.alert('没转发成', err instanceof Error ? err.message : '再试一次');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [forwarding, busy],
+  );
+
   const confirmClear = useCallback(() => {
-    Alert.alert('清空全部记忆', '会把她记得的事实和情景全部删掉，先想清楚。', [
+    const characterName = charOptions.find((c) => c.id === charFilter)?.name;
+    const gate = memoryClearGate({ characterId: charFilter || undefined, characterName, confirmed: false });
+    Alert.alert(gate.title, gate.message, [
       { text: '再想想', style: 'cancel' },
       {
         text: '继续',
         style: 'destructive',
         onPress: () => {
-          Alert.alert('最后确认', '删除后不可恢复，确定清空吗？', [
+          Alert.alert('最后确认', gate.scope === 'character' ? '只清空这个角色的记忆，其他角色不受影响。' : '删除后不可恢复，确定清空吗？', [
             { text: '取消', style: 'cancel' },
             {
               text: '清空',
               style: 'destructive',
               onPress: () => {
                 setBusy(true);
-                clearMemories()
+                clearMemoriesByCharacter(charFilter || undefined)
                   .then(() => load({ silent: true }))
                   .catch((err) => Alert.alert('没清空', err instanceof Error ? err.message : '再试一次'))
                   .finally(() => setBusy(false));
@@ -170,7 +261,9 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
         },
       },
     ]);
-  }, [load]);
+  }, [charFilter, charOptions, load]);
+
+  const charName = charOptions.find((c) => c.id === charFilter)?.name;
 
   return (
     <Screen padded={false}>
@@ -181,7 +274,9 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
         right={
           items.length ? (
             <Pressable onPress={confirmClear} accessibilityRole="button" hitSlop={space.sm}>
-              <Text style={[type.meta, { color: theme.danger }]}>清空</Text>
+              <Text style={[type.meta, { color: theme.danger }]}>
+                {charFilter ? '清空这位' : '清空'}
+              </Text>
             </Pressable>
           ) : undefined
         }
@@ -223,7 +318,46 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
                   <Text style={[type.meta, { color: kindFilter === k ? theme.accent : theme.text2 }]}>{KIND_LABEL[k]}</Text>
                 </Pressable>
               ))}
+              <Pressable
+                onPress={() => setOnlyFav((v) => !v)}
+                accessibilityRole="button"
+                style={[
+                  styles.chip,
+                  { backgroundColor: onlyFav ? theme.accentSoft : theme.surface2, borderColor: onlyFav ? theme.accent : theme.line },
+                ]}
+              >
+                <Ionicons name={onlyFav ? 'heart' : 'heart-outline'} size={13} color={onlyFav ? theme.accent : theme.text2} />
+                <Text style={[type.meta, { color: onlyFav ? theme.accent : theme.text2 }]}>只看收藏</Text>
+              </Pressable>
             </View>
+
+            {charOptions.length > 1 ? (
+              <View style={styles.chipRow}>
+                <Pressable
+                  onPress={() => setCharFilter('')}
+                  accessibilityRole="button"
+                  style={[
+                    styles.chip,
+                    { backgroundColor: !charFilter ? theme.accentSoft : theme.surface2, borderColor: !charFilter ? theme.accent : theme.line },
+                  ]}
+                >
+                  <Text style={[type.meta, { color: !charFilter ? theme.accent : theme.text2 }]}>全部角色</Text>
+                </Pressable>
+                {charOptions.map((c) => (
+                  <Pressable
+                    key={c.id}
+                    onPress={() => setCharFilter(charFilter === c.id ? '' : c.id)}
+                    accessibilityRole="button"
+                    style={[
+                      styles.chip,
+                      { backgroundColor: charFilter === c.id ? theme.accentSoft : theme.surface2, borderColor: charFilter === c.id ? theme.accent : theme.line },
+                    ]}
+                  >
+                    <Text style={[type.meta, { color: charFilter === c.id ? theme.accent : theme.text2 }]}>{c.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
 
             {categories.length > 1 ? (
               <View style={styles.chipRow}>
@@ -253,6 +387,12 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
               </View>
             ) : null}
 
+            {charFilter ? (
+              <Text style={[type.meta, { color: theme.text3, marginTop: space.sm }]}>
+                只看和{charName || '这位'}有关的记忆
+              </Text>
+            ) : null}
+
             {visible.length === 0 ? (
               <EmptyState
                 title={qSent ? '没有搜到相关记忆' : '她还没留下记忆'}
@@ -269,6 +409,8 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
                     busy={busy}
                     onEdit={() => openEdit(m)}
                     onDelete={() => confirmDelete(m)}
+                    onFavorite={() => void toggleFavorite(m)}
+                    onForward={() => setForwarding(m)}
                   />
                 ))}
               </View>
@@ -306,6 +448,33 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
           </View>
         </View>
       </Modal>
+
+      {/* 转发选择 */}
+      <Modal visible={forwarding !== null} animationType="fade" transparent onRequestClose={() => setForwarding(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+            <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>转发这条记忆</Text>
+            {charOptions.length === 0 && groupOptions.length === 0 ? (
+              <Text style={[type.meta, { color: theme.text3 }]}>暂时没有可转发的对象</Text>
+            ) : (
+              <ScrollView style={styles.targetList}>
+                {charOptions.map((t) => (
+                  <Pressable key={`c-${t.id}`} onPress={() => void pickTarget(t)} style={styles.targetRow} accessibilityRole="button">
+                    <Ionicons name="person-outline" size={17} color={theme.text2} />
+                    <Text style={[type.body, { color: theme.text, flex: 1 }]}>{t.name}</Text>
+                  </Pressable>
+                ))}
+                {groupOptions.map((t) => (
+                  <Pressable key={`g-${t.id}`} onPress={() => void pickTarget(t)} style={styles.targetRow} accessibilityRole="button">
+                    <Ionicons name="people-outline" size={17} color={theme.text2} />
+                    <Text style={[type.body, { color: theme.text, flex: 1 }]}>{t.name}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -316,12 +485,16 @@ function MemoryRow({
   busy,
   onEdit,
   onDelete,
+  onFavorite,
+  onForward,
 }: {
-  memory: MemoryBankItem;
+  memory: RowItem;
   divider: boolean;
   busy: boolean;
   onEdit: () => void;
   onDelete: () => void;
+  onFavorite: () => void;
+  onForward: () => void;
 }) {
   const { theme, type } = useTheme();
   const text = memoryDisplayText(memory);
@@ -351,6 +524,16 @@ function MemoryRow({
           ) : null}
         </View>
         <View style={styles.actions}>
+          <Pressable onPress={onFavorite} disabled={busy} accessibilityRole="button" hitSlop={space.xs}>
+            <Ionicons
+              name={memory.favorite ? 'heart' : 'heart-outline'}
+              size={18}
+              color={memory.favorite ? theme.her : theme.text2}
+            />
+          </Pressable>
+          <Pressable onPress={onForward} disabled={busy} accessibilityRole="button" hitSlop={space.xs}>
+            <Ionicons name="paper-plane-outline" size={18} color={theme.text2} />
+          </Pressable>
           {memory.editable !== false ? (
             <Pressable onPress={onEdit} disabled={busy} accessibilityRole="button" hitSlop={space.xs}>
               <Ionicons name="create-outline" size={18} color={theme.text2} />
@@ -381,12 +564,13 @@ const styles = StyleSheet.create({
   },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
   chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: space.md,
     height: 30,
     borderRadius: radius.button,
     borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   card: { marginTop: space.lg, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: { flexDirection: 'row', gap: space.md, paddingHorizontal: space.lg, paddingVertical: 12 },
@@ -421,4 +605,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  targetList: { maxHeight: 260 },
+  targetRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
 });

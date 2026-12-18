@@ -21,10 +21,10 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 
-from api.app_v1 import deps, store, style, threads
+from api.app_v1 import deps, store, store_v18_calls, style, threads
 from api.app_v1.contracts import (
     ERR_CHARACTER,
     ERR_INPUT,
@@ -53,6 +53,9 @@ router = APIRouter(tags=["app-v1"])
 
 CALL_TTL_SECONDS = 3600
 TURN_LIMIT = 60
+
+# 进行态 call_id → 通话记录 id（进程内关联；结束时收尾落库）。
+_ACTIVE_CALLS: dict[str, str] = {}
 
 _HARD_BREAKS = set("。！？!?；;…\n")
 _SOFT_BREAKS = set("，,、：:")
@@ -218,7 +221,16 @@ async def start_call(body: CallStartBody, user: User = Depends(deps.require_cons
     deps.character_card(body.character_id)  # 不存在即抛 404
     session_id = await asyncio.to_thread(deps.ensure_session, uid_id, "", body.character_id)
     call_id = _call_id()
+    kind = "video" if body.mode == "video" else "voice"
     await asyncio.to_thread(store.put_call, uid_id, call_id, body.character_id, body.mode, session_id)
+    log_id = store_v18_calls.start_log(
+        uid_id,
+        character_id=body.character_id,
+        kind=kind,
+        direction="out",
+        session_id=session_id,
+    )
+    _ACTIVE_CALLS[f"{uid_id}:{call_id}"] = log_id
     now = int(time.time())
     return {
         "call_id": call_id,
@@ -628,5 +640,108 @@ async def call_turn_stream(
 
 @router.post("/calls/{call_id}/end")
 async def end_call(call_id: str, user: User = Depends(deps.current_user)):
-    ended = await asyncio.to_thread(store.end_call, int(user.id), call_id)
+    uid_id = int(user.id)
+    record = await asyncio.to_thread(store.get_call, uid_id, call_id)
+    ended = await asyncio.to_thread(store.end_call, uid_id, call_id)
+    if record and ended:
+        started_ms = int(record["started_at"]) * 1000
+        ended_ms = int(time.time() * 1000)
+        duration_ms = max(0, ended_ms - started_ms)
+        log_id = _ACTIVE_CALLS.pop(f"{uid_id}:{call_id}", "")
+        if log_id:
+            await asyncio.to_thread(
+                store_v18_calls.finish_log,
+                uid_id,
+                log_id,
+                ended_ms=ended_ms,
+                duration_ms=duration_ms,
+                result="completed",
+            )
     return {"ended": bool(ended)}
+
+
+# ── 通话记录（1.8.0 / P0-5）───────────────────────────────────────
+
+
+def _log_item(row: dict[str, Any]) -> dict[str, Any]:
+    """记录投影；角色名取不到时回落 character_id。"""
+    character_id = str(row["character_id"])
+    name = character_id
+    try:
+        card = deps.character_card(character_id)
+        name = str(card.get("name") or name)
+    except Exception:  # noqa: BLE001 —— 卡片缺失不拖垮记录列表
+        pass
+    return {
+        "id": row["id"],
+        "character_id": character_id,
+        "name": name,
+        "kind": row["kind"],
+        "direction": row["direction"],
+        "started_at": int(row["started_at"]),
+        "duration_ms": int(row["duration_ms"]),
+        "result": row["result"],
+    }
+
+
+@router.get("/calls")
+async def list_calls(
+    limit: int = Query(20, ge=1, le=100),
+    cursor: str = Query(""),
+    user: User = Depends(deps.current_user),
+) -> dict[str, Any]:
+    """通话记录列表：按开始时间倒序 keyset 分页；强制本人过滤。"""
+    uid = int(user.id)
+    rows, next_cursor = await asyncio.to_thread(store_v18_calls.list_logs, uid, limit, cursor)
+    return {"items": [_log_item(r) for r in rows], "next_cursor": next_cursor}
+
+
+@router.get("/calls/{call_id}")
+async def get_call_log(
+    call_id: str,
+    user: User = Depends(deps.current_user),
+) -> dict[str, Any]:
+    """单条通话记录详情；不属于本人一律 404。"""
+    uid = int(user.id)
+    row = await asyncio.to_thread(store_v18_calls.get_log, uid, call_id)
+    if row is None:
+        raise deps.app_error(ERR_CHARACTER, "通话记录不存在", retryable=False)
+    return {
+        **_log_item(row),
+        "ended_at": row["ended_at"],
+        "direction": row["direction"],
+        "session_id": row["session_id"],
+        "room_id": row["room_id"],
+    }
+
+
+@router.delete("/calls/{call_id}")
+async def delete_call_log(
+    call_id: str,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """删除单条通话记录；不影响聊天与记忆。记录不存在 → 404。"""
+    uid = int(user.id)
+    ok = await asyncio.to_thread(store_v18_calls.delete_log, uid, call_id)
+    if not ok:
+        raise deps.app_error(ERR_CHARACTER, "通话记录不存在", retryable=False)
+    return {"deleted": True}
+
+
+@router.post("/calls/{call_id}/redial")
+async def redial_call(
+    call_id: str,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """按记录返回重拨参数：character_id / kind / mode（mode 对齐 /calls 启动端点）。"""
+    uid = int(user.id)
+    row = await asyncio.to_thread(store_v18_calls.get_log, uid, call_id)
+    if row is None:
+        raise deps.app_error(ERR_CHARACTER, "通话记录不存在", retryable=False)
+    kind = str(row["kind"])
+    return {
+        "call_id": "",
+        "character_id": str(row["character_id"]),
+        "kind": kind,
+        "mode": "video" if kind == "video" else "audio",
+    }

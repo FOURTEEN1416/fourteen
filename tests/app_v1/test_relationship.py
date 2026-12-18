@@ -97,11 +97,15 @@ def test_relationship_fresh_degrades_to_zero() -> None:
                 "message_count",
                 "first_chat_at",
                 "stage",
+                "description",
+                "tags",
             }
             assert body["days_together"] == 0
             assert body["message_count"] == 0
             assert body["first_chat_at"] is None
             assert body["stage"] == "初识"
+            assert body["description"] == ""
+            assert body["tags"] == []
 
     asyncio.run(_run())
 

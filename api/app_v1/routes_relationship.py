@@ -11,8 +11,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 
-from api.app_v1 import deps
+from api.app_v1 import deps, store_v18_storyline
+from api.app_v1.contracts import ERR_CHARACTER, ERR_INPUT
 from api.database import User
 from utils.local_time import now_local, parse_storage_ts
 from utils.session_key import owner_of
@@ -22,6 +24,11 @@ logger = logging.getLogger("api.app_v1.routes_relationship")
 router = APIRouter(tags=["app-v1"])
 
 _BEIJING = timezone(timedelta(hours=8))
+
+
+class RelationshipBody(BaseModel):
+    description: str | None = Field(None, max_length=1000)
+    tags: list[str] | None = Field(None, max_length=50)
 
 
 def _structured_memory(orch: Any) -> Any:
@@ -85,12 +92,19 @@ def _stage(days: int, message_count: int) -> str:
     return "初识"
 
 
+def _ensure_visible(user: User, character_id: str) -> None:
+    """角色不存在或当前用户不可见 → 404 APP_CHARACTER_NOT_FOUND（绝不返回 403）。"""
+    if character_id not in deps.visible_character_ids(user):
+        raise deps.app_error(ERR_CHARACTER, retryable=False)
+
+
 @router.get("/relationship/{character_id}")
 async def relationship(
     character_id: str,
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
-    """在一起天数、消息条数、首次对话时刻与亲密度阶段（DTO §2.2）。"""
+    """在一起天数、消息条数、首次对话时刻、亲密度阶段 + 自定义描述/标签（DTO §2.2）。"""
+    _ensure_visible(user, character_id)
     message_count, first_chat_at = _chat_stats(int(user.id), character_id)
 
     if first_chat_at is None:
@@ -105,10 +119,45 @@ async def relationship(
         days_together = max(1, (today - first_day).days + 1)
         first_ts = first_chat_at
 
+    meta = store_v18_storyline.get_relation_meta(int(user.id), character_id)
     return {
         "character_id": str(character_id),
         "days_together": days_together,
         "message_count": message_count,
         "first_chat_at": first_ts,
         "stage": _stage(days_together, message_count),
+        "description": meta["description"],
+        "tags": meta["tags"],
+    }
+
+
+@router.put("/relationship/{character_id}")
+async def update_relationship(
+    character_id: str,
+    body: RelationshipBody,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """写入关系自定义描述与标签（按 user_id + character_id 隔离），回读同字段。"""
+    _ensure_visible(user, character_id)
+    if body.description is None and body.tags is None:
+        raise deps.app_error(ERR_INPUT, "描述或标签至少传一项", retryable=False)
+    meta = store_v18_storyline.put_relation_meta(
+        int(user.id),
+        character_id,
+        description=body.description,
+        tags=body.tags,
+    )
+    message_count, first_chat_at = _chat_stats(int(user.id), character_id)
+    days_together = 0 if first_chat_at is None else max(
+        1,
+        (now_local().date() - datetime.fromtimestamp(first_chat_at, tz=_BEIJING).date()).days + 1,
+    )
+    return {
+        "character_id": str(character_id),
+        "days_together": days_together,
+        "message_count": message_count,
+        "first_chat_at": first_chat_at,
+        "stage": _stage(days_together, message_count),
+        "description": meta["description"],
+        "tags": meta["tags"],
     }

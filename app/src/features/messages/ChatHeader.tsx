@@ -16,9 +16,13 @@ interface ChatHeaderProps {
   showCall?: boolean;
   onBack: () => void;
   onOpenCall?: () => void;
+  /** 顶部搜索入口（线程内搜索） */
+  onSearch?: () => void;
+  /** 更多菜单（导出 / 清空记录） */
+  onMore?: () => void;
 }
 
-export function ChatHeader({ title, subtitle, showCall, onBack, onOpenCall }: ChatHeaderProps) {
+export function ChatHeader({ title, subtitle, showCall, onBack, onOpenCall, onSearch, onMore }: ChatHeaderProps) {
   const { theme, type } = useTheme();
 
   return (
@@ -54,6 +58,28 @@ export function ChatHeader({ title, subtitle, showCall, onBack, onOpenCall }: Ch
       </View>
 
       <View style={styles.side}>
+        {onSearch ? (
+          <Pressable
+            onPress={onSearch}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="搜索聊天记录"
+            style={styles.side}
+          >
+            <Ionicons name="search-outline" size={21} color={theme.text} />
+          </Pressable>
+        ) : null}
+        {onMore ? (
+          <Pressable
+            onPress={onMore}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="更多"
+            style={styles.side}
+          >
+            <Ionicons name="ellipsis-horizontal" size={20} color={theme.text} />
+          </Pressable>
+        ) : null}
         {showCall && onOpenCall ? (
           <Pressable
             onPress={onOpenCall}

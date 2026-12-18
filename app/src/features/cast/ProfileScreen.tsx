@@ -1,11 +1,12 @@
 /**
- * 角色资料页（真实实现，替换原 TODO 兜底）。
+ * 角色资料页（1.8.0，P0-3 / P1-1 / P1-9）。
  *
  * 分区：
- * - 基础：名字 / 关系 / 一句话标签。
- * - 语气：读写 `getCharacterStyle` / `putCharacterStyle`（句长、气泡数、标点率、表情率、语气词、称谓、回复间隔）。
- * - 数据：清空这段记忆（`resetThread`）。
- * - 进入聊天：跳到单聊。
+ * - 基础：名字 / 关系 / 描述 / 关系标签（PATCH /profile）。
+ * - 人设：性格 / 锚点 / 示例对话 / 系统提示词（见 PersonaFields）。
+ * - 语气：句长 / 气泡数 / 标点 / 表情 / 语气词 / 称谓 / 回复间隔（既有风格配置）。
+ * - 声音：音色目录 / 试听 / 绑定解绑（见 VoicePicker）。
+ * - 数据：清空记忆、角色资产入口、删除角色。
  */
 
 import React, { useEffect, useState } from 'react';
@@ -28,17 +29,28 @@ import {
   putCharacterStyle,
   resetThread,
 } from '../../api/appApi';
+import { patchProfile } from '../../api/characterApi';
 import { AppBar, PrimaryButton, Screen } from '../../components/ui';
 import { InfoCardPortrait } from '../../components/InfoCard';
 import { usePortrait, usePortraitEditing } from '../../lib/portrait';
+import { useAppNavigate } from '../../navigation/appNavigate';
 import type { CharacterSummary, StyleProfile } from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
+import { PersonaFields } from './PersonaFields';
+import { VoicePicker } from './VoicePicker';
 
 interface Props {
   cid: string;
   onBack: () => void;
   onOpenChat: (cid: string) => void;
+}
+
+interface BasicForm {
+  name: string;
+  relationship: string;
+  description: string;
+  relationTags: string;
 }
 
 function splitList(text: string): string[] {
@@ -53,8 +65,18 @@ function num(v: string, fallback: number): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function tagList(card: Record<string, unknown>): string[] {
+  const raw = Array.isArray(card.relation_tags)
+    ? card.relation_tags
+    : Array.isArray(card.tags)
+      ? card.tags
+      : [];
+  return raw.map(String).filter(Boolean);
+}
+
 export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
   const { theme, type } = useTheme();
+  const go = useAppNavigate();
   const portrait = usePortraitEditing(cid);
 
   const [summary, setSummary] = useState<CharacterSummary | null>(null);
@@ -62,6 +84,7 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [basicSaving, setBasicSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const [form, setForm] = useState({
@@ -76,6 +99,29 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
     addressTerms: '',
   });
 
+  const [basic, setBasic] = useState<BasicForm>({
+    name: '',
+    relationship: '',
+    description: '',
+    relationTags: '',
+  });
+
+  const hydrateBasic = (detail: CharacterSummary & { card?: Record<string, unknown> }) => {
+    const detailCard = (detail.card ?? {}) as Record<string, unknown>;
+    setBasic({
+      name: detail.name,
+      relationship: detail.relationship,
+      description: String(detailCard.description ?? detail.tagline ?? ''),
+      relationTags: tagList(detailCard).join('、'),
+    });
+  };
+
+  const reloadSummary = async () => {
+    const detail = await getCharacter(cid);
+    setSummary(detail);
+    hydrateBasic(detail);
+  };
+
   useEffect(() => {
     let alive = true;
     setLoading(true);
@@ -84,6 +130,7 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
       .then(([charRes, styleRes]) => {
         if (!alive) return;
         setSummary(charRes);
+        hydrateBasic(charRes);
         setStyle(styleRes.style);
         setForm({
           maxChars: String(styleRes.style.max_chars ?? ''),
@@ -111,6 +158,26 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
   const showToast = (message: string) => {
     setToast(message);
     setTimeout(() => setToast(null), 1800);
+  };
+
+  const saveBasic = async () => {
+    if (basicSaving) return;
+    const patch = {
+      name: basic.name.trim(),
+      relationship: basic.relationship.trim(),
+      description: basic.description.trim(),
+      relation_tags: splitList(basic.relationTags),
+    };
+    setBasicSaving(true);
+    try {
+      await patchProfile(cid, patch);
+      await reloadSummary();
+      showToast('资料已保存');
+    } catch (err) {
+      Alert.alert('没保存', err instanceof Error ? err.message : '再试一次。');
+    } finally {
+      setBasicSaving(false);
+    }
   };
 
   const saveStyle = async () => {
@@ -218,28 +285,35 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
     ]);
   };
 
+  const openAssets = () =>
+    go(`/cast/${cid}/assets`, () => showToast('角色资产页暂时没准备好'));
+
   return (
     <Screen padded={false}>
       <AppBar title={name || '角色'} onBack={onBack} />
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color="#B4703F" />
+          <ActivityIndicator size="large" color={theme.accent} />
         </View>
       ) : error ? (
         <View style={styles.center}>
           <Text style={[type.body, { color: theme.text2 }]}>{error}</Text>
-          <Pressable onPress={() => {
-            setLoading(true);
-            setError(null);
-            Promise.all([getCharacter(cid), getCharacterStyle(cid)])
-              .then(([charRes, styleRes]) => {
-                setSummary(charRes);
-                setStyle(styleRes.style);
-              })
-              .catch((err) => setError(err instanceof Error ? err.message : '角色资料暂时读不到'))
-              .finally(() => setLoading(false));
-          }} hitSlop={space.sm}>
+          <Pressable
+            onPress={() => {
+              setLoading(true);
+              setError(null);
+              Promise.all([getCharacter(cid), getCharacterStyle(cid)])
+                .then(([charRes, styleRes]) => {
+                  setSummary(charRes);
+                  hydrateBasic(charRes);
+                  setStyle(styleRes.style);
+                })
+                .catch((err) => setError(err instanceof Error ? err.message : '角色资料暂时读不到'))
+                .finally(() => setLoading(false));
+            }}
+            hitSlop={space.sm}
+          >
             <Text style={[type.meta, { color: theme.her, marginTop: space.md }]}>重试</Text>
           </Pressable>
         </View>
@@ -252,11 +326,58 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
           {/* 基础 */}
           <Text style={[styles.section, type.meta, { color: theme.text3 }]}>基础</Text>
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-            <InfoRow label="名字" value={name} />
+            <RowField
+              label="名字"
+              value={basic.name}
+              onChange={(v) => setBasic((p) => ({ ...p, name: v }))}
+              placeholder="她叫什么"
+            />
             <Divider />
-            <InfoRow label="关系" value={relationship || '—'} />
+            <RowField
+              label="关系"
+              value={basic.relationship}
+              onChange={(v) => setBasic((p) => ({ ...p, relationship: v }))}
+              placeholder="恋人 / 老同学 / 邻居"
+            />
             <Divider />
-            <InfoRow label="一句话" value={tagline || '—'} />
+            <TallField
+              label="描述"
+              value={basic.description}
+              onChange={(v) => setBasic((p) => ({ ...p, description: v }))}
+              placeholder="一句话说清她是谁"
+            />
+            <Divider />
+            <RowField
+              label="关系标签"
+              value={basic.relationTags}
+              onChange={(v) => setBasic((p) => ({ ...p, relationTags: v }))}
+              placeholder="顿号分隔，如：温柔、独立"
+            />
+            <Pressable onPress={() => void saveBasic()} disabled={basicSaving} accessibilityRole="button">
+              <View
+                style={[
+                  styles.saveBtn,
+                  {
+                    backgroundColor: theme.accentSoft,
+                    borderWidth: 1,
+                    borderColor: theme.accent,
+                    opacity: basicSaving ? 0.5 : 1,
+                  },
+                ]}
+              >
+                {basicSaving ? (
+                  <ActivityIndicator size="small" color={theme.accent} />
+                ) : (
+                  <Text style={[styles.saveBtnText, { color: theme.text }]}>保存资料</Text>
+                )}
+              </View>
+            </Pressable>
+          </View>
+
+          {/* 人设 */}
+          <Text style={[styles.section, type.meta, { color: theme.text3 }]}>人设</Text>
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+            <PersonaFields cid={cid} />
           </View>
 
           {/* 语气 */}
@@ -287,7 +408,13 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
             </Pressable>
           </View>
 
-          {/* 形象：默认展示二次元形象；用户可自己换一张（本地持久化，写满全部槽位） */}
+          {/* 声音 */}
+          <Text style={[styles.section, type.meta, { color: theme.text3 }]}>声音</Text>
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+            <VoicePicker cid={cid} />
+          </View>
+
+          {/* 她的样子：默认展示二次元形象；用户可自己换一张（本地持久化，写满全部槽位） */}
           <Text style={[styles.section, type.meta, { color: theme.text3 }]}>她的样子</Text>
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Pressable onPress={onPickPortrait} style={styles.dataRow} accessibilityRole="button">
@@ -314,6 +441,14 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
           {/* 数据 */}
           <Text style={[styles.section, type.meta, { color: theme.text3 }]}>数据</Text>
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+            <Pressable onPress={openAssets} style={styles.dataRow}>
+              <View style={styles.dataRowLeft}>
+                <Ionicons name="albums-outline" size={18} color={theme.text2} />
+                <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>角色资产</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={15} color={theme.text3} />
+            </Pressable>
+            <Divider />
             <Pressable onPress={onResetThread} style={styles.dataRow}>
               <View style={styles.dataRowLeft}>
                 <Ionicons name="refresh-outline" size={18} color={theme.danger} />
@@ -348,12 +483,57 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
   );
 }
 
-function InfoRow({ label, value }: { label: string; value: string }) {
+function RowField({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+}) {
   const { theme, type } = useTheme();
   return (
-    <View style={styles.infoRow}>
-      <Text style={[type.meta, { color: theme.text3, width: 76 }]}>{label}</Text>
-      <Text style={[type.body, { color: theme.text, flex: 1 }]} numberOfLines={2}>{value}</Text>
+    <View style={styles.rowField}>
+      <Text style={[type.meta, { color: theme.text3, width: 64 }]}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        placeholder={placeholder}
+        placeholderTextColor={theme.text3}
+        autoCapitalize="none"
+        style={[styles.rowInput, { color: theme.text }]}
+      />
+    </View>
+  );
+}
+
+function TallField({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+}) {
+  const { theme, type } = useTheme();
+  return (
+    <View style={styles.tallRow}>
+      <Text style={[type.meta, { color: theme.text3, width: 64, paddingTop: 4 }]}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        placeholder={placeholder}
+        placeholderTextColor={theme.text3}
+        multiline
+        autoCapitalize="none"
+        style={[styles.tallInput, { color: theme.text, minHeight: 56 }]}
+      />
     </View>
   );
 }
@@ -398,7 +578,22 @@ const styles = StyleSheet.create({
     padding: space.lg,
     gap: space.sm,
   },
-  infoRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingVertical: space.xs },
+  rowField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    minHeight: 44,
+    paddingVertical: 10,
+  },
+  rowInput: { flex: 1, fontSize: 16, paddingVertical: 4, textAlign: 'right' },
+  tallRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: space.md,
+    paddingHorizontal: 0,
+    paddingVertical: 12,
+  },
+  tallInput: { flex: 1, fontSize: 15, lineHeight: 21, paddingVertical: 0, textAlignVertical: 'top' },
   divider: { height: StyleSheet.hairlineWidth, marginVertical: space.xs },
   fieldRow: { gap: space.xs },
   fieldLabel: { marginBottom: space.xs },

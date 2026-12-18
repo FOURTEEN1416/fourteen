@@ -96,7 +96,12 @@ class GroupEvent:
     def from_row(cls, row: Any) -> GroupEvent:
         import json
 
-        raw = row.get("mentions") if hasattr(row, "get") else None
+        if hasattr(row, "keys"):
+            raw = row["mentions"]
+        elif hasattr(row, "get"):
+            raw = row.get("mentions")
+        else:
+            raw = None
         try:
             mentions = tuple(json.loads(raw or "[]"))
         except (TypeError, ValueError):

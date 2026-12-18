@@ -1,16 +1,21 @@
 /**
- * 知识库（1.7.0）：真实调用 GET /knowledge。
+ * 知识库（1.8.0 增强）：真实调用 GET /knowledge 与并行实现的增强端点。
  *
- * - 展示当前角色已入库的来源（标题 / 类型 / 块数 / 预览 / URL）与总块数。
- * - 粘贴文本入库（POST documents）、网址抓取入库（POST crawl，带抓取中状态与错误）。
- * - 来源删除（DELETE）；检索测试（POST search）展示命中片段 / 来源 / 分数。
- * - 操作后刷新列表；loading / 空态 / 错误态完整。
+ * 保留 1.7.0 既有能力：粘贴文本入库、网址抓取、来源删除、检索测试、
+ * 列表 / 空态 / 错误态 / loading 齐全。
+ *
+ * 1.8.0 新增：
+ * - 顶部角色切换器（GET /knowledge/characters），按角色隔离来源；
+ * - 来源标题 / 正文编辑（PUT /knowledge/sources/{id}），保存后回读；
+ * - 抓取任务进度轮询（GET /knowledge/tasks/{id}，2s 轮询）+ 取消（POST cancel）；
+ * - 检索命中带定位（chunk_index / offset），可展开来源分块原文。
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -23,15 +28,25 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 
 import {
-  crawlKnowledge,
   deleteKnowledgeSource,
   getKnowledge,
   postKnowledgeDocument,
-  searchKnowledge,
 } from '../../api/appApi';
+import {
+  cancelKnowledgeTask,
+  getKnowledgeSourceChunks,
+  getKnowledgeTask,
+  listKnowledgeCharacters,
+  searchKnowledgeV2,
+  submitKnowledgeCrawl,
+  updateKnowledgeSource,
+  type KnowledgeCharacter,
+  type KnowledgeChunk,
+  type KnowledgeHitV2,
+} from '../../api/insightApi';
 import { AppBar, EmptyState, ErrorState, Loading, Screen } from '../../components/ui';
 import { activeCharacterId } from '../../store/appStore';
-import type { KnowledgeHit, KnowledgeSource } from '../../shared/contracts';
+import type { KnowledgeSource } from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
 
@@ -41,9 +56,13 @@ function scoreLabel(score: number): string {
   return String(Math.round(score));
 }
 
+type CrawlStatus = 'pending' | 'running' | 'done' | 'failed' | 'cancelled' | null;
+
 export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) {
   const { theme, type } = useTheme();
-  const characterId = activeCharacterId() || 'default';
+
+  const [characters, setCharacters] = useState<KnowledgeCharacter[]>([]);
+  const [characterId, setCharacterId] = useState(activeCharacterId() || 'default');
 
   const [sources, setSources] = useState<KnowledgeSource[]>([]);
   const [totalChunks, setTotalChunks] = useState(0);
@@ -59,11 +78,30 @@ export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) 
   const [url, setUrl] = useState('');
   const [crawlBusy, setCrawlBusy] = useState(false);
   const [crawlMsg, setCrawlMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [crawlTaskId, setCrawlTaskId] = useState<string | null>(null);
+  const [crawlStatus, setCrawlStatus] = useState<CrawlStatus>(null);
+  const [crawlMessage, setCrawlMessage] = useState('');
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
-  const [hits, setHits] = useState<KnowledgeHit[]>([]);
+  const [hits, setHits] = useState<KnowledgeHitV2[]>([]);
   const [searched, setSearched] = useState(false);
+  const [expandedHit, setExpandedHit] = useState<number | null>(null);
+  const [chunks, setChunks] = useState<KnowledgeChunk[]>([]);
+  const [chunksLoading, setChunksLoading] = useState(false);
+
+  const [editSource, setEditSource] = useState<KnowledgeSource | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editContent, setEditContent] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
+
+  const stopPoll = useCallback(() => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  }, []);
 
   const load = useCallback(
     async (opts: { silent?: boolean } = {}) => {
@@ -84,13 +122,36 @@ export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) 
   );
 
   useEffect(() => {
+    let alive = true;
+    listKnowledgeCharacters()
+      .then((res) => {
+        if (alive) setCharacters(res.characters ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => stopPoll, [stopPoll]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     void load({ silent: true });
   }, [load]);
+
+  const switchCharacter = (id: string) => {
+    if (id === characterId) return;
+    stopPoll();
+    setCharacterId(id);
+    setHits([]);
+    setSearched(false);
+    setExpandedHit(null);
+  };
 
   const submitDocument = useCallback(async () => {
     const t = title.trim();
@@ -122,17 +183,49 @@ export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) 
     }
     setCrawlBusy(true);
     setCrawlMsg(null);
+    setCrawlMessage('排队中…');
     try {
-      const res = await crawlKnowledge({ character_id: characterId, url: u });
-      setCrawlMsg({ ok: true, text: `抓取完成，共 ${res.total_chunks} 块` });
-      setUrl('');
-      await load({ silent: true });
+      const { task_id } = await submitKnowledgeCrawl({ character_id: characterId, url: u });
+      setCrawlTaskId(task_id);
+      setCrawlStatus('pending');
+      pollRef.current = setInterval(async () => {
+        try {
+          const task = await getKnowledgeTask(task_id);
+          setCrawlStatus(task.status);
+          setCrawlMessage(task.message ?? '');
+          if (task.status === 'done' || task.status === 'failed' || task.status === 'cancelled') {
+            stopPoll();
+            if (task.status === 'done') {
+              setCrawlMsg({ ok: true, text: `抓取完成，共 ${task.chunks ?? 0} 块` });
+              setUrl('');
+              await load({ silent: true });
+            } else if (task.status === 'failed') {
+              setCrawlMsg({ ok: false, text: task.message || '抓取失败，再试一次' });
+            }
+          }
+        } catch {
+          stopPoll();
+          setCrawlMsg({ ok: false, text: '进度读取失败，再试一次' });
+        }
+      }, 2000);
     } catch (err) {
       setCrawlMsg({ ok: false, text: err instanceof Error ? err.message : '抓取失败，再试一次' });
     } finally {
       setCrawlBusy(false);
     }
-  }, [url, characterId, load]);
+  }, [url, characterId, load, stopPoll]);
+
+  const cancelCrawl = useCallback(async () => {
+    if (!crawlTaskId) return;
+    try {
+      await cancelKnowledgeTask(crawlTaskId);
+      stopPoll();
+      setCrawlStatus('cancelled');
+      setCrawlMsg({ ok: false, text: '已取消这次抓取' });
+    } catch {
+      // 取消失败保持原状态
+    }
+  }, [crawlTaskId, stopPoll]);
 
   const confirmDelete = useCallback(
     (source: KnowledgeSource) => {
@@ -152,13 +245,42 @@ export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) 
     [characterId, load],
   );
 
+  const openEdit = (source: KnowledgeSource) => {
+    setEditSource(source);
+    setEditTitle(source.title || source.source);
+    setEditContent(source.preview ?? '');
+  };
+
+  const saveEdit = async () => {
+    if (!editSource || editBusy) return;
+    const t = editTitle.trim();
+    if (!t) {
+      Alert.alert('标题不能为空', '给这条来源起个标题');
+      return;
+    }
+    setEditBusy(true);
+    try {
+      await updateKnowledgeSource(editSource.source_id, {
+        title: t,
+        content: editContent.trim() || undefined,
+      });
+      setEditSource(null);
+      await load({ silent: true });
+    } catch (err) {
+      Alert.alert('没保存上', err instanceof Error ? err.message : '再试一次');
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
   const runSearch = useCallback(async () => {
     const q = query.trim();
     if (!q) return;
     setSearching(true);
     setSearched(true);
+    setExpandedHit(null);
     try {
-      const res = await searchKnowledge({ character_id: characterId, query: q, top_k: 5 });
+      const res = await searchKnowledgeV2({ character_id: characterId, query: q, top_k: 5 });
       setHits(res.hits ?? []);
     } catch (err) {
       Alert.alert('检索失败', err instanceof Error ? err.message : '再试一次');
@@ -167,6 +289,25 @@ export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) 
       setSearching(false);
     }
   }, [query, characterId]);
+
+  const toggleHit = async (idx: number, hit: KnowledgeHitV2) => {
+    if (expandedHit === idx) {
+      setExpandedHit(null);
+      return;
+    }
+    setExpandedHit(idx);
+    setChunksLoading(true);
+    try {
+      const res = await getKnowledgeSourceChunks(hit.source_id, 0, 20);
+      setChunks(res.chunks ?? []);
+    } catch {
+      setChunks([]);
+    } finally {
+      setChunksLoading(false);
+    }
+  };
+
+  const crawling = crawlStatus === 'pending' || crawlStatus === 'running';
 
   return (
     <Screen padded={false}>
@@ -189,6 +330,30 @@ export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) 
               <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[theme.accent]} tintColor={theme.accent} />
             }
           >
+            {/* 角色切换器 */}
+            {characters.length > 1 ? (
+              <View style={styles.chipRow}>
+                {characters.map((c) => (
+                  <Pressable
+                    key={c.id}
+                    onPress={() => switchCharacter(c.id)}
+                    accessibilityRole="button"
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: characterId === c.id ? theme.accentSoft : theme.surface2,
+                        borderColor: characterId === c.id ? theme.accent : theme.line,
+                      },
+                    ]}
+                  >
+                    <Text style={[type.meta, { color: characterId === c.id ? theme.accent : theme.text2 }]}>
+                      {c.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+
             {/* 粘贴文本入库 */}
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
               <Text style={[styles.cardTitle, type.meta, { color: theme.text3 }]}>粘贴文本入库</Text>
@@ -222,7 +387,7 @@ export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) 
               </Pressable>
             </View>
 
-            {/* 网址抓取入库 */}
+            {/* 网址抓取入库（任务轮询 + 取消） */}
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
               <Text style={[styles.cardTitle, type.meta, { color: theme.text3 }]}>网址抓取入库</Text>
               <TextInput
@@ -234,17 +399,31 @@ export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) 
                 keyboardType="url"
                 style={[styles.input, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
               />
+              {crawlStatus ? (
+                <Text style={[type.meta, { color: crawling ? theme.accent : theme.text3 }]}>
+                  {crawlMessage || (crawling ? '抓取中…' : crawlStatus)}
+                </Text>
+              ) : null}
               {crawlMsg ? (
                 <Text style={[type.meta, { color: crawlMsg.ok ? theme.success : theme.danger }]}>{crawlMsg.text}</Text>
               ) : null}
-              <Pressable
-                onPress={() => void submitCrawl()}
-                disabled={crawlBusy}
-                style={[styles.actionBtn, { borderColor: theme.accent, backgroundColor: theme.accentSoft, opacity: crawlBusy ? 0.5 : 1 }]}
-                accessibilityRole="button"
-              >
-                <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>{crawlBusy ? '抓取中…' : '抓取入库'}</Text>
-              </Pressable>
+              <View style={styles.crawlActions}>
+                <Pressable
+                  onPress={() => void submitCrawl()}
+                  disabled={crawlBusy || crawling}
+                  style={[styles.actionBtn, { borderColor: theme.accent, backgroundColor: theme.accentSoft, opacity: crawlBusy || crawling ? 0.5 : 1 }]}
+                  accessibilityRole="button"
+                >
+                  <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
+                    {crawling ? '抓取中…' : '抓取入库'}
+                  </Text>
+                </Pressable>
+                {crawling ? (
+                  <Pressable onPress={() => void cancelCrawl()} style={styles.cancelBtn} accessibilityRole="button">
+                    <Text style={[type.meta, { color: theme.danger }]}>取消</Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
 
             {/* 来源列表 */}
@@ -262,13 +441,14 @@ export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) 
                     key={source.source_id}
                     source={source}
                     divider={idx > 0}
+                    onEdit={() => openEdit(source)}
                     onDelete={() => confirmDelete(source)}
                   />
                 ))}
               </View>
             )}
 
-            {/* 检索测试 */}
+            {/* 检索测试（命中带块定位，可展开原文） */}
             <Text style={[styles.sectionTitle, type.meta, { color: theme.text3 }]}>检索测试</Text>
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
               <TextInput
@@ -294,19 +474,79 @@ export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) 
               ) : null}
               {hits.map((hit, idx) => (
                 <View key={`${hit.source_id}-${idx}`} style={[styles.hitRow, { borderTopColor: theme.line }]}>
-                  <View style={styles.hitMeta}>
-                    <Text style={[type.meta, { color: theme.text2, flex: 1 }]} numberOfLines={1}>
-                      {hit.source}
-                    </Text>
-                    <Text style={[type.meta, { color: theme.accent }]}>{scoreLabel(hit.score)}</Text>
-                  </View>
-                  <Text style={[type.body, { color: theme.text, marginTop: space.xs }]}>{hit.text}</Text>
+                  <Pressable onPress={() => void toggleHit(idx, hit)} accessibilityRole="button">
+                    <View style={styles.hitMeta}>
+                      <Text style={[type.meta, { color: theme.text2, flex: 1 }]} numberOfLines={1}>
+                        {hit.source}
+                      </Text>
+                      <Text style={[type.meta, { color: theme.text3 }]}>
+                        块 #{hit.chunk_index} · 偏移 {hit.offset}
+                      </Text>
+                      <Text style={[type.meta, { color: theme.accent }]}>{scoreLabel(hit.score)}</Text>
+                    </View>
+                    <Text style={[type.body, { color: theme.text, marginTop: space.xs }]}>{hit.text}</Text>
+                  </Pressable>
+                  {expandedHit === idx ? (
+                    <View style={[styles.chunkBox, { backgroundColor: theme.surface2 }]}>
+                      {chunksLoading ? (
+                        <Text style={[type.meta, { color: theme.text3 }]}>读取分块…</Text>
+                      ) : chunks.length === 0 ? (
+                        <Text style={[type.meta, { color: theme.text3 }]}>分块原文暂时读不到</Text>
+                      ) : (
+                        chunks.map((chunk) => (
+                          <View key={chunk.chunk_index} style={styles.chunkItem}>
+                            <Text style={[type.meta, { color: theme.text3 }]}>
+                              块 #{chunk.chunk_index} · 偏移 {chunk.offset}
+                            </Text>
+                            <Text style={[type.body, { color: theme.text, marginTop: 2 }]}>{chunk.text}</Text>
+                          </View>
+                        ))
+                      )}
+                    </View>
+                  ) : null}
                 </View>
               ))}
             </View>
           </ScrollView>
         )}
       </KeyboardAvoidingView>
+
+      {/* 来源编辑弹层 */}
+      <Modal visible={editSource !== null} animationType="fade" transparent onRequestClose={() => setEditSource(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+            <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>编辑来源</Text>
+            <TextInput
+              value={editTitle}
+              onChangeText={setEditTitle}
+              placeholder="标题"
+              placeholderTextColor={theme.text3}
+              style={[styles.input, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
+            />
+            <TextInput
+              value={editContent}
+              onChangeText={setEditContent}
+              multiline
+              placeholder="正文内容（改动后会重新切块）"
+              placeholderTextColor={theme.text3}
+              style={[styles.inputMulti, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
+            />
+            <View style={styles.modalActions}>
+              <Pressable onPress={() => setEditSource(null)} style={styles.modalBtn} accessibilityRole="button">
+                <Text style={[type.meta, { color: theme.text2 }]}>取消</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void saveEdit()}
+                disabled={editBusy}
+                style={[styles.modalBtn, { borderColor: theme.accent, backgroundColor: theme.accentSoft, opacity: editBusy ? 0.5 : 1 }]}
+                accessibilityRole="button"
+              >
+                <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>{editBusy ? '保存中…' : '保存'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -314,10 +554,12 @@ export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) 
 function SourceRow({
   source,
   divider,
+  onEdit,
   onDelete,
 }: {
   source: KnowledgeSource;
   divider: boolean;
+  onEdit: () => void;
   onDelete: () => void;
 }) {
   const { theme, type } = useTheme();
@@ -346,9 +588,14 @@ function SourceRow({
             </Text>
           ) : null}
         </View>
-        <Pressable onPress={onDelete} accessibilityRole="button" hitSlop={space.xs}>
-          <Ionicons name="trash-outline" size={18} color={theme.danger} />
-        </Pressable>
+        <View style={styles.rowActions}>
+          <Pressable onPress={onEdit} accessibilityRole="button" hitSlop={space.xs}>
+            <Ionicons name="create-outline" size={18} color={theme.text2} />
+          </Pressable>
+          <Pressable onPress={onDelete} accessibilityRole="button" hitSlop={space.xs}>
+            <Ionicons name="trash-outline" size={18} color={theme.danger} />
+          </Pressable>
+        </View>
       </View>
     </View>
   );
@@ -364,6 +611,15 @@ const styles = StyleSheet.create({
   card: { marginTop: space.lg, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
   cardTitle: { letterSpacing: 0.4 },
   sectionTitle: { marginTop: space.xl, marginBottom: space.sm, marginLeft: space.xs },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
+  chip: {
+    paddingHorizontal: space.md,
+    height: 30,
+    borderRadius: radius.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   input: {
     borderRadius: radius.input ?? 8,
     borderWidth: StyleSheet.hairlineWidth,
@@ -387,7 +643,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  crawlActions: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  cancelBtn: { height: 42, paddingHorizontal: space.md, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', gap: space.md, paddingVertical: 12 },
+  rowActions: { flexDirection: 'column', gap: space.md, alignItems: 'center', paddingTop: space.xs },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   kindTag: {
     paddingHorizontal: space.sm,
@@ -399,5 +658,18 @@ const styles = StyleSheet.create({
   },
   hitRow: { paddingVertical: space.md, borderTopWidth: StyleSheet.hairlineWidth },
   hitMeta: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  chunkBox: { marginTop: space.sm, gap: space.sm, padding: space.md, borderRadius: radius.sm },
+  chunkItem: { gap: 2 },
   divider: { height: StyleSheet.hairlineWidth },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(45,43,39,0.42)', alignItems: 'center', justifyContent: 'center', padding: space.xl },
+  modalCard: { width: '100%', maxWidth: 360, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
+  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.md },
+  modalBtn: {
+    height: 40,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.button,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

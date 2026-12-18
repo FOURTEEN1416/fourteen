@@ -41,9 +41,20 @@ export function resolveRoute(path: string): Resolved | null {
   if (parts[0] === 'call' && parts[1]) return { name: 'Call', params: { cid: parts[1] } };
   if (parts[0] === 'video-call' && parts[1]) return { name: 'VideoCall', params: { cid: parts[1] } };
   if (parts[0] === 'video' && parts[1]) return { name: 'VideoCall', params: { cid: parts[1] } };
+  if (parts[0] === 'cast' && parts[1] && parts[2] === 'assets')
+    return { name: 'CastAssets', params: { cid: parts[1] } };
   if (parts[0] === 'cast' && parts[1]) return { name: 'CastProfile', params: { cid: parts[1] } };
   if (parts[0] === 'character' && parts[1] === 'new') return { name: 'CharacterNew' };
   if (parts[0] === 'me' && parts[1] === 'profile') return { name: 'MeProfile' };
+  if (parts[0] === 'me' && parts[1] === 'insights') return { name: 'MeInsights' };
+  if (parts[0] === 'me' && parts[1] === 'achievements') return { name: 'MeAchievements' };
+  if (parts[0] === 'me' && parts[1] === 'diary') return { name: 'MeDiary' };
+  if (parts[0] === 'world' && parts[1] === 'storyline') return { name: 'WorldStoryline' };
+  if (parts[0] === 'world' && parts[1] === 'bible') return { name: 'WorldBible' };
+  if (parts[0] === 'search') return { name: 'Search' };
+  if (parts[0] === 'favorites') return { name: 'Favorites' };
+  if (parts[0] === 'calls' && parts[1]) return { name: 'CallDetail', params: { callId: parts[1] } };
+  if (parts[0] === 'calls') return { name: 'Calls' };
   if (parts[0] === 'moments') return { name: 'Moments' };
   if (parts[0] === 'replay') return { name: 'WorldReplay' };
   if (parts[0] === 'world' && parts[1] === 'today') return { name: 'Life' };
@@ -51,6 +62,20 @@ export function resolveRoute(path: string): Resolved | null {
   if (parts[0] === 'settings' && parts[1] === 'plugins') return { name: 'Plugins' };
   if (parts[0] === 'settings' && parts[1] === 'memories') return { name: 'MemoryBank' };
   if (parts[0] === 'settings' && parts[1] === 'knowledge') return { name: 'KnowledgeBase' };
+  if (parts[0] === 'settings' && parts[1] === 'account') {
+    const sub = parts[2];
+    if (sub === 'password') return { name: 'SettingsPassword' };
+    if (sub === 'consent') return { name: 'SettingsConsent' };
+    if (sub === 'export') return { name: 'SettingsExport' };
+    if (sub === 'devices') return { name: 'SettingsDevices' };
+    return { name: 'SettingsAccount' };
+  }
+  if (parts[0] === 'settings' && parts[1] === 'ai') return { name: 'SettingsAi' };
+  if (parts[0] === 'settings' && parts[1] === 'voice-ai') return { name: 'SettingsVoiceAi' };
+  if (parts[0] === 'settings' && parts[1] === 'diagnostics') return { name: 'SettingsDiagnostics' };
+  if (parts[0] === 'settings' && parts[1] === 'feedback') return { name: 'SettingsFeedback' };
+  if (parts[0] === 'settings' && parts[1] === 'about') return { name: 'SettingsAbout' };
+  if (parts[0] === 'notices') return { name: 'Notices' };
   if (parts[0] === 'settings') return { name: 'Settings' };
 
   return null;

@@ -55,6 +55,14 @@ export function momentPalette(_theme: Theme): MomentPalette {
   return LIGHT;
 }
 
+/** 可见范围枚举（后端 MomentBody 暂无字段，仅本机选择，不落服务器）。 */
+export type MomentVisibility = 'public' | 'self';
+
+export const VISIBILITY_OPTIONS: ReadonlyArray<{ value: MomentVisibility; label: string }> = [
+  { value: 'public', label: '公开' },
+  { value: 'self', label: '仅自己' },
+];
+
 /** 微信式时间：刚刚 / N分钟前 / N小时前 / 昨天 / M月D日 / YYYY年M月D日 */
 export function wechatTime(ts: number, now: number = Date.now() / 1000): string {
   if (!ts || ts <= 0) return '';

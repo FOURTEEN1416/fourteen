@@ -37,6 +37,8 @@ from api.app_v1.contracts import (
     MessageBody,
     RecallBody,
 )
+from api.app_v1.routes_voice import resolve_character_voice
+from api.app_v1.store_v18_chat import hidden_message_ids
 from api.database import User
 from multimodal import moss_bridge
 from orchestrator.voice_detector import detect_voice_request
@@ -197,14 +199,19 @@ def _estimate_voice_ms(data: bytes, fmt: str) -> int:
 
 
 async def _synthesize_voice_segment(
-    user_id: int, text: str, emotion_label: str
+    user_id: int, text: str, emotion_label: str, character_id: str | None = None
 ) -> dict[str, Any] | None:
-    """合成单个短句并落 app_media；失败返回 None。"""
+    """合成单个短句并落 app_media；失败返回 None。
+
+    `character_id` 命中绑定音色时按该音色合成（`resolve_character_voice`），否则走引擎默认。
+    """
     manager = deps.get_tts_manager_soft()
     if manager is None or not text:
         return None
+    voice_id = resolve_character_voice(user_id, character_id) if character_id else None
+    voice_kwargs: dict[str, Any] = {"voice_id": voice_id} if voice_id else {}
     try:
-        audio = await manager.synthesize(text, emotion=emotion_label)
+        audio = await manager.synthesize(text, emotion=emotion_label, **voice_kwargs)
     except Exception as exc:  # noqa: BLE001
         logger.warning("TTS 合成失败 user=%s: %s", user_id, exc)
         return None
@@ -224,7 +231,7 @@ async def _synthesize_voice_segment(
 
 
 async def _synthesize_voice_segments(
-    user_id: int, reply_text: str, emotion: Any
+    user_id: int, reply_text: str, emotion: Any, character_id: str | None = None
 ) -> dict[str, Any] | None:
     """按真人短句逐段合成 TTS（每段 8–18 字），禁止整段长朗读。
 
@@ -237,7 +244,7 @@ async def _synthesize_voice_segments(
         return None
     segments: list[dict[str, Any]] = []
     for text in spoken:
-        one = await _synthesize_voice_segment(user_id, text, label)
+        one = await _synthesize_voice_segment(user_id, text, label, character_id)
         if one is None:
             continue
         segments.append({"index": len(segments), "text": text, **one})
@@ -254,10 +261,10 @@ async def _synthesize_voice_segments(
 
 
 async def _synthesize_voice(
-    user_id: int, reply_text: str, emotion: Any
+    user_id: int, reply_text: str, emotion: Any, character_id: str | None = None
 ) -> dict[str, Any] | None:
     """兼容入口：内部一律走短句分段合成。"""
-    return await _synthesize_voice_segments(user_id, reply_text, emotion)
+    return await _synthesize_voice_segments(user_id, reply_text, emotion, character_id)
 
 
 def _extract_video_frame(path: str, ts: float) -> bytes | None:
@@ -729,6 +736,9 @@ async def get_thread(
         }
 
     rows = await asyncio.to_thread(_query_thread_sync, sm, user_id, cid, before_id, limit)
+    hidden = hidden_message_ids(user_id, session_id)
+    if hidden:
+        rows = [r for r in rows if str(r.get("id") or "") not in hidden]
     metas = threads.meta_of(user_id, [str(r.get("id") or "") for r in rows])
     style_cfg = style.style_of(threads.get_style(user_id, cid))
     messages = [
@@ -799,7 +809,9 @@ async def send_message(
 
     sticker_id = _pick_sticker(inbound, emotion, reply_id)
     need_voice = inbound["message_type"] == "voice" or detect_voice_request(inbound["text"])
-    voice_payload = await _synthesize_voice(user_id, reply_text, emotion) if need_voice else None
+    voice_payload = (
+        await _synthesize_voice(user_id, reply_text, emotion, cid) if need_voice else None
+    )
 
     # 回复 id 绑到真实历史行：刚发出的回复立刻可被引用，撤回校验也能认出它不是用户消息。
     _bind_reply_meta(
@@ -1096,7 +1108,7 @@ async def stream_message(
                     or detect_voice_request(inbound["text"])
                 )
                 voice_payload = (
-                    await _synthesize_voice(user_id, reply_text, emotion)
+                    await _synthesize_voice(user_id, reply_text, emotion, cid)
                     if need_voice
                     else None
                 )

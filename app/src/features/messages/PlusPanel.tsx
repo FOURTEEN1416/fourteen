@@ -123,23 +123,47 @@ export function PlusPanel({
     if (!guardDirect()) return;
     try {
       // quality=1：不二次压缩，保留 PNG 透明通道（quality<1 在 Android 会丢 alpha 变黑底）。
+      // 相册多选：最多 9 张；拍摄仍单张（相机不支持多选）。
       const result = camera
         ? await launchCameraAsync({ mediaTypes: ['images'], base64: true, quality: 1 })
-        : await launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 1 });
+        : await launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            base64: true,
+            quality: 1,
+            allowsMultipleSelection: true,
+            selectionLimit: 9,
+          });
       if (result.canceled) return;
-      const asset = result.assets?.[0];
-      if (!asset) return;
-      const base64 = await readBase64(asset);
-      if (!base64) {
-        onMediaError?.('图片读取失败，换一张试试');
-        return;
+      const assets = result.assets ?? [];
+      if (assets.length === 0) return;
+
+      const picked: Array<{ base64: string; mime: string }> = [];
+      const failures: string[] = [];
+      for (const asset of assets) {
+        const base64 = await readBase64(asset);
+        if (!base64) {
+          failures.push('一张图片读取失败');
+          continue;
+        }
+        if (assetBytes(asset, base64) > IMAGE_MAX_BYTES) {
+          failures.push('一张图片超过 5MB');
+          continue;
+        }
+        picked.push({ base64, mime: mimeOf(asset) });
       }
-      if (assetBytes(asset, base64) > IMAGE_MAX_BYTES) {
-        onMediaError?.('图片超过 5MB，压缩后再发');
+
+      if (picked.length === 0) {
+        onMediaError?.(failures[0] ?? '图片没选上');
         return;
       }
       onClose();
-      onPickImage?.(base64, mimeOf(asset));
+      // 逐张走既有单图链路：占位 → 上传 → 流式发送；失败条目留在气泡上可重试。
+      for (const item of picked) {
+        onPickImage?.(item.base64, item.mime);
+      }
+      if (failures.length > 0) {
+        onMediaError?.(`${failures[0]}，其余 ${picked.length} 张已发送`);
+      }
     } catch (err) {
       onMediaError?.(err instanceof Error ? err.message : '图片没选上');
     }

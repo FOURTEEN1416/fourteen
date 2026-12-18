@@ -21,10 +21,11 @@ import time
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 
-from api.app_v1 import deps, seeds, store
+from api.app_v1 import assets, deps, seeds, store
 from api.app_v1.contracts import (
     ERR_CHARACTER,
     ERR_INPUT,
@@ -79,6 +80,46 @@ def _ensure_room(svc: Any, uid: int, room_id: str) -> dict[str, Any]:
     if not room:
         raise deps.app_error(ERR_CHARACTER, retryable=False)
     return room
+
+
+class GroupRenameBody(BaseModel):
+    """改群名请求体（契约 §2.4）。"""
+
+    name: str = Field(..., min_length=1, max_length=40)
+
+
+def _runtime_state(svc: Any, uid: int, room_id: str) -> Any:
+    """取 group_runtime 房间全量状态；不存在返回 None（路由层翻 404）。"""
+    return svc._store.get_room(uid, room_id)  # noqa: SLF001 —— 服务模块共享存储单例
+
+
+def _member_entry(cid: str, request: Request) -> dict[str, str]:
+    """成员投影：角色 id / 名字 / 头像；卡缺失时回落 id 与默认头像。"""
+    name, avatar = cid, ""
+    try:
+        card = deps.character_card(cid)
+        name = str(card.get("name") or cid)
+        avatar = str(card.get("avatar_url") or card.get("avatar") or "")
+    except Exception:  # noqa: BLE001 —— 卡片缺失不拖垮群资料
+        pass
+    return {
+        "character_id": cid,
+        "name": name,
+        "avatar": assets.avatar_url(request, cid, avatar),
+    }
+
+
+def _project_detail(state: Any, request: Request) -> dict[str, Any]:
+    """群资料投影（GroupInfo，DTO §2.4）。"""
+    members = [_member_entry(cid, request) for cid in state.members]
+    return {
+        "id": state.room_id,
+        "name": state.name,
+        "members": members,
+        "owner": str(state.user_id),
+        "created_at": int(state.created_at),
+        "member_count": len(state.members),
+    }
 
 
 def _error_event(exc: BaseException) -> dict[str, Any]:
@@ -169,6 +210,88 @@ async def list_groups(
     return {"groups": groups}
 
 
+@router.get("/groups/{room_id}")
+async def group_detail(
+    room_id: str,
+    request: Request,
+    user: User = Depends(deps.current_user),
+) -> dict[str, Any]:
+    """群资料：群名 / 成员 / 群主 / 人数 / 创建时间；房间不属于该用户一律 404。"""
+    svc = deps.group_service()
+    uid = int(user.id)
+    state = await asyncio.to_thread(_runtime_state, svc, uid, room_id)
+    if state is None:
+        raise deps.app_error(ERR_CHARACTER, retryable=False)
+    return _project_detail(state, request)
+
+
+@router.get("/groups/{room_id}/members")
+async def group_members(
+    room_id: str,
+    request: Request,
+    user: User = Depends(deps.current_user),
+) -> dict[str, Any]:
+    """成员列表（与群资料解耦）；房间不属于该用户一律 404。"""
+    svc = deps.group_service()
+    uid = int(user.id)
+    state = await asyncio.to_thread(_runtime_state, svc, uid, room_id)
+    if state is None:
+        raise deps.app_error(ERR_CHARACTER, retryable=False)
+    members = [_member_entry(cid, request) for cid in state.members]
+    return {"members": members, "member_count": len(members)}
+
+
+@router.patch("/groups/{room_id}")
+async def rename_group(
+    room_id: str,
+    body: GroupRenameBody,
+    request: Request,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """改群名：真实写回 group_runtime 房间并同步 BFF 本地索引；越权 / 不存在 404。"""
+    svc = deps.group_service()
+    uid = int(user.id)
+    state = await asyncio.to_thread(_runtime_state, svc, uid, room_id)
+    if state is None:
+        raise deps.app_error(ERR_CHARACTER, retryable=False)
+    state.name = body.name.strip()
+    await asyncio.to_thread(svc._store.upsert_room, state)  # noqa: SLF001
+    await asyncio.to_thread(store.put_group, uid, room_id, state.name, list(state.members))
+    return _project_detail(state, request)
+
+
+@router.delete("/groups/{room_id}/members/me")
+async def leave_group(
+    room_id: str,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """退群：移出该用户名下房间及其事件 / 参与者行，清本地索引；之后拉群消息 404。"""
+    svc = deps.group_service()
+    uid = int(user.id)
+    state = await asyncio.to_thread(_runtime_state, svc, uid, room_id)
+    if state is None:
+        raise deps.app_error(ERR_CHARACTER, retryable=False)
+    conn = svc._store._connect()  # noqa: SLF001
+    try:
+        conn.execute(
+            "DELETE FROM participant WHERE user_id=? AND room_id=?", (uid, room_id)
+        )
+        conn.execute(
+            "DELETE FROM event WHERE user_id=? AND room_id=?", (uid, room_id)
+        )
+        conn.execute(
+            "DELETE FROM room WHERE user_id=? AND room_id=?", (uid, room_id)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    with store.connect() as bff:
+        bff.execute(
+            "DELETE FROM app_group_meta WHERE user_id=? AND room_id=?", (uid, room_id)
+        )
+    return {"left": True}
+
+
 @router.post("/groups")
 async def create_group(
     body: GroupCreateBody,
@@ -249,6 +372,14 @@ async def post_group_message(
     uid = int(user.id)
     await asyncio.to_thread(_ensure_room, svc, uid, room_id)
 
+    # @ 解析：只保留群内成员；不存在的 id 剔除并在 ack 响应里标注。
+    state = await asyncio.to_thread(_runtime_state, svc, uid, room_id)
+    member_ids = list(dict.fromkeys(state.members))
+    member_set = set(member_ids)
+    ordered_mentions = list(dict.fromkeys(str(m) for m in body.mentions if str(m).strip()))
+    valid_mentions = [m for m in ordered_mentions if m in member_set]
+    dropped_mentions = [m for m in ordered_mentions if m not in member_set]
+
     scope = _group_key(room_id)
     client_msg_id = body.client_msg_id
 
@@ -269,10 +400,13 @@ async def post_group_message(
                 room_id,
                 body.text,
                 client_msg_id=client_msg_id,
-                mentions=list(body.mentions),
+                mentions=list(valid_mentions),
                 reply_to=str(body.reply_to or ""),
             )
             async for ev in generator:
+                if ev.get("type") == "ack":
+                    ev.setdefault("mentions", list(valid_mentions))
+                    ev.setdefault("dropped_mentions", list(dropped_mentions))
                 events.append(ev)
                 yield _sse_data(ev)
                 if ev.get("type") == "done":

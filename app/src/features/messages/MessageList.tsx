@@ -6,7 +6,7 @@
  * 附近的行。贴底跟随、上滑过不强制拉回；上拉到顶补更早历史；离开底部出现回到底部浮标。
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   FlatList,
   NativeScrollEvent,
@@ -21,7 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ChatMessage } from './model';
 import { MessageBubble } from './MessageBubble';
 import { useTheme } from '../../theme/ThemeProvider';
-import { cover, space } from '../../theme/tokens';
+import { cover, radius, space } from '../../theme/tokens';
 
 export type ListRow =
   | { kind: 'divider'; key: string; label: string }
@@ -33,6 +33,11 @@ export type ListRow =
       showName: boolean;
       inGroup: boolean;
     };
+
+/** 暴露给壳层的命令式能力：滚动定位到指定消息并高亮。 */
+export interface MessageListHandle {
+  scrollToMessage: (messageId: string) => boolean;
+}
 
 const NEAR_TOP = 60;
 const BOTTOM_TOLERANCE = 48;
@@ -47,19 +52,25 @@ interface MessageListProps {
   onLongPress: (msg: ChatMessage) => void;
   onRetry: (msg: ChatMessage) => void;
   footer?: React.ReactNode;
+  /** 命中高亮的消息服务端 ID（定位后由壳层置位，2s 后清除）。 */
+  highlightId?: string | null;
 }
 
-export function MessageList({
-  kind,
-  rows,
-  typing,
-  hasMore,
-  prepending,
-  onPrepend,
-  onLongPress,
-  onRetry,
-  footer,
-}: MessageListProps) {
+export const MessageList = forwardRef<MessageListHandle, MessageListProps>(function MessageList(
+  {
+    kind,
+    rows,
+    typing,
+    hasMore,
+    prepending,
+    onPrepend,
+    onLongPress,
+    onRetry,
+    footer,
+    highlightId = null,
+  },
+  ref,
+) {
   const { theme, type } = useTheme();
   const listRef = useRef<FlatList<ListRow> | null>(null);
   const atBottomRef = useRef(true);
@@ -80,6 +91,21 @@ export function MessageList({
       programmaticRef.current = false;
     });
   };
+
+  /** 定位到当前已加载消息里的目标；未命中返回 false（由壳层提示用户）。 */
+  const scrollToMessage = (messageId: string): boolean => {
+    const idx = rows.findIndex((r) => r.kind === 'msg' && r.msg.messageId === messageId);
+    if (idx < 0) return false;
+    programmaticRef.current = true;
+    userDraggedRef.current = true;
+    listRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.3 });
+    requestAnimationFrame(() => {
+      programmaticRef.current = false;
+    });
+    return true;
+  };
+
+  useImperativeHandle(ref, () => ({ scrollToMessage }), [rows]);
 
   // 新消息 / 底部提示变化时，若原本就在底部则继续贴底；上滑过不强制拉回。
   // 首帧 FlatList 往往还没量完内容高度，scrollToEnd 会变空操作，所以补两次延迟重试。
@@ -168,16 +194,19 @@ export function MessageList({
         </View>
       );
     }
+    const highlighted = highlightId != null && item.msg.messageId === highlightId;
     return (
-      <MessageBubble
-        kind={kind}
-        msg={item.msg}
-        showAvatar={item.showAvatar}
-        showName={item.showName}
-        tail={!item.inGroup}
-        onLongPress={onLongPress}
-        onRetry={onRetry}
-      />
+      <View style={highlighted ? [styles.highlightRow, { backgroundColor: theme.accentSoft, borderColor: theme.accent }] : undefined}>
+        <MessageBubble
+          kind={kind}
+          msg={item.msg}
+          showAvatar={item.showAvatar}
+          showName={item.showName}
+          tail={!item.inGroup}
+          onLongPress={onLongPress}
+          onRetry={onRetry}
+        />
+      </View>
     );
   };
 
@@ -227,7 +256,7 @@ export function MessageList({
       ) : null}
     </View>
   );
-}
+});
 
 function PrependHint({ label }: { label: string }) {
   const { theme, type } = useTheme();
@@ -255,6 +284,12 @@ function TypingRow({ label }: { label: string }) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   listContent: { paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.md },
+  highlightRow: {
+    borderRadius: radius.bubble,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: space.xs,
+    marginBottom: space.xs,
+  },
   divider: { alignItems: 'center', marginVertical: space.md },
   timeChip: { paddingHorizontal: 9, paddingVertical: 2, borderRadius: 3 },
   prepend: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: space.sm },

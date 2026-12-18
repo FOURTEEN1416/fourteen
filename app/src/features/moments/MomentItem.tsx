@@ -25,6 +25,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 
 import {
   addMomentComment,
@@ -168,6 +169,17 @@ export default function MomentItem({
     moment.image_url && !remoteImageFailed ? { uri: moment.image_url } : null;
   const imageSource = remoteImageSource ?? (localImageFailed ? null : localImageSource);
 
+  // 本机自选媒体（后端动态暂无媒体字段，仅乐观条目携带；刷新后以服务端为准）。
+  const ext = moment as AppMoment & {
+    localUri?: string;
+    mediaKind?: 'image' | 'video';
+  };
+  const localImageUri = ext.mediaKind === 'image' ? ext.localUri ?? null : null;
+  const videoUri = ext.mediaKind === 'video' ? ext.localUri ?? null : null;
+  const resolvedImageSource = localImageUri ? { uri: localImageUri } : imageSource;
+
+  const [videoOpen, setVideoOpen] = useState(false);
+
   const longText = moment.text.length > 120;
   const placeMood = [moment.place, moment.mood].filter(Boolean).join(' · ');
   const commentCount = Math.max(moment.comment_count ?? 0, comments.length);
@@ -221,9 +233,9 @@ export default function MomentItem({
           </>
         ) : null}
 
-        {imageSource ? (
+        {resolvedImageSource ? (
           <Image
-            source={imageSource}
+            source={resolvedImageSource}
             style={styles.image}
             resizeMode="cover"
             onError={() => {
@@ -231,6 +243,22 @@ export default function MomentItem({
               else setLocalImageFailed(true);
             }}
           />
+        ) : null}
+
+        {videoUri ? (
+          <Pressable
+            onPress={() => setVideoOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="播放视频"
+            style={[styles.image, styles.videoThumbWrap]}
+          >
+            <View style={[styles.videoThumb, { backgroundColor: P.block }]}>
+              <Ionicons name="play-circle" size={34} color={P.link} />
+            </View>
+          </Pressable>
+        ) : null}
+        {videoOpen && videoUri ? (
+          <MomentVideoModal uri={videoUri} onClose={() => setVideoOpen(false)} />
         ) : null}
 
         {placeMood ? (
@@ -452,6 +480,38 @@ export default function MomentItem({
   );
 }
 
+/** 动态视频回放：expo-video 全屏弹层，原生控件控制播放。 */
+function MomentVideoModal({ uri, onClose }: { uri: string; onClose: () => void }) {
+  const player: VideoPlayer = useVideoPlayer({ uri }, (p) => {
+    p.play();
+  });
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setLoading(player.status === 'loading' || player.status === 'idle');
+    }, 200);
+    return () => clearInterval(t);
+  }, [player]);
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={[styles.videoModalBg, { backgroundColor: '#1B1A16' }]}>
+        <VideoView player={player} style={styles.videoView} nativeControls contentFit="contain" />
+        {loading ? <ActivityIndicator color="#FFFDF9" style={styles.videoLoading} /> : null}
+        <Pressable
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="关闭视频"
+          style={styles.videoClose}
+        >
+          <Ionicons name="close" size={24} color="#FFFDF9" />
+        </Pressable>
+      </View>
+    </Modal>
+  );
+}
+
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
@@ -473,6 +533,21 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     marginTop: 8,
     backgroundColor: '#E8E1D4',
+  },
+  videoThumbWrap: { overflow: 'hidden' },
+  videoThumb: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  videoModalBg: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  videoView: { width: '100%', height: '100%' },
+  videoLoading: { position: 'absolute' },
+  videoClose: {
+    position: 'absolute',
+    top: 18,
+    right: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   place: { fontSize: 13, lineHeight: 18, marginTop: 7 },
   actionRow: {

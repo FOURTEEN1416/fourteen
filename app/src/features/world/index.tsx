@@ -23,7 +23,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 
 import { settleWorld } from '../../api/appApi';
-import { EmptyState, Screen } from '../../components/ui';
+import { EmptyState, ListRow, Screen } from '../../components/ui';
 import { useAppNavigate } from '../../navigation/appNavigate';
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -127,6 +127,24 @@ export default function WorldScreen({ onBack }: { onBack?: () => void }) {
         <View>
           <SectionHeading title="她身边的人" />
           <RelationsView cid={cid} inline refreshKey={refreshKey} />
+        </View>
+
+        <View>
+          <SectionHeading title="创作与设定" />
+          <ListRow
+            icon={<Ionicons name="git-branch-outline" size={20} color={theme.accent} />}
+            title="剧情线编辑器"
+            subtitle="章节、节点与走向分支"
+            chevron
+            onPress={() => go('/world/storyline', () => undefined)}
+          />
+          <ListRow
+            icon={<Ionicons name="book-outline" size={20} color={theme.accent} />}
+            title="世界书"
+            subtitle="背景、关系与规矩设定"
+            chevron
+            onPress={() => go('/world/bible', () => undefined)}
+          />
         </View>
       </ScrollView>
     </Screen>

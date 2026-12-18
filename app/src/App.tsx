@@ -1,20 +1,37 @@
 /**
- * 根组件（冻结）：Provider 链 + 登录门 + 离线横幅。
- * 业务全部在 src/features/*；这里不写业务。
+ * 根组件：Provider 链 + 登录门 + 离线横幅 + 应用锁 + 错误上报。
+ * 业务全部在 src/features/*；这里只接全局基础设施。
  */
 
 import { QueryClientProvider } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AppState,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { queryClient } from './api/queryClient';
 import { setAuthLostHandler } from './api/client';
-import { bindDevice, configureHandler, unbindDevice } from './lib/notifications';
+import {
+  authenticateBiometric,
+  biometricAvailable,
+  isLockEnabled,
+  verifyPin,
+} from './lib/appLock';
+import { useDynamicFontScale } from './lib/a11y';
+import { installErrorReporting } from './lib/errorReporter';
+import { bindDevice, configureHandler, syncUnreadBadge, unbindDevice } from './lib/notifications';
 import { PortraitProvider } from './lib/portrait';
+import { pullAndMergeAvatars, pullAndMergePrefs } from './lib/syncPrefs';
 import { Routes } from './navigation/routes';
-import { useApp } from './store/appStore';
+import { useApp, type SessionStatus } from './store/appStore';
 import { ThemeProvider, useTheme } from './theme/ThemeProvider';
 
 function Shell() {
@@ -26,8 +43,10 @@ function Shell() {
   const features = useApp((s) => s.features);
   const settings = useApp((s) => s.settings);
 
+  // 通知 handler + 全局错误上报（幂等安装，保留原有 handler 链）
   useEffect(() => {
     configureHandler();
+    installErrorReporting();
   }, []);
 
   // Web 预览与真机保持一致：去掉浏览器焦点框、滚动条和点击高亮
@@ -64,6 +83,10 @@ function Shell() {
   useEffect(() => {
     if (status === 'ready') {
       void bindDevice({ pushEnabled: features.push && settings.notifications_enabled });
+      // 拉齐远端会话偏好 / 头像映射；未读数同步系统角标
+      void pullAndMergePrefs().catch(() => undefined);
+      void pullAndMergeAvatars().catch(() => undefined);
+      void syncUnreadBadge().catch(() => undefined);
     } else if (status === 'login') {
       void unbindDevice();
     }
@@ -81,9 +104,116 @@ function Shell() {
           </Text>
         </View>
       ) : null}
-      <Routes status={status} />
+      <LockGate status={status}>
+        <Routes status={status} />
+      </LockGate>
     </View>
   );
+}
+
+type GatePhase = 'checking' | 'locked' | 'unlocked';
+
+/**
+ * 应用锁门：仅在 ready 态生效。
+ * 生物识别优先；无硬件 / 未 enrolled / 失败时回退 6 位 PIN。
+ * 回前台重新上锁；锁开关与 PIN 设置入口由设置页主控接线（见交付报告）。
+ */
+function LockGate({ status, children }: { status: SessionStatus; children: React.ReactNode }) {
+  const { theme, type } = useTheme();
+  const [phase, setPhase] = useState<GatePhase>('checking');
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState('');
+  const unlockedRef = useRef(false);
+
+  useEffect(() => {
+    if (status !== 'ready') return;
+    let cancelled = false;
+    void (async () => {
+      const enabled = await isLockEnabled();
+      if (cancelled) return;
+      if (!enabled) {
+        unlockedRef.current = true;
+        setPhase('unlocked');
+        return;
+      }
+      if (await biometricAvailable()) {
+        const result = await authenticateBiometric();
+        if (cancelled) return;
+        if (result.status === 'success') {
+          unlockedRef.current = true;
+          setPhase('unlocked');
+          return;
+        }
+      }
+      setPhase('locked');
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [status]);
+
+  // 回前台重新验证（Web 无前后台切换，跳过）
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active' && unlockedRef.current) {
+        unlockedRef.current = false;
+        setPhase('locked');
+        setPin('');
+        setError('');
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  const onPinConfirm = async () => {
+    const ok = await verifyPin(pin);
+    if (ok) {
+      unlockedRef.current = true;
+      setPhase('unlocked');
+      setError('');
+      setPin('');
+    } else {
+      setError('PIN 不对，再试一次');
+      setPin('');
+    }
+  };
+
+  if (phase === 'checking') {
+    return <View style={[styles.root, { backgroundColor: theme.bg }]} />;
+  }
+
+  if (phase === 'locked') {
+    return (
+      <View style={[styles.root, styles.lockWrap, { backgroundColor: theme.bg }]}>
+        <Text style={[type.body, { color: theme.text, marginBottom: 8 }]}>请解锁「唯一的你」</Text>
+        <TextInput
+          value={pin}
+          onChangeText={setPin}
+          keyboardType="numeric"
+          secureTextEntry
+          maxLength={6}
+          accessibilityLabel="PIN 输入框"
+          style={[styles.pinInput, { borderColor: theme.line, color: theme.text }]}
+          placeholder="6 位数字 PIN"
+          placeholderTextColor={theme.text3}
+        />
+        <Pressable
+          onPress={() => void onPinConfirm()}
+          accessibilityRole="button"
+          accessibilityLabel="解锁"
+          style={[styles.pinButton, { borderColor: theme.accent }]}
+        >
+          <Text style={[type.body, { color: theme.accent }]}>解锁</Text>
+        </Pressable>
+        {error ? (
+          <Text style={[type.meta, { color: theme.danger, marginTop: 8 }]}>{error}</Text>
+        ) : null}
+      </View>
+    );
+  }
+
+  return <>{children}</>;
 }
 
 export default function App() {
@@ -98,8 +228,9 @@ export default function App() {
 
 function AppThemeGate() {
   const settings = useApp((s) => s.settings);
+  const systemScale = useDynamicFontScale();
   return (
-    <ThemeProvider name={settings.theme} fontScale={settings.font_scale}>
+    <ThemeProvider name={settings.theme} fontScale={settings.font_scale * systemScale}>
       <PortraitProvider>
         <Shell />
       </PortraitProvider>
@@ -110,4 +241,23 @@ function AppThemeGate() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   banner: { paddingVertical: 6, paddingHorizontal: 16, borderBottomWidth: 0.5, alignItems: 'center' },
+  lockWrap: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
+  pinInput: {
+    width: 200,
+    height: 44,
+    borderWidth: 0.5,
+    borderRadius: 4,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    marginBottom: 12,
+  },
+  pinButton: {
+    height: 38,
+    minWidth: 96,
+    borderWidth: 1,
+    borderRadius: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
 });

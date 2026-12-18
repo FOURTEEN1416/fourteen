@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import uuid
@@ -22,6 +23,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from api.app_v1 import deps
+from api.app_v1 import store_v18_knowledge as tasks
 from api.app_v1.contracts import ERR_INPUT, ERR_INTERNAL, AppError
 from api.database import User
 from shisi.knowledge.character_knowledge_service import get_knowledge_service
@@ -49,12 +51,22 @@ class KnowledgeDocumentBody(BaseModel):
 class KnowledgeCrawlBody(BaseModel):
     character_id: str = Field(default="default", max_length=128)
     url: str = Field(..., min_length=1, max_length=1024)
+    # true → 立即返回 task_id，轮询 GET /knowledge/tasks/{task_id}；
+    # false（默认，1.7.0 同步契约）→ 等抓取落库后回传 legacy `source` 字段。
+    async_task: bool = Field(default=False, alias="async")
+    model_config = {"populate_by_name": True}
 
 
 class KnowledgeSearchBody(BaseModel):
     character_id: str = Field(default="default", max_length=128)
     query: str = Field(..., min_length=1, max_length=500)
     top_k: int = Field(5, ge=1, le=20)
+
+
+class SourceEditBody(BaseModel):
+    character_id: str = Field(default="default", max_length=128)
+    title: str | None = Field(None, max_length=200)
+    content: str | None = Field(None, max_length=20000)
 
 
 # ── 工具 ──────────────────────────────────────────────
@@ -184,6 +196,28 @@ def _source_summary(source_key: str, src: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _snippet(content: str, query: str) -> str:
+    """围绕首个命中词截 120 字片段；命中不到则取块首段。"""
+    text = str(content or "").strip()
+    if not text:
+        return ""
+    needle = (query or "").strip().lower()
+    pos = -1
+    if needle:
+        pos = text.lower().find(needle)
+    if pos < 0:
+        for token in re.findall(r"[\w一-龥]+", needle):
+            if len(token) >= 2:
+                pos = text.lower().find(token)
+                if pos >= 0:
+                    break
+    if pos < 0:
+        return text[:_PREVIEW_LEN]
+    start = max(0, pos - 40)
+    end = min(len(text), start + _PREVIEW_LEN)
+    return text[start:end]
+
+
 # ── 端点 ──────────────────────────────────────────────
 
 
@@ -245,39 +279,187 @@ async def add_document(
     }
 
 
+@router.get("/knowledge/characters")
+async def list_knowledge_characters(
+    user: User = Depends(deps.current_user),
+) -> dict[str, Any]:
+    """当前用户可见角色列表；每个角色带是否已入库与块数，供 App 切换 character_id。
+
+    索引隔离边界：`SourceStore` 按 `{character_id}.json` 分文件落盘，BM25 索引
+    同样按角色分文件（`{character_id}.json`）；不同角色的块互不混入。
+    同一角色的知识对拥有该角色的用户共享（与 1.7.0 口径一致，不按 user 再分目录）。
+    """
+    service = get_knowledge_service()
+    out: list[dict[str, Any]] = []
+    for cid in deps.visible_character_ids(user):
+        card = deps.character_card(cid)
+        data = service._source_store.read(cid)  # noqa: SLF001
+        sources = data.get("sources", {}) or {}
+        chunk_count = sum(len(src.get("chunks", []) or []) for src in sources.values())
+        out.append(
+            {
+                "id": cid,
+                "name": str(card.get("name") or cid),
+                "indexed": chunk_count > 0,
+                "chunk_count": chunk_count,
+            }
+        )
+    return {"characters": out}
+
+
 @router.post("/knowledge/crawl")
 async def crawl_url(
     body: KnowledgeCrawlBody,
     user: User = Depends(deps.require_consent),
 ) -> dict[str, Any]:
-    """抓取一个公网网页正文并入同一角色索引（source_id 形如 `url:<hash>`）。"""
+    """抓取公网网页正文并入同一角色索引（source_id 形如 `url:<hash>`）。
+
+    任务落 `app_v18_knowledge_task`，四阶段 fetch→parse→chunk→index 推进度。
+    `async=true` 立即回 task_id 供轮询；默认 false 保持 1.7.0 同步契约：
+    等终态后在响应里同时回传 legacy `source` / `total_chunks` 字段。
+    """
     deps.character_card(body.character_id)
     url = _validate_public_url(body.url)
-    title, text = await _fetch_page(url)
-    texts = _chunk_text(text)
-    if not texts:
-        raise AppError(ERR_INPUT, "页面没提取到正文", status_code=400)
+    uid = int(user.id)
+    task_id = tasks.create_task(uid, body.character_id, url)
+    asyncio.create_task(_run_crawl_task(task_id, uid, body.character_id, url))
 
-    source_key = f"url:{uuid.uuid4().hex[:12]}"
+    if body.async_task:
+        return {"task_id": task_id, "status": "running"}
+
+    info = await tasks.wait_terminal(task_id, uid, timeout=30.0)
+    if info is None or info["status"] != "done":
+        detail = (info or {}).get("error") or "网页抓取失败"
+        raise AppError(ERR_INTERNAL, detail, status_code=502, retryable=True)
     service = get_knowledge_service()
-    chunks = _chunks_for(source_key, "web", texts)
-    service.upsert_source(
-        body.character_id, source_key, "web", uuid.uuid4().hex, chunks
+    src = (
+        service._source_store.read(body.character_id)  # noqa: SLF001
+        .get("sources", {})
+        .get(info["source_id"])
     )
-    _annotate_source(body.character_id, source_key, title=title, url=url, kind="web")
+    source = _source_summary(info["source_id"], src or {})
     return {
         "ok": True,
-        "source": {
-            "source_id": source_key,
-            "source": source_key,
-            "kind": "web",
-            "title": title,
-            "url": url,
-            "count": len(texts),
-            "preview": texts[0][:_PREVIEW_LEN],
-        },
-        "total_chunks": len(texts),
+        "task_id": task_id,
+        "source": source,
+        "total_chunks": source["count"],
     }
+
+
+async def _run_crawl_task(
+    task_id: str, user_id: int, character_id: str, url: str
+) -> None:
+    """后台执行：fetch → parse → chunk → index；阶段间检查取消标记。"""
+    service = get_knowledge_service()
+    try:
+        if tasks.is_canceled(task_id, user_id):
+            return tasks.finish_task(task_id, user_id, "canceled")
+
+        tasks.set_stage(task_id, user_id, "fetch", 20)
+        title, text = await _fetch_page(url)
+        if tasks.is_canceled(task_id, user_id):
+            return tasks.finish_task(task_id, user_id, "canceled")
+
+        tasks.set_stage(task_id, user_id, "parse", 40)
+        text = re.sub(r"\n{3,}", "\n\n", (text or "").strip())
+        if tasks.is_canceled(task_id, user_id):
+            return tasks.finish_task(task_id, user_id, "canceled")
+
+        tasks.set_stage(task_id, user_id, "chunk", 60)
+        texts = _chunk_text(text)
+        if not texts:
+            raise AppError(ERR_INPUT, "页面没提取到正文", status_code=400)
+        if tasks.is_canceled(task_id, user_id):
+            return tasks.finish_task(task_id, user_id, "canceled")
+
+        tasks.set_stage(task_id, user_id, "index", 90)
+        source_key = f"url:{uuid.uuid4().hex[:12]}"
+        chunks = _chunks_for(source_key, "web", texts)
+        service.upsert_source(
+            character_id, source_key, "web", uuid.uuid4().hex, chunks
+        )
+        _annotate_source(character_id, source_key, title=title, url=url, kind="web")
+        tasks.finish_task(task_id, user_id, "done", source_id=source_key)
+    except AppError as exc:
+        tasks.finish_task(task_id, user_id, "failed", error=exc.detail)
+    except Exception:  # noqa: BLE001 —— 任务内异常落库，不向外抛
+        logger.exception("知识抓取任务失败: task=%s", task_id)
+        tasks.finish_task(task_id, user_id, "failed", error="网页抓取失败")
+
+
+@router.get("/knowledge/tasks/{task_id}")
+async def get_crawl_task(
+    task_id: str,
+    user: User = Depends(deps.current_user),
+) -> dict[str, Any]:
+    """查询抓取任务状态：status / progress / stage / error / source_id。"""
+    info = tasks.get_task(task_id, int(user.id))
+    if info is None:
+        raise AppError(ERR_INPUT, "任务不存在", status_code=404)
+    return {
+        "task_id": info["task_id"],
+        "status": info["status"],
+        "progress": int(info["progress"]),
+        "stage": info["stage"],
+        "source_id": info["source_id"],
+        "error": info["error"],
+    }
+
+
+@router.post("/knowledge/tasks/{task_id}/cancel")
+async def cancel_crawl_task(
+    task_id: str,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """置取消标记；worker 在阶段间中止，终态为 canceled。"""
+    ok = tasks.request_cancel(task_id, int(user.id))
+    if not ok:
+        raise AppError(ERR_INPUT, "任务不存在或已结束", status_code=404)
+    return {"task_id": task_id, "canceled": True}
+
+
+@router.put("/knowledge/sources/{source_id}")
+async def edit_source(
+    source_id: str,
+    body: SourceEditBody,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """编辑来源标题 / 正文；正文变更后按新文本切块并重建该源索引。"""
+    deps.character_card(body.character_id)
+    service = get_knowledge_service()
+    store = service._source_store  # noqa: SLF001
+    data = store.read(body.character_id)
+    src = (data.get("sources", {}) or {}).get(source_id)
+    if src is None:
+        raise AppError(ERR_INPUT, "这条来源不存在", status_code=404)
+
+    kind = str(src.get("kind") or "document")
+    title = (
+        body.title.strip()
+        if body.title is not None
+        else str(src.get("title") or source_id)
+    )
+    url = str(src.get("url") or "")
+
+    if body.content is not None:
+        texts = _chunk_text(body.content)
+        if not texts:
+            raise AppError(ERR_INPUT, "内容为空", status_code=400)
+        chunks = _chunks_for(source_id, kind, texts)
+        service.upsert_source(
+            body.character_id, source_id, kind, uuid.uuid4().hex, chunks
+        )
+        _annotate_source(body.character_id, source_id, title=title, url=url, kind=kind)
+    else:
+        _annotate_source(body.character_id, source_id, title=title, url=url, kind=kind)
+
+    latest = store.read(body.character_id).get("sources", {}).get(source_id) or {}
+    source = _source_summary(source_id, latest)
+    total = sum(
+        len(s.get("chunks", []) or [])
+        for s in (store.read(body.character_id).get("sources", {}) or {}).values()
+    )
+    return {"ok": True, "source": source, "total_chunks": total}
 
 
 @router.delete("/knowledge/sources/{source_id}")
@@ -295,22 +477,68 @@ async def remove_source(
     return {"deleted": removed > 0, "total_chunks": remaining}
 
 
+@router.get("/knowledge/sources/{source_id}/chunks")
+async def list_source_chunks(
+    source_id: str,
+    character_id: str = Query("default"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=100),
+    user: User = Depends(deps.current_user),
+) -> dict[str, Any]:
+    """分页读某来源的原始块；每块带 chunk_index 与字符 offset 便于 App 定位。"""
+    deps.character_card(character_id)
+    service = get_knowledge_service()
+    data = service._source_store.read(character_id)  # noqa: SLF001
+    src = (data.get("sources", {}) or {}).get(source_id)
+    if src is None:
+        raise AppError(ERR_INPUT, "这条来源不存在", status_code=404)
+    raw = src.get("chunks", []) or []
+    total = len(raw)
+    page: list[dict[str, Any]] = []
+    offset_acc = 0
+    for i, item in enumerate(raw):
+        content = str(item.get("content") or "")
+        if offset <= i < offset + limit:
+            page.append(
+                {
+                    "chunk_index": i,
+                    "offset": offset_acc,
+                    "content": content,
+                    "source_id": str(item.get("source_id") or f"{source_id}:#{i}"),
+                }
+            )
+        offset_acc += len(content)
+    return {"source_id": source_id, "total": total, "chunks": page}
+
+
 @router.post("/knowledge/search")
 async def search_knowledge(
     body: KnowledgeSearchBody,
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
-    """真实检索当前角色索引；返回命中块（text / source / source_id / score）。"""
+    """真实检索当前角色索引；命中项带 source_id / chunk_index / offset / snippet。"""
     deps.character_card(body.character_id)
     service = get_knowledge_service()
     result = service.search(body.character_id, body.query, top_k=body.top_k)
-    hits = [
-        {
-            "text": chunk.content,
-            "source": chunk.source,
-            "source_id": chunk.source_id,
-            "score": round(float(chunk.score or 0.0), 4),
-        }
-        for chunk in result.get_top(body.top_k)
-    ]
+    sources = (
+        service._source_store.read(body.character_id).get("sources", {}) or {}  # noqa: SLF001
+    )
+    hits: list[dict[str, Any]] = []
+    for chunk in result.get_top(body.top_k):
+        source_key, _, idx = chunk.source_id.rpartition(":#")
+        src = sources.get(source_key) or {}
+        src_chunks = src.get("chunks", []) or []
+        chunk_index = int(idx) if idx.isdigit() and src_chunks else 0
+        offset = sum(len(str(c.get("content") or "")) for c in src_chunks[:chunk_index])
+        hits.append(
+            {
+                "text": chunk.content,
+                "source": chunk.source,
+                "source_id": chunk.source_id,
+                "score": round(float(chunk.score or 0.0), 4),
+                "chunk_index": chunk_index,
+                "offset": offset,
+                "snippet": _snippet(chunk.content, body.query),
+            }
+        )
     return {"hits": hits}

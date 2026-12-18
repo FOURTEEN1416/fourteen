@@ -14,13 +14,22 @@ import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
 
-from api.app_v1 import deps
-from api.app_v1.contracts import ERR_CHARACTER
+from api.app_v1 import deps, store_v18_storyline
+from api.app_v1.contracts import ERR_CHARACTER, ERR_INPUT
 from api.database import User
 from utils.local_time import now_local
 
 router = APIRouter(tags=["app-v1"])
+
+
+class BibleBody(BaseModel):
+    title: str | None = Field(None, max_length=200)
+    content: str | None = Field(None, max_length=4000)
+    keys: list[str] | None = Field(None, max_length=50)
+    enabled: bool | None = None
+    priority: int | None = Field(None, ge=0)
 
 # ReplayEvent（§2.9）权威字段：投影时只保留这些键，不额外包装。
 _REPLAY_EVENT_KEYS: tuple[str, ...] = (
@@ -156,3 +165,87 @@ async def world_settle(
     except _not_found_exc(svc) as exc:
         raise deps.app_error(ERR_CHARACTER, retryable=False) from exc
     return {"settled": len(events), "events": [_serialize_event(e) for e in events]}
+
+
+# ── 世界书条目（P1-3）─────────────────────────────────────────────────
+# 后端 world/ 域此前只有事件账本与状态投影，没有世界书写入能力；条目真实落库在
+# `store_v18_storyline`（`app_v18_world_bible` 表，按 user_id + character_id 隔离）。
+
+
+@router.get("/world/{cid}/bible/entries")
+async def world_bible_list(
+    cid: str,
+    key: str = Query("", description="按激活关键词过滤；留空返回全部条目"),
+    user: User = Depends(deps.current_user),
+) -> dict[str, Any]:
+    """世界书条目列表：id/title/content/keys/enabled/priority/created_at。"""
+    _ensure_visible(user, cid)
+    entries = await asyncio.to_thread(
+        store_v18_storyline.list_bible, int(user.id), cid, key or None
+    )
+    return {"entries": entries}
+
+
+@router.post("/world/{cid}/bible/entries")
+async def world_bible_create(
+    cid: str,
+    body: BibleBody,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """新建一条世界书条目并落库。"""
+    _ensure_visible(user, cid)
+    title = (body.title or "").strip()
+    if not title:
+        raise deps.app_error(ERR_INPUT, "条目标题不能为空", retryable=False)
+    entry = await asyncio.to_thread(
+        store_v18_storyline.create_bible,
+        int(user.id),
+        cid,
+        title=title,
+        content=body.content or "",
+        keys=body.keys or [],
+        enabled=body.enabled if body.enabled is not None else True,
+        priority=body.priority or 0,
+    )
+    return entry
+
+
+@router.put("/world/{cid}/bible/entries/{entry_id}")
+async def world_bible_update(
+    cid: str,
+    entry_id: str,
+    body: BibleBody,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """更新世界书条目；不传的字段保持原值。"""
+    _ensure_visible(user, cid)
+    entry = await asyncio.to_thread(
+        store_v18_storyline.update_bible,
+        int(user.id),
+        cid,
+        entry_id,
+        title=body.title,
+        content=body.content,
+        keys=body.keys,
+        enabled=body.enabled,
+        priority=body.priority,
+    )
+    if entry is None:
+        raise deps.app_error(ERR_CHARACTER, "条目不存在", retryable=False)
+    return entry
+
+
+@router.delete("/world/{cid}/bible/entries/{entry_id}")
+async def world_bible_delete(
+    cid: str,
+    entry_id: str,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """删除世界书条目（仅本账号本角色）。"""
+    _ensure_visible(user, cid)
+    ok = await asyncio.to_thread(
+        store_v18_storyline.delete_bible, int(user.id), cid, entry_id
+    )
+    if not ok:
+        raise deps.app_error(ERR_CHARACTER, "条目不存在", retryable=False)
+    return {"deleted": True, "id": entry_id, "entry_id": entry_id}

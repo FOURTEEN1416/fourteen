@@ -42,6 +42,8 @@ import {
   resetThread,
 } from '../../api/appApi';
 import { getBaseUrl, refreshBaseUrl } from '../../api/client';
+import { getEmotionTrend, getPsychSnapshot, type PsychSnapshot } from '../../api/insightApi';
+import { normalizeTrend, type EmotionTrendPoint } from './insightModel';
 import { getSavedApiBase, isValidApiBase, setApiBase } from '../../api/base';
 import { bindDevice } from '../../lib/notifications';
 import { ME_AVATAR } from '../../lib/meAvatar';
@@ -100,6 +102,10 @@ export default function MeScreen() {
   const [status, setStatus] = useState<StatusCenter | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
+
+  // ── 洞察摘要（趋势条 + 快照一句话；完整页在 /me/insights 等独立屏）──────
+  const [miniTrend, setMiniTrend] = useState<EmotionTrendPoint[]>([]);
+  const [snapshot, setSnapshot] = useState<PsychSnapshot | null>(null);
 
   // ── 连接信息（设置项本身已迁到 /settings，这里只留服务器排障入口）─────
   const [connOpen, setConnOpen] = useState(false);
@@ -238,6 +244,26 @@ export default function MeScreen() {
 
   useEffect(() => loadStatus(), [loadStatus]);
 
+  // ── 洞察摘要：趋势条 + 快照一句话，失败静默（独立屏再读完整数据）──────
+  const loadInsights = useCallback(() => {
+    let alive = true;
+    getEmotionTrend(7)
+      .then((res) => {
+        if (alive) setMiniTrend(normalizeTrend(res.trend ?? []));
+      })
+      .catch(() => undefined);
+    getPsychSnapshot()
+      .then((res) => {
+        if (alive) setSnapshot(res);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => loadInsights(), [loadInsights]);
+
   // 回到本页时刷新：画像 / 状态 / 记忆 / 陪伴统计在别处改过（聊天、记一笔、编辑资料）都能立刻看到。
   useFocusEffect(
     useCallback(() => {
@@ -251,11 +277,13 @@ export default function MeScreen() {
       setMemOffset(0);
       void loadMemories(0, memFilter);
       const cancelStatus = loadStatus();
+      const cancelInsights = loadInsights();
       return () => {
         alive = false;
         cancelStatus();
+        cancelInsights();
       };
-    }, [loadMemories, loadStatus, memFilter, refresh]),
+    }, [loadMemories, loadStatus, loadInsights, memFilter, refresh]),
   );
 
   // ── 通知权限已迁到 /settings，这里不再探测 ──────────────────────
@@ -546,6 +574,57 @@ export default function MeScreen() {
         )}
       </View>
 
+      {/* 洞察与陪伴：趋势条 + 快照一句话 + 三个独立屏入口 */}
+      <Text style={[styles.section, type.meta, { color: theme.text3 }]}>她的心情</Text>
+      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+        {miniTrend.length > 0 ? (
+          <View style={styles.miniChart}>
+            {miniTrend.slice(-7).map((p) => (
+              <View key={p.day} style={styles.miniCol}>
+                <View
+                  style={[
+                    styles.miniBar,
+                    {
+                      height: Math.max(4, 44 * Math.max(0, Math.min(1, (p.value + 100) / 200))),
+                      backgroundColor: p.value >= 0 ? theme.accent : theme.danger,
+                    },
+                  ]}
+                />
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {snapshot?.summary ? (
+          <Text
+            style={[type.meta, { color: theme.text2, paddingHorizontal: space.lg, paddingTop: miniTrend.length ? space.sm : space.md }]}
+            numberOfLines={2}
+          >
+            {snapshot.summary}
+          </Text>
+        ) : null}
+        <Divider inset />
+        <Row
+          label="情绪与心理"
+          icon="pulse-outline"
+          chevron
+          onPress={() => go('/me/insights', () => showToast('页面暂时没准备好'))}
+        />
+        <Divider inset />
+        <Row
+          label="成就墙"
+          icon="ribbon-outline"
+          chevron
+          onPress={() => go('/me/achievements', () => showToast('页面暂时没准备好'))}
+        />
+        <Divider inset />
+        <Row
+          label="日记"
+          icon="book-outline"
+          chevron
+          onPress={() => go('/me/diary', () => showToast('页面暂时没准备好'))}
+        />
+      </View>
+
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
         <Row
           label="她们"
@@ -827,6 +906,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, padding: space.lg },
+  miniChart: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, paddingHorizontal: space.lg, paddingTop: space.md, height: 44 },
+  miniCol: { flex: 1, alignItems: 'center' },
+  miniBar: { width: '70%', borderRadius: radius.sm },
   chip: {
     paddingHorizontal: space.md,
     height: 30,

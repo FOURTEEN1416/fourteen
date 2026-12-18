@@ -9,13 +9,14 @@
  * - 关于：版本号、服务器地址、只属于你的地方。
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 
 import { getBaseUrl } from '../../api/client';
-import { AppBar, Screen } from '../../components/ui';
+import { getUnreadSummary, unreadTotal } from '../../api/noticeApi';
+import { AppBar, Badge, Screen } from '../../components/ui';
 import { useApp } from '../../store/appStore';
 import { useAppNavigate } from '../../navigation/appNavigate';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -41,6 +42,19 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
   const boot = useApp((s) => s.boot);
   const go = useAppNavigate();
   const [openPick, setOpenPick] = useState<'theme' | 'font' | null>(null);
+  const [unread, setUnread] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    getUnreadSummary()
+      .then((res) => {
+        if (alive) setUnread(unreadTotal(res));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const meName = boot?.user?.display_name || boot?.user?.username || '你';
   const version = Constants.expoConfig?.version ?? '1.3.0';
@@ -169,7 +183,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
           </View>
         </View>
 
-        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>账号</Text>
+        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>账号与安全</Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <View style={styles.row}>
             <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>你是</Text>
@@ -178,18 +192,97 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
             </Text>
           </View>
           <Divider />
-          <Pressable onPress={confirmLogout} style={styles.row} accessibilityRole="button">
+          <EntryRow
+            icon="person-circle-outline"
+            title="账号总览"
+            subtitle="改密、协议、导出、设备与注销"
+            onPress={() => go('/settings/account', () => undefined)}
+          />
+          <Divider />
+          <EntryRow
+            icon="key-outline"
+            title="修改密码"
+            subtitle="定期换一个更安心"
+            onPress={() => go('/settings/account/password', () => undefined)}
+          />
+          <Divider />
+          <EntryRow
+            icon="document-text-outline"
+            title="协议与同意"
+            subtitle="同意状态、版本与撤回"
+            onPress={() => go('/settings/account/consent', () => undefined)}
+          />
+          <Divider />
+          <EntryRow
+            icon="download-outline"
+            title="数据导出"
+            subtitle="清单与聊天记录分页查看"
+            onPress={() => go('/settings/account/export', () => undefined)}
+          />
+          <Divider />
+          <EntryRow
+            icon="hardware-chip-outline"
+            title="已登录设备"
+            subtitle="查看并远程注销其他设备"
+            onPress={() => go('/settings/account/devices', () => undefined)}
+          />
+          <Divider />
+          <Pressable onPress={confirmLogout} style={styles.row} accessibilityRole="button" accessibilityLabel="退出登录">
             <Text style={[type.body, { color: theme.danger, fontSize: 16 }]}>退出登录</Text>
             <Ionicons name="chevron-forward" size={15} color={theme.text3} />
           </Pressable>
         </View>
 
-        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>关于</Text>
+        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>通知</Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <View style={styles.row}>
-            <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>版本</Text>
-            <Text style={[type.meta, { color: theme.text2 }]}>{version}</Text>
-          </View>
+          <EntryRow
+            icon="notifications-outline"
+            title="通知中心"
+            subtitle="公告、点赞评论与主动搭话"
+            badge={unread}
+            onPress={() => go('/notices', () => undefined)}
+          />
+        </View>
+
+        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>模型与语音</Text>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+          <EntryRow
+            icon="sparkles-outline"
+            title="模型设置"
+            subtitle="供应商、模型与自有密钥"
+            onPress={() => go('/settings/ai', () => undefined)}
+          />
+          <Divider />
+          <EntryRow
+            icon="mic-outline"
+            title="语音供应商"
+            subtitle="引擎、接口地址与音色"
+            onPress={() => go('/settings/voice-ai', () => undefined)}
+          />
+        </View>
+
+        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>支持与关于</Text>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+          <EntryRow
+            icon="stats-chart-outline"
+            title="诊断日志"
+            subtitle="最近运行日志摘要"
+            onPress={() => go('/settings/diagnostics', () => undefined)}
+          />
+          <Divider />
+          <EntryRow
+            icon="chatbox-ellipses-outline"
+            title="意见反馈"
+            subtitle="问题报错与建议想法"
+            onPress={() => go('/settings/feedback', () => undefined)}
+          />
+          <Divider />
+          <EntryRow
+            icon="information-circle-outline"
+            title="关于"
+            subtitle={`版本 ${version} · 服务状态`}
+            onPress={() => go('/settings/about', () => undefined)}
+          />
           <Divider />
           <View style={styles.row}>
             <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>服务器</Text>
@@ -275,16 +368,18 @@ function EntryRow({
   icon,
   title,
   subtitle,
+  badge,
   onPress,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
   subtitle: string;
+  badge?: number;
   onPress: () => void;
 }) {
   const { theme, type } = useTheme();
   return (
-    <Pressable onPress={onPress} style={styles.row} accessibilityRole="button">
+    <Pressable onPress={onPress} style={styles.row} accessibilityRole="button" accessibilityLabel={title}>
       <View style={[styles.entryIcon, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
         <Ionicons name={icon} size={18} color={theme.accent} />
       </View>
@@ -294,6 +389,7 @@ function EntryRow({
           {subtitle}
         </Text>
       </View>
+      {badge ? <Badge count={badge} /> : null}
       <Ionicons name="chevron-forward" size={15} color={theme.text3} />
     </Pressable>
   );

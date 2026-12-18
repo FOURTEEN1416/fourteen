@@ -4,10 +4,21 @@
  * 数据来自 GET /world/{cid}/relations（appApi.getRelations），只读；不引外部力导向图。
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
-import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  LayoutChangeEvent,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 
 import { getRelations } from '../../api/appApi';
+import { updateRelationship } from '../../api/worldApi';
 import type { RelationEdgeView, RelationWeb } from '../../shared/contracts';
 import { Avatar } from '../../components/Avatar';
 import { Card, EmptyState, ErrorState, Skeleton } from '../../components/ui';
@@ -25,6 +36,11 @@ interface Props {
   refreshKey?: number;
 }
 
+/** 关系描述 / 标签为后端并行实现的可选回读字段；本地放宽类型，缺省为空。 */
+type RelationWebWithRel = RelationWeb & {
+  relationship?: { description?: string; tags?: string[] };
+};
+
 const BOX = 320;
 const CENTER_SIZE = 72;
 const NODE_SIZE = 52;
@@ -41,6 +57,45 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
   const loading = status === 'loading';
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [box, setBox] = useState({ w: BOX, h: BOX });
+
+  // 关系描述 / 标签：本地态随服务器回读同步，编辑保存后以 PUT 响应为准。
+  const [relDesc, setRelDesc] = useState('');
+  const [relTags, setRelTags] = useState<string[]>([]);
+  const [editOpen, setEditOpen] = useState(false);
+  const [draftDesc, setDraftDesc] = useState('');
+  const [draftTags, setDraftTags] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const web = data as RelationWebWithRel | null;
+    setRelDesc(web?.relationship?.description ?? '');
+    setRelTags(web?.relationship?.tags ?? []);
+  }, [data]);
+
+  const openEdit = () => {
+    setDraftDesc(relDesc);
+    setDraftTags(relTags.join('，'));
+    setEditOpen(true);
+  };
+
+  const saveEdit = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const tags = [...new Set(
+        draftTags.split(/[,，、;；\s]+/).map((t) => t.trim()).filter(Boolean),
+      )];
+      const res = await updateRelationship(cid, { description: draftDesc.trim(), tags });
+      setRelDesc(res.description ?? '');
+      setRelTags(res.tags ?? []);
+      setEditOpen(false);
+      void reload();
+    } catch (err) {
+      Alert.alert('没保存上', err instanceof Error ? err.message : '再试一次');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   // 选中一个人 → 浮层卡片（不再跳页、不再开抽屉）；再点一次收起。
   const toggleSelected = useCallback((id: string) => {
@@ -105,6 +160,28 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
 
   return (
     <View>
+      {/* 你和她的关系：描述 + 标签，可编辑保存后回读 */}
+      <Card style={styles.relCard}>
+        <View style={styles.relHead}>
+          <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>你和她的关系</Text>
+          <Pressable onPress={openEdit} hitSlop={space.xs} accessibilityRole="button">
+            <Ionicons name="create-outline" size={17} color={theme.text2} />
+          </Pressable>
+        </View>
+        <Text style={[type.body, { color: relDesc ? theme.text : theme.textDim, marginTop: space.xs }]} numberOfLines={3}>
+          {relDesc || '还没有一段关系描述，点右上角写一句'}
+        </Text>
+        {relTags.length > 0 ? (
+          <View style={styles.tagRow}>
+            {relTags.map((tag) => (
+              <View key={tag} style={[styles.tagChip, { borderColor: theme.line, backgroundColor: theme.surfaceAlt }]}>
+                <Text style={[type.meta, { color: theme.text2 }]}>{tag}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </Card>
+
       <View style={styles.orbitWrap} onLayout={onLayout}>
         {/* 亲密度连线：中心 → 四周 */}
         {others.map((node, i) => {
@@ -241,6 +318,42 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
           点一圈头像，看她和这个人的往来
         </Text>
       )}
+
+      <Modal visible={editOpen} animationType="fade" transparent onRequestClose={() => setEditOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+            <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>编辑关系</Text>
+            <TextInput
+              value={draftDesc}
+              onChangeText={setDraftDesc}
+              multiline
+              placeholder="你们之间是什么关系"
+              placeholderTextColor={theme.textDim}
+              style={[styles.modalInput, { color: theme.text, backgroundColor: theme.surfaceAlt, borderColor: theme.line }]}
+            />
+            <TextInput
+              value={draftTags}
+              onChangeText={setDraftTags}
+              placeholder="标签，用逗号分隔"
+              placeholderTextColor={theme.textDim}
+              style={[styles.modalInputSingle, { color: theme.text, backgroundColor: theme.surfaceAlt, borderColor: theme.line }]}
+            />
+            <View style={styles.modalActions}>
+              <Pressable onPress={() => setEditOpen(false)} style={styles.modalBtn} accessibilityRole="button">
+                <Text style={[type.meta, { color: theme.text2 }]}>取消</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void saveEdit()}
+                disabled={saving}
+                style={[styles.modalBtn, { borderColor: theme.brand, backgroundColor: theme.accentSoft }]}
+                accessibilityRole="button"
+              >
+                <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>{saving ? '保存中…' : '保存'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -279,4 +392,14 @@ const styles = StyleSheet.create({
   detailRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   track: { flex: 1, height: 6, borderRadius: radius.pill, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: radius.pill },
+  relCard: { gap: space.xs, borderRadius: 0, borderLeftWidth: 0, borderRightWidth: 0, padding: 16, marginBottom: 8 },
+  relHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
+  tagChip: { paddingHorizontal: space.sm, height: 24, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(45,43,39,0.42)', alignItems: 'center', justifyContent: 'center', padding: space.xl },
+  modalCard: { width: '100%', maxWidth: 360, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
+  modalInput: { borderRadius: radius.input, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, minHeight: 80, textAlignVertical: 'top' },
+  modalInputSingle: { borderRadius: radius.input, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
+  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.md },
+  modalBtn: { height: 40, paddingHorizontal: space.lg, borderRadius: radius.button, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 });

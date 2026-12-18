@@ -13,7 +13,7 @@ import time
 from datetime import timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.app_v1 import VERSION, deps, seeds, store
@@ -444,9 +444,17 @@ async def register_device(
 
 @router.get("/devices")
 async def list_devices(
+    request: Request,
     user_id: int = Depends(deps.uid),
 ) -> dict[str, Any]:
-    """当前账号已注册设备列表（按最近在线倒序）。"""
+    """当前账号已注册设备列表（按最近在线倒序）。
+
+    当前设备由可选 `X-Device-Id` 请求头标识；命中本账号设备时回传 `current_device_id`，
+    便于 App 区分「这台手机」与其他已登录设备。条目字段保持既有契约不变。
+    """
+    devices = store.list_devices(user_id)
+    candidate = str(request.headers.get("X-Device-Id", "")).strip()
+    current_device_id = candidate if candidate in {d["device_id"] for d in devices} else None
     items = [
         {
             "device_id": str(d["device_id"]),
@@ -454,9 +462,9 @@ async def list_devices(
             "last_seen": int(d["last_seen"]),
             "app_version": str(d["app_version"]),
         }
-        for d in store.list_devices(user_id)
+        for d in devices
     ]
-    return {"items": items}
+    return {"items": items, "current_device_id": current_device_id}
 
 
 @router.delete("/devices/{device_id}")
