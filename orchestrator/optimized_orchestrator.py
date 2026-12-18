@@ -1071,7 +1071,19 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             if "character_id" in _hist_sig.parameters:
                 _hist_kwargs["character_id"] = str(character_id or "")
             tasks["chat"] = asyncio.to_thread(mem.get_chat_context, **_hist_kwargs)
-        results = await asyncio.gather(*tasks.values(), return_exceptions=True)
+        task_ms: dict[str, int] = {}
+
+        async def _timed_task(name: str, coro: Any) -> Any:
+            _t = time.perf_counter()
+            try:
+                return await coro
+            finally:
+                task_ms[name] = int((time.perf_counter() - _t) * 1000)
+
+        results = await asyncio.gather(
+            *(_timed_task(name, task) for name, task in tasks.items()),
+            return_exceptions=True,
+        )
         persona_enhancement = ""
         emotion_state = None
         memory_context = ""
@@ -1446,8 +1458,9 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             logger.debug("提示词规模埋点失败（忽略）: %s", e)
         if voice_mode:
             logger.info(
-                "[voice_prepare] prepare_ms=%d persona=fast emotion=rule",
+                "[voice_prepare] prepare_ms=%d task_ms=%s",
                 int((time.perf_counter() - _prepare_t0) * 1000),
+                task_ms,
             )
         return {
             "emotion_state": emotion_state,
