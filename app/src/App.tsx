@@ -113,6 +113,9 @@ function Shell() {
 
 type GatePhase = 'checking' | 'locked' | 'unlocked';
 
+/** 回前台宽限期：离开不到这个时长就不上锁（权限弹窗、短暂切换不打断） */
+const LOCK_GRACE_MS = 60_000;
+
 /**
  * 应用锁门：仅在 ready 态生效。
  * 生物识别优先；无硬件 / 未 enrolled / 失败时回退 6 位 PIN。
@@ -124,6 +127,10 @@ function LockGate({ status, children }: { status: SessionStatus; children: React
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const unlockedRef = useRef(false);
+  /** 应用锁是否开启（未开启时回前台绝不上锁） */
+  const enabledRef = useRef(false);
+  /** 最近一次进入后台的时刻，用于宽限期判断 */
+  const backgroundAtRef = useRef(0);
 
   useEffect(() => {
     if (status !== 'ready') return;
@@ -131,6 +138,7 @@ function LockGate({ status, children }: { status: SessionStatus; children: React
     void (async () => {
       const enabled = await isLockEnabled();
       if (cancelled) return;
+      enabledRef.current = enabled;
       if (!enabled) {
         unlockedRef.current = true;
         setPhase('unlocked');
@@ -152,16 +160,31 @@ function LockGate({ status, children }: { status: SessionStatus; children: React
     };
   }, [status]);
 
-  // 回前台重新验证（Web 无前后台切换，跳过）
+  /**
+   * 回前台重新验证（Web 无前后台切换，跳过）。
+   *
+   * 两道闸，避免「被打断就锁死」：
+   * 1) 应用锁没开就直接放行——权限弹窗、来电、切一下别的应用都不该让用户撞锁屏；
+   * 2) 开了锁也有 60s 宽限期——系统权限对话框、短暂切后台（例如进通话申请麦克风）
+   *    都不会触发上锁，真正离开一段时间回来才要重新验证。
+   */
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active' && unlockedRef.current) {
-        unlockedRef.current = false;
-        setPhase('locked');
-        setPin('');
-        setError('');
+      if (next === 'background' || next === 'inactive') {
+        if (backgroundAtRef.current === 0) backgroundAtRef.current = Date.now();
+        return;
       }
+      if (next !== 'active') return;
+      const awayFor = backgroundAtRef.current ? Date.now() - backgroundAtRef.current : 0;
+      backgroundAtRef.current = 0;
+      if (!enabledRef.current) return;
+      if (!unlockedRef.current) return;
+      if (awayFor < LOCK_GRACE_MS) return;
+      unlockedRef.current = false;
+      setPhase('locked');
+      setPin('');
+      setError('');
     });
     return () => sub.remove();
   }, []);
