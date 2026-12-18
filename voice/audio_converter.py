@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
+import tempfile
 
 logger = logging.getLogger("voice.audio_converter")
 class AudioFormatConverter:
@@ -151,16 +153,23 @@ class AudioFormatConverter:
     ) -> bytes | None:
         if not audio_bytes:
             return None
+        tmp_path = ""
         try:
+            # 写临时文件再解码：m4a/mp4（moov 在尾部的 AAC）经 stdin 管道无法回跳，
+            # 长录音（>数秒）会被 ffmpeg 判成空文件（只输出 78 字节 WAV 头），必须走可 seek 的文件输入。
+            suffix = f".{source_format}" if source_format else ""
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tf:
+                tf.write(audio_bytes)
+                tmp_path = tf.name
             cmd = [
                 self._ffmpeg_path, "-y",
-                "-f", source_format, "-i", "pipe:0",
+                "-f", source_format, "-i", tmp_path,
                 "-ar", str(sample_rate),
                 "-ac", str(channels),
                 "-f", target_format, "pipe:1",
             ]
             result = subprocess.run(
-                cmd, input=audio_bytes,
+                cmd,
                 capture_output=True, timeout=30,
             )
             if result.returncode == 0 and result.stdout:
@@ -176,6 +185,12 @@ class AudioFormatConverter:
         except Exception as e:  # noqa: BLE001
             logger.warning("ffmpeg异常: %s", e)
             return None
+        finally:
+            try:
+                if tmp_path:
+                    os.unlink(tmp_path)
+            except Exception:  # noqa: BLE001
+                pass
     def health_check(self) -> dict:
         if self._has_ffmpeg is None:
             self._has_ffmpeg = shutil.which(self._ffmpeg_path) is not None

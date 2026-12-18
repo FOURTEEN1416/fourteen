@@ -371,3 +371,30 @@ def test_video_prompt_is_concise_and_independent(monkeypatch: pytest.MonkeyPatch
             assert "不要写“相对上一帧”" in p
 
     asyncio.run(_run())
+
+
+# ── ⑥ 音频转码走可 seek 临时文件（m4a 管道转换长录音会输出空 WAV）
+
+
+def test_audio_converter_uses_seekable_temp_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+    from types import SimpleNamespace
+
+    from voice import audio_converter as ac
+
+    seen: dict[str, Any] = {}
+
+    def fake_run(cmd: list[str], **kw: Any) -> Any:
+        idx = cmd.index("-i")
+        path = cmd[idx + 1]
+        seen["path"] = path
+        seen["exists"] = os.path.exists(path)
+        seen["input"] = kw.get("input")
+        return SimpleNamespace(returncode=0, stdout=b"RIFFWAV")
+
+    monkeypatch.setattr(ac.subprocess, "run", fake_run)
+    out = ac.AudioFormatConverter().to_wav(b"fake-m4a-bytes", source_format="m4a", sample_rate=16000)
+    assert out == b"RIFFWAV"
+    assert seen["exists"] is True and seen["input"] is None
+    assert str(seen["path"]).endswith(".m4a")
+    assert os.path.exists(seen["path"]) is False  # 用完即删
