@@ -598,6 +598,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         character_id: str = "",
         llm_deadline: float | None = None,
         voice_decision: dict[str, Any] | None = None,
+        voice_mode: bool = False,
     ) -> tuple[str, str]:
         tools = self.components.get("tools")
         if not tools or not tools.registry or llm is None:
@@ -613,7 +614,12 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                 pending = sm.get_active_pending_intent(session_key)
             except Exception:  # noqa: BLE001
                 logger.debug("查询待澄清任务失败", exc_info=True)
-        if not tool_gate.should_escalate(query, has_pending_intent=pending is not None):
+        gate_check = (
+            tool_gate.should_escalate_voice(query, has_pending_intent=pending is not None)
+            if voice_mode
+            else tool_gate.should_escalate(query, has_pending_intent=pending is not None)
+        )
+        if not gate_check:
             return "", ""
         logger.info("[tool_gate] L0 晋级 session=%s pending=%s", session_key, pending is not None)
         pending_slots: dict | None = None
@@ -1389,6 +1395,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             character_id=str(character_id or ""),
             llm_deadline=llm_deadline,
             voice_decision=voice_decision,
+            voice_mode=voice_mode,
         )
         if tool_results:
             from orchestrator.context_budget import inject_tool_context_before_phi, settle_after_tools

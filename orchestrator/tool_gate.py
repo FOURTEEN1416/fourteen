@@ -94,6 +94,35 @@ def should_escalate(query: str, has_pending_intent: bool = False) -> bool:
         or _PROFILE_RE.search(text)
         or voice_cue(text)
     )
+
+
+# 通话/语音快路径：只对明确指令或真实查询晋级工具终审；
+# 闲聊里顺带出现「天气真好」这类词不再白等一次工具终审 LLM（省 ~1–3s）。
+_VOICE_TOOL_QUERY_RE = re.compile(
+    "|".join((
+        r"提醒|叫我|叫醒|喊我|设个|定个|订个|预约|别忘了",
+        r"天气(怎么样|如何|多少|预报|好不好)|今天天气怎样|气温|温度是多少|下雨吗|会下雨",
+        r"搜索|查一下|帮我查|网上找|最新消息|今天新闻",
+        r"今天几号|星期几|现在几点|日期|农历|节假日",
+        r"算一下|等于多少",
+        r"生成图片|画一张|画个|生成一张图",
+        r"https?://",
+    ))
+)
+
+
+def should_escalate_voice(query: str, has_pending_intent: bool = False) -> bool:
+    if has_pending_intent:
+        return True
+    text = (query or "").strip()
+    if not text:
+        return False
+    return bool(
+        _TIME_RE.search(text)
+        or _COMMAND_RE.search(text)
+        or _VOICE_TOOL_QUERY_RE.search(text)
+        or _PROFILE_RE.search(text)
+    )
 ASK_USER_TOOL = {
     "type": "function",
     "function": {
