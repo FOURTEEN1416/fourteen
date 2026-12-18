@@ -11,6 +11,7 @@ import { Platform } from 'react-native';
 
 import { registerDevice, unregisterDevice } from '../api/appApi';
 import { request } from '../api/client';
+import { getPrefSync } from './threadPrefs';
 
 const K_DEVICE_ID = 'agf.device_id';
 const V1 = '/api/app/v1';
@@ -65,15 +66,29 @@ export async function getPushTokenOrNull(): Promise<string | null> {
   }
 }
 
-/** 设置前台通知展示行为：前台也展示 banner、通知列表与角标。 */
+/**
+ * 设置前台通知展示行为：前台也展示 banner、通知列表与角标。
+ *
+ * 1.8.0：这里真实消费线程级偏好（聊天信息页的三个开关）——
+ * 免打扰 → 不弹 banner、不响；提醒关 → 不弹 banner（列表与角标照旧）。
+ * 偏好由 threadPrefs 的进程内镜像同步读，未加载时按默认（提醒开）处理。
+ */
 export function configureHandler(): void {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: true,
-    }),
+    handleNotification: async (notification) => {
+      const data = (notification?.request?.content?.data ?? {}) as Record<string, unknown>;
+      const raw = data.thread_id ?? data.threadId ?? data.conversation_id;
+      const threadId = typeof raw === 'string' ? raw : '';
+      const pref = threadId ? getPrefSync(threadId) : null;
+      const muted = pref?.muted ?? false;
+      const alertOn = pref?.alert ?? true;
+      return {
+        shouldShowBanner: !muted && alertOn,
+        shouldShowList: true,
+        shouldPlaySound: !muted,
+        shouldSetBadge: true,
+      };
+    },
   });
 }
 

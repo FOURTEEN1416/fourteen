@@ -29,10 +29,22 @@ const KINDS = [
   { key: 'other', label: '其他' },
 ] as const;
 
-export default function FeedbackScreen({ onBack }: { onBack: () => void }) {
+export default function FeedbackScreen({
+  onBack,
+  initialKind,
+  initialContent,
+}: {
+  onBack: () => void;
+  /** 预填类型（例如从聊天信息页「投诉」进来是 complaint） */
+  initialKind?: string;
+  /** 预填描述（带上角色 / 会话上下文，方便定位） */
+  initialContent?: string;
+}) {
   const { theme, type } = useTheme();
-  const [kind, setKind] = useState<string>(KINDS[0].key);
-  const [content, setContent] = useState('');
+  const [kind, setKind] = useState<string>(
+    initialKind && KINDS.some((k) => k.key === initialKind) ? initialKind : KINDS[0].key,
+  );
+  const [content, setContent] = useState(initialContent ?? '');
   const [contact, setContact] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<string | null>(null);

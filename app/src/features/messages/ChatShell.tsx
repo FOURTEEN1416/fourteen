@@ -2,7 +2,7 @@
  * 统一聊天壳：单聊 / 多人共用一套列表、气泡、输入区与顶栏。
  *
  * 组合关系：
- * - ChatHeader   顶栏（返回 / 标题 / 副标题 / 通话）
+ * - ChatHeader   顶栏（返回 / 标题 / 副标题 / 唯一「⋯」→ 聊天信息页）
  * - MessageList  FlatList 虚拟化列表（含时间分隔、贴底跟随、上拉补历史、回到底部浮标）
  * - MessageBubble 统一气泡（引用块 / 墓碑 / 状态 / 多气泡归属同一条消息）
  * - Composer     输入栏（引用条 + 加号面板 + 发送 / 录音条）
@@ -16,6 +16,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { File, Paths } from 'expo-file-system';
 import {
   Alert,
@@ -54,6 +55,8 @@ import {
 import { playBase64, playSegmentQueue, stopIfPlaying } from '../../api/audio';
 import { streamRequest, type StreamHandle } from '../../api/sse';
 import { ErrorState, Screen, Skeleton } from '../../components/ui';
+import { chatBackgroundWash } from '../../lib/chatBackground';
+import { loadPrefs } from '../../lib/threadPrefs';
 import {
   directThreadId,
   groupThreadId,
@@ -72,6 +75,7 @@ import { EmptyState } from './EmptyState';
 import { EmojiPanel } from './EmojiPanel';
 import { MessageActions, copyText } from './MessageActions';
 import { ActionSheet } from './ActionSheet';
+import { consumeThreadIntents } from './chatInfoBus';
 import { MessageList, type ListRow, type MessageListHandle } from './MessageList';
 import { PlusPanel } from './PlusPanel';
 import { CapabilitySheet } from './CapabilitySheet';
@@ -99,6 +103,8 @@ interface ChatShellProps {
   targetId: string;
   title: string;
   onBack: () => void;
+  /** 右上角「⋯」→ 该会话的聊天信息页（单聊必传；群聊沿用自身覆盖层入口） */
+  onOpenInfo?: () => void;
   onOpenCall?: () => void;
   onOpenVideoCall?: () => void;
 }
@@ -123,7 +129,15 @@ function formatTimeLabel(ts: number): string {
   return `${date} ${clock}`;
 }
 
-export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, onOpenVideoCall }: ChatShellProps) {
+export default function ChatShell({
+  kind,
+  targetId,
+  title,
+  onBack,
+  onOpenInfo,
+  onOpenCall,
+  onOpenVideoCall,
+}: ChatShellProps) {
   const { theme, type } = useTheme();
   const boot = useApp((s) => s.boot);
   const me = boot?.user;
@@ -147,14 +161,17 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
   const [streamError, setStreamError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
-  // 1.8.0：线程内搜索 / 多选 / 转发 / 收藏 / 导出清空
+  // 1.8.0：线程内搜索 / 多选 / 转发 / 收藏（导出与清空在聊天信息页）
   const [searchOpen, setSearchOpen] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [forwardOpen, setForwardOpen] = useState(false);
   const [forwardSingleId, setForwardSingleId] = useState<string | null>(null);
+  /** 群聊保留原有的「更多」菜单（导出 / 清空）；单聊这两项在聊天信息页 */
   const [moreOpen, setMoreOpen] = useState(false);
+  /** 该会话的纸感背景膜（聊天信息页所选，跨端同步） */
+  const [bgWash, setBgWash] = useState('transparent');
 
   const listRef = useRef<MessageListHandle>(null);
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -195,6 +212,8 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
   }, []);
 
   // ── 历史 ──────────────────────────────────────────────
+  const reloadRef = useRef<() => void>(() => {});
+
   const loadHistory = useCallback(
     async (prepend: boolean) => {
       if (prepend && prepending) return;
@@ -251,6 +270,30 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
       }
     },
     [kind, prepending, targetId, threadId],
+  );
+
+  reloadRef.current = () => {
+    void loadHistory(false);
+  };
+
+  /**
+   * 从「聊天信息」页回到聊天页时的两件事：
+   * 1) 重读该会话的背景偏好（信息页可能刚改过；跨端同步也可能刚合并下来）；
+   * 2) 消费一次性意图：「查找聊天记录」→ 打开线程内搜索；「清空记录」→ 重新拉历史。
+   */
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
+      void loadPrefs().then((map) => {
+        if (alive) setBgWash(chatBackgroundWash(map[threadId]?.background));
+      });
+      const intents = consumeThreadIntents(threadId);
+      if (intents.includes('reload')) reloadRef.current();
+      if (intents.includes('search')) setSearchOpen(true);
+      return () => {
+        alive = false;
+      };
+    }, [threadId]),
   );
 
   useEffect(() => {
@@ -975,6 +1018,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
     [targetId],
   );
 
+  /** 群聊顶栏「更多」里的导出（单聊的导出在聊天信息页） */
   const handleExport = useCallback(async () => {
     setMoreOpen(false);
     try {
@@ -988,6 +1032,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
     }
   }, [targetId]);
 
+  /** 群聊顶栏「更多」里的清空（单聊的清空在聊天信息页） */
   const handleClear = useCallback(() => {
     setMoreOpen(false);
     Alert.alert('清空聊天记录', '只清空这段聊天里的消息记录，不会清除她记住的事实与情景记忆。确定清空吗？', [
@@ -1092,11 +1137,25 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
     </>
   );
 
+  // 顶栏动作按会话类型分档：单聊只有一个「⋯」→ 聊天信息页；群聊沿用原有搜索 / 更多
+  const headerActions =
+    kind === 'direct'
+      ? { onInfo: onOpenInfo }
+      : {
+          onSearch: () => setSearchOpen((v) => !v),
+          onMore: () => setMoreOpen((v) => !v),
+        };
+
   // ── 三态 ─────────────────────────────────────────────
   if (loading) {
     return (
       <Screen padded={false} paperCalm>
-        <ChatHeader title={title} subtitle={kind === 'multi' ? multiSubtitle : directPresence} onBack={onBack} onOpenCall={onOpenCall} />
+        <ChatHeader
+          title={title}
+          subtitle={kind === 'multi' ? multiSubtitle : directPresence}
+          onBack={onBack}
+          {...headerActions}
+        />
         <View style={styles.skeleton}>
           <Skeleton height={18} width="62%" />
           <Skeleton height={18} width="48%" />
@@ -1110,7 +1169,12 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
   if (loadError) {
     return (
       <Screen padded={false} paperCalm>
-        <ChatHeader title={title} subtitle={kind === 'multi' ? multiSubtitle : directPresence} onBack={onBack} onOpenCall={onOpenCall} />
+        <ChatHeader
+          title={title}
+          subtitle={kind === 'multi' ? multiSubtitle : directPresence}
+          onBack={onBack}
+          {...headerActions}
+        />
         <ErrorState message={loadError} onRetry={() => void loadHistory(false)} />
       </Screen>
     );
@@ -1118,6 +1182,10 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
 
   return (
     <Screen padded={false} paperCalm>
+      {/* 该会话的纸感背景膜：聊天信息页所选，压在最底层、不吃触摸 */}
+      {bgWash !== 'transparent' ? (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: bgWash }]} />
+      ) : null}
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -1125,14 +1193,8 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
         <ChatHeader
           title={title}
           subtitle={kind === 'multi' ? multiSubtitle : directPresence}
-          showCall={kind === 'direct'}
           onBack={onBack}
-          onOpenCall={onOpenCall}
-          onSearch={() => {
-            setMoreOpen(false);
-            setSearchOpen((v) => !v);
-          }}
-          onMore={() => setMoreOpen((v) => !v)}
+          {...headerActions}
         />
 
         {searchOpen ? (
@@ -1246,16 +1308,18 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, o
           onSelect={handleForwardTarget}
         />
 
-        <ActionSheet
-          visible={moreOpen}
-          title="聊天记录"
-          actions={[
-            { label: '搜索聊天记录', onPress: () => { setMoreOpen(false); setSearchOpen(true); } },
-            { label: '导出聊天记录', onPress: () => void handleExport() },
-            { label: '清空聊天记录', danger: true, onPress: handleClear },
-          ]}
-          onClose={() => setMoreOpen(false)}
-        />
+        {kind === 'multi' ? (
+          <ActionSheet
+            visible={moreOpen}
+            title="聊天记录"
+            actions={[
+              { label: '搜索聊天记录', onPress: () => { setMoreOpen(false); setSearchOpen(true); } },
+              { label: '导出聊天记录', onPress: () => void handleExport() },
+              { label: '清空聊天记录', danger: true, onPress: handleClear },
+            ]}
+            onClose={() => setMoreOpen(false)}
+          />
+        ) : null}
 
         {toast ? (
           <View style={[styles.toast, { backgroundColor: theme.surface2, borderColor: theme.line }]}>

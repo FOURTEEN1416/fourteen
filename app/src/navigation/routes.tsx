@@ -38,6 +38,7 @@ import { AssetsScreen } from '../features/cast/AssetsScreen';
 import CharacterScreen from '../features/character';
 import CreateGroup from '../features/messages/CreateGroup';
 import DirectChat from '../features/messages/DirectChat';
+import ChatInfoScreen from '../features/messages/ChatInfoScreen';
 import GroupChat from '../features/messages/GroupChat';
 import LifeView from '../features/world/LifeView';
 import MeScreen from '../features/me';
@@ -90,6 +91,8 @@ export type RootStackParamList = {
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
   // /chat/:cid
   Chat: { cid: string };
+  // /chat/:cid/info（单聊「聊天信息」页，入口是顶栏唯一的「⋯」）
+  ChatInfo: { cid: string };
   // /group/:roomId
   Group: { roomId: string; name?: string };
   // /group/new
@@ -144,11 +147,12 @@ export type RootStackParamList = {
   SettingsAi: undefined;
   SettingsVoiceAi: undefined;
   SettingsDiagnostics: undefined;
-  SettingsFeedback: undefined;
   SettingsAbout: undefined;
   // /world/storyline、/world/bible
   WorldStoryline: undefined;
   WorldBible: undefined;
+  // 意见反馈支持预填（从聊天信息页「投诉」进来带类别与角色上下文）
+  SettingsFeedback: { kind?: string; content?: string } | undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -268,8 +272,48 @@ function DirectChatRoute({
       cid={cid}
       title={characterName(boot, cid)}
       onBack={() => navigation.goBack()}
+      onOpenInfo={() => navigation.navigate('ChatInfo', { cid })}
       onOpenCall={() => navigation.navigate('Call', { cid })}
       onOpenVideoCall={() => navigation.navigate('VideoCall', { cid })}
+    />
+  );
+}
+
+type ChatInfoNav = NativeStackNavigationProp<RootStackParamList, 'ChatInfo'>;
+
+/**
+ * 单聊「聊天信息」页（1.8.0）：顶栏「⋯」进入，条目全是本 App 真实能力，
+ * 没有一个空壳——通话走 Call / VideoCall，角色卡走 CastProfile，
+ * 记忆 / 知识 / 剧情线走各自已有页面，投诉走意见反馈并预填。
+ */
+function ChatInfoRoute({
+  route,
+  navigation,
+}: {
+  route: RouteProp<RootStackParamList, 'ChatInfo'>;
+  navigation: ChatInfoNav;
+}) {
+  const boot = useApp((s) => s.boot);
+  const { cid } = route.params;
+  const name = characterName(boot, cid);
+  return (
+    <ChatInfoScreen
+      kind="direct"
+      targetId={cid}
+      title={name}
+      onBack={() => navigation.goBack()}
+      onOpenProfile={(id) => navigation.navigate('CastProfile', { cid: id })}
+      onOpenCall={() => navigation.navigate('Call', { cid })}
+      onOpenVideoCall={() => navigation.navigate('VideoCall', { cid })}
+      onOpenMemory={() => navigation.navigate('MemoryBank')}
+      onOpenKnowledge={() => navigation.navigate('KnowledgeBase')}
+      onOpenStoryline={() => navigation.navigate('WorldStoryline')}
+      onComplain={() =>
+        navigation.navigate('SettingsFeedback', {
+          kind: 'complaint',
+          content: `关于「${name}」这段对话：`,
+        })
+      }
     />
   );
 }
@@ -422,7 +466,22 @@ const SettingsDevicesRoute = makeBackRoute(DevicesScreen);
 const SettingsAiRoute = makeBackRoute(AiSettingsScreen);
 const SettingsVoiceAiRoute = makeBackRoute(VoiceProviderScreen);
 const SettingsDiagnosticsRoute = makeBackRoute(DiagnosticsScreen);
-const SettingsFeedbackRoute = makeBackRoute(FeedbackScreen);
+// 反馈页支持预填参数（从聊天信息页「投诉」进来），所以单独写路由而不是 makeBackRoute
+function SettingsFeedbackRoute({
+  route,
+  navigation,
+}: {
+  route: RouteProp<RootStackParamList, 'SettingsFeedback'>;
+  navigation: AnyNav;
+}) {
+  return (
+    <FeedbackScreen
+      onBack={() => navigation.goBack()}
+      initialKind={route.params?.kind}
+      initialContent={route.params?.content}
+    />
+  );
+}
 const SettingsAboutRoute = makeBackRoute(AboutScreen);
 const NoticesRoute = makeBackRoute(NoticeCenterScreen);
 const SearchRoute = makeBackRoute(GlobalSearchScreen);
@@ -505,6 +564,7 @@ const linking: LinkingOptions<RootStackParamList> = {
       CreateGroup: 'group/new',
       Group: 'group/:roomId',
       Chat: 'chat/:cid',
+      ChatInfo: 'chat/:cid/info',
       Call: 'call/:cid',
       VideoCall: 'video-call/:cid',
       CastProfile: 'cast/:cid',
@@ -621,6 +681,7 @@ export function Routes({ status }: { status: SessionStatus }) {
           <>
             <Stack.Screen name="Main" component={MainTabs} />
             <Stack.Screen name="Chat" component={DirectChatRoute} />
+            <Stack.Screen name="ChatInfo" component={ChatInfoRoute} />
             <Stack.Screen name="Group" component={GroupChatRoute} />
             <Stack.Screen name="CreateGroup" component={CreateGroupRoute} />
             <Stack.Screen name="Call" component={CallRoute} />
