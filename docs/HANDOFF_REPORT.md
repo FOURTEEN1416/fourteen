@@ -4,6 +4,10 @@
 > 历史批次全过程见 `LOG.md`（唯一只追加不覆盖文件）；决策拍板见 `docs/DECISION_LEDGER.md`；删除见 `docs/DELETION_LOG.md`。
 > 2026-09-29 文档清理批：原五层历史快照与旧窗口（09-19/09-26）交接正文移除，信息由 `LOG.md` 与 git 历史承载。
 
+## 当前状态快照
+
+- **2026-12-18 · App/BFF 1.7.0 已部署生产 @ `7eef837`**：health `{"ok":true,"version":"1.7.0"}`。本批=全 App 去深色（仅 daylight/paper 纸间）、推理泄漏状态机 `utils/reply_sanitizer.py` + uid=70 脏行清洗（107 行 0 think 标记）、消息逐条头像、设置三功能（12 项插件开关真实运行时接线 / 记忆库事实+情景 / 知识库粘贴+URL 抓取+检索）、消息页「+」两项弹层、引路人对话式造人 + 可编辑设定卡、App/Web 功能差距审计、1.6.0 MOSS 文档收尾。门禁：`pytest tests/app_v1 tests/rules -q` **266 passed**；ruff 全过；App `tsc` 0、`jest` 11 suites/107 passed。APK `release/唯一的你-1.7.0.apk`（69,637,509 B，sha256 `8D90717438ECFA2F18A7951593B864E6F03365895AF116366CB9E26DB140315D`，versionCode 27），MuMu Android 15 实机验收截图 `shots/v170_01..v170_12`。限制见 `docs/app/2026-12-18-1.7.0-修复与设置能力.md` §6。以下旧快照保留作历史。
+
 ## 当前状态快照（2026-12-11：v1.77 代码减半 + 业务代码瘦身，生产 @ `d84860b` 已部署）
 
 - **代码状态（2026-12-11 业务代码瘦身批）**：生产 HEAD `d84860b`（已部署，本批验收通过）。tracked Python **206,637 → 66,900 行（-139,743 / 67.62%）**，299 文件；生产 **289 / 66,482 行**（从 95,383 降 **-30.30%**），`tests/rules` 8 / 190、`scripts` 2 / 228。做法：全仓删除空行/废话注释/docstring **29,192 行** + 删除零引用 `shisi/infrastructure` 仓储包、`shisi/core` 死契约、`vault.CollectLoop`、scheduler 不可达块与死参数。现役门禁 `python -m pytest tests -q` **23 passed**（规则 12 + 并行支付 11），`ruff` 0，应用工厂 210 操作 / 175 路径（含本地 payment 11）。

@@ -7,6 +7,36 @@
 
 ---
 
+## 2026-12-18 1.7.0 全 App 浅色、推理泄漏根治、逐条头像、设置三功能、引路人造人（App/BFF 1.7.0 · APK 27）
+
+- **代码 commit**：`7eef837`（feat(app-v1)：1.7.0…，69 文件 +6758/−1262），已 push `7b24ba3..7eef837` 并部署生产；`/api/app/v1/health` → `{"ok":true,"version":"1.7.0"}`。
+- **全 App 去深色**：`ThemeName='daylight'|'paper'`，物理删 `ink` 色板/分支/DARK palette；`appStore.normalizeTheme` 旧值回落 `daylight`；通话、视频通话、消息气泡/预览、朋友圈、设置、StatusBar 全浅色纸间。截图 `v170_01_home`、`v170_12_call`、`v170_05_settings`。
+- **推理泄漏根治**：新增 `utils/reply_sanitizer.py`（`ReasoningFilter` 状态机 + `clean_reasoning`），丢弃 `reasoning_content`、丢弃游离 `</think>` 前全部前缀、首个汉字前流式扣留英文前缀；接线 `llm_provider/{openai_compatible_provider,llm_gateway,multi_provider_gateway}.py`、`api/app_v1/routes_chat.py:793`、`routes_calls.py`、`my_character/persona_engine.py`；App `model.ts`/`useChatStream.ts`；`tests/app_v1/test_reasoning_guard.py` 16 例。生产 uid=70 `chat_history.id=6944` 已清洗（5,092 字符英文推理+`</think>`→17 字尾句），uid70 107 行 think 标记 0；备份 `/tmp/agf-reasoning-cleanup-20261218-192806/`。
+- **逐条头像**：`MessageBubble.tsx` 删除 10 处 `showAvatar ?` 门控，文本分段/图片/语音/视频/贴纸左右各有头像；`v170_11_chat` 实机连续两条回复各自带头像。
+- **设置三功能（真实后端）**：新增 `api/app_v1/routes_settings.py`（12 项插件目录 + PATCH，`app_settings.payload.plugins` 按用户隔离）、`routes_knowledge.py`（列表/粘贴≤1000字切块/httpx+BeautifulSoup 抓取/删/搜，拒绝私网与非 http(s)）、扩展 `routes_memories.py`（事实+情景合并/搜索/改/删/清空，情景按 `{uid}:` 严格归属）。运行时接线：`orchestrator/tool_gate.py` + `optimized_orchestrator.py` 工具表过滤与调度拒绝、`routes_modules.py` 关闭模块 403、`proactive/scheduler.py` 主动搭话开关、`prompt_builder.py` + `persona_service.py:195` 剧情线开关。App 新增 `PluginsScreen/MemoryBankScreen/KnowledgeBaseScreen` 与入口卡片。
+- **消息页「+」**：`PlusMenu.tsx` 仅「发起群聊」（`/group/new`）与「添加朋友」（`/character/new`）；`v170_02_plusmenu`。
+- **引路人造人**：后端 `POST /api/app/v1/characters/interview`（引路人 prompt、Pydantic 双重校验、`clean_reasoning`、ready/missing/summary）；App `InterviewChat/ChatBubble/GuideBadge/CharacterLiveCard/SettingEditor`，首条引路人气泡「聊一聊你心中的角色是什么样的」+关系 chips、实时设定卡、`+` 导入聊天记录/角色卡、ready 后现有 `previewCharacter`→可编辑设定卡→`createCharacter`。`v170_03_interview`。
+- **审计与文档**：`docs/app/2026-12-18-APP功能差距审计.md`（~530 行，顶部 1.7.0 进展注记）；1.6.0 MOSS 收尾见本文件 1.6.0 批次；契约 `docs/app/contracts/02-app-v1-rest.md` 新增端点 31–34 与 §6；交付文档 `docs/app/2026-12-18-1.7.0-修复与设置能力.md`。
+- **门禁（新鲜实跑）**：`pytest tests/app_v1 tests/rules -q` → **266 passed in 339.56s**（首次 265，改 sanitizer 后终跑 266）；改动 Python ruff All checks passed；`cd app && npx tsc --noEmit` 0；`npx jest --ci` **11 suites / 107 passed**。
+- **生产 API smoke（探针 uid=69）**：插件 12 项，weather 关→回读 false→开；note 写入→memories 查得 fact 1667→PATCH 回读已改→DELETE 再查空；知识文档入库→search 命中 score 1.7261→列表→删除 total_chunks=0；crawl example.com 200（1 块）→删除；interview 200/4,244ms 中文回复且 draft 抽齐林挽夏/大学同学/嘴硬但心软/说话很短/别烦我、ready=true；真实聊天 200/60,112ms 返回两条中文短气泡、可疑英文/think 0。
+- **MuMu 实机（Android 15，versionName=1.7.0 / versionCode=27）**：首页、+ 两项、引路人界面、设置三卡片、插件 12/12→11/12→12/12、记忆库真实 `事实 2 · 情景 0`、知识库实机抓 `https://example.com` 成功（1 块/1 来源）后删除回空态、聊天逐条头像、通话页浅色；截图 `shots/v170_01..v170_12`。
+- **APK**：`release/唯一的你-1.7.0.apk`，69,637,509 B，sha256 `8D90717438ECFA2F18A7951593B864E6F03365895AF116366CB9E26DB140315D`；`release/` 仍 gitignore 不入库。
+- **限制/未验证**：无标签纯英文自由独白仍无法靠标签语义删除（需生产继续观察）；12 项插件均 `configurable=false`（运行时无可消费的用户级工具参数，未造假配置框）；19 条历史 `session_17` 情景因无 owner 前缀被严格过滤隐藏；`use_storyline=True` 使有剧情配置角色主对话开始注入剧情线；知识进对话由单测断言上下文命中 + 生产检索命中，未逐字断言生产回复引用；MuMu 为虚拟设备且未完整点完「生成设定→保存新角色」；角色卡导入走既有 `importCharacter` 直接落库；生产 uid=20 `6810` 残留 `</think>` 未动；文档 LOG 为 B 档只 push GitHub 不上服务器。
+
+---
+
+## 2026-12-18 MOSS 主链路接入 1.6.0（图片/视频 VL 优先 + 语音 Live 主引擎，自动降级）
+
+- **commit**：`7b24ba3`（feat(moss)：图片/视频理解与语音通话接入 MOSS 主链路并自动降级 Agnes/旧链）。
+- **改动**：新增 `multimodal/moss_bridge.py`（开关 `MOSS_VISION_PRIMARY`/`MOSS_LIVE_PRIMARY`、VL 编排、Realtime 熔断冷却、Live 话轮引擎）；`api/app_v1/routes_chat.py` 图片/视频 MOSS-VL 优先，回落 Agnes 现行链；`api/app_v1/routes_calls.py` 语音通话 MOSS-Live 优先，回落旧 ASR→LLM→TTS 链；`tests/app_v1/test_moss_bridge.py` 16 例离线单测；`.env.example` 增 MOSS 环境变量占位。
+- **生产 smoke（provider=moss）**：图片 200 / 8,820 ms（`elapsed_ms=3929`）；视频 200 / 10,066 ms（`elapsed_ms=3672`）；`call_turn` 200 / 11,249 ms（`transcript="我们出去走走吧。"`、`reply="好呀，出去走走挺好的。"`、`mime=audio/mpeg`、`duration_ms=1896`、`audio_b64_len=10112`、`segments=1`、`live_elapsed_ms=9167`）；`turn/stream` 200 / 6,828 ms（`live_elapsed_ms=4751`、`total_ms=6814`）。
+- **降级链路（provider=fallback，缺 key 日志 `missing_api_key`）**：图片 4,434 ms；视频 16,193 ms；`call_turn` 15,260 ms（`asr_ms=725`）；`turn/stream` 36,381 ms（`segments=3`、`asr_ms=628`、`first_segment_ms=2920`）。MuMu 麦克风采不到宿主声音时录静音、超时回退旧链。
+- **门禁**：`tests/app_v1/test_moss_bridge.py` **16 passed**；全量 `pytest tests/app_v1 tests/rules -q` 由主控补跑确认 **222 passed**；ruff 全绿。
+- **限制/未验证**：非 WebRTC 媒体网关（视频通话=角色立绘/场景 + 本机摄像头小窗，不是端到端视频流）；MuMu 实机 MOSS 成功路径端到端尚未完成；VL-Realtime 服务端 `response_failed`/1011 走熔断，恢复后冷却结束自动放行；生产真实语音回环待验收。
+- **清理**：生产 `/tmp` 18 个一次性探测脚本/媒体已删除（未动生产代码 / `.env` / 数据库 / 日志）；本地 `%TEMP%` 同批 29 个探针产物已清理。
+
+---
+
 ## 2026-12-18 MOSS A/B 实测：VL-1.0 可用 / VL-Realtime 服务端报错 / Live-1.1 语音回环成功
 
 - **Key 接入**：`MOSS_API_KEY` 已写入本地与生产 `.env`（gitignored，不入库）。

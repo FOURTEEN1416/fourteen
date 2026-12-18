@@ -38,6 +38,17 @@
 | 28 | GET | `/me/settings` | 应用级偏好（主题/通知） | 本地+服务端 |
 | 29 | PUT | `/me/settings` | 改偏好 | — |
 | 30 | POST | `/me/consent` | 转协议 | `POST /api/auth/consent` |
+| 31 | GET | `/settings/plugins` | 当前用户插件/能力开关与目录 | `api.app_v1.store` + `config/modules` |
+| 31b | PATCH | `/settings/plugins/{plugin_id}` | 开关/配置单条插件（按用户隔离持久化） | 同上 |
+| 32 | GET | `/memories` | 记忆库（`kind=all|fact|episode`、`q` 搜索、`category` 过滤；事实+情景） | `user_facts` + `episodic_memory` |
+| 32b | PATCH/DELETE | `/memories/{memory_id}` | 改/删单条（情景用 `episode:<id>`） | 同上 |
+| 32c | DELETE | `/memories` | 清空当前用户全部活跃事实与情景记忆 | 同上 |
+| 33 | GET | `/knowledge` | 当前角色知识来源列表（真实索引） | `CharacterKnowledgeService` |
+| 33b | POST | `/knowledge/documents` | 粘贴文本入库（≤1000 字切块，`doc:<id>`） | 同上 |
+| 33c | POST | `/knowledge/crawl` | URL 抓取正文入库（公网 http/https，`url:<hash>`） | httpx + BeautifulSoup + 同上 |
+| 33d | DELETE | `/knowledge/sources/{source_id}` | 删除知识来源 | 同上 |
+| 33e | POST | `/knowledge/search` | 检索测试命中片段/来源/分数 | 同上 |
+| 34 | POST | `/characters/interview` | 引路人对话式角色访谈（LLM 真实返回 draft/ready/missing/summary） | 现有 LLM 主链 |
 
 > `cid` = `character_id`（URL 段，slug 化）。
 
@@ -178,14 +189,18 @@ POST /calls/{id}/turn {"text":"","media_id":"md_xxx","duration_ms":3200,"turn_in
 → {"reply":"刚弄完一版","transcript":"在忙吗","media_id":"md_xxx","media_duration_ms":3200,
    "audio_base64":"<首段>","mime":"audio/mpeg","duration_ms":2100,"emotion":"tired",
    "segments":[{"index":0,"text":"刚弄完一版","media_id":"md_yyy","mime":"audio/mpeg","duration_ms":2100,"audio_base64":"..."}],
-   "timings":{"asr_ms":900,"llm_first_token_ms":2500,"tts_first_ms":3200,"first_segment_ms":3800,"total_ms":6000}}
+   "provider":"moss|fallback",
+   "timings":{"asr_ms":900,"llm_first_token_ms":2500,"tts_first_ms":3200,"first_segment_ms":3800,"total_ms":6000,"live_elapsed_ms":9167}}
 ```
 
 - `mode` 支持 `audio` / `video`；`video=true` 表示视频通话会话，语音轮次链路与语音通话完全一致（视频画面为 App 端角色立绘/场景 + 本机摄像头画中画）。
-- 语音轮：App 本地 VAD 自动断句 → `POST /media/upload`（kind=voice）→ `call_id/turn/stream` 或 `call_id/turn` 带 `media_id`；服务端用常驻 ASR worker 转写为 `transcript` 并作为本轮用户文本进入编排（`message_type="voice"` + `voice_mode=True`，prompt 追加语音/通话口语规则），TTS 按 `style.plan_voice_segments` 逐段合成，每段单独落 `app_media`。
-- 文字轮（兜底）：`{"text":"在忙吗","turn_index":0}`，`transcript` 回原文，`media_id=null`。
+- 语音轮：App 本地 VAD 自动断句 → `POST /media/upload`（kind=voice）→ `call_id/turn/stream` 或 `call_id/turn` 带 `media_id`；服务端优先走 **MOSS-Live**（录音 → PCM16 16k 上行 → 收回复文本与 mp3 块，`reply_language=zh`、`scenario=normal`），失败/超时/空结果/非 completed 自动回落旧 ASR→LLM→TTS 链（`style.plan_voice_segments` 逐段合成，每段单独落 `app_media`）。
+- 文字轮（兜底）：`{"text":"在忙吗","turn_index":0}`，`transcript` 回原文，`media_id=null`；文字轮不走 MOSS-Live，保持现行 LLM 链。
 - `text` 与 `media_id` 至少一个非空，否则 422；通话已挂/不存在/超过 `turn_limit` 分别报错。
-- 同步 `timings`：`asr_ms`（含下载语音+ASR）、`llm_first_token_ms`（同步接口为整段 LLM 耗时）、`tts_first_ms`（TTS 总耗时）、`first_segment_ms`、`total_ms`。
+- 同步 `timings`：`asr_ms`（含下载语音+ASR；MOSS-Live 主链路为 0）、`llm_first_token_ms`（同步接口为整段 LLM 耗时；Live 链路记 Live 耗时）、`tts_first_ms`（TTS 总耗时；Live 链路记 Live 耗时）、`first_segment_ms`、`total_ms`、`live_elapsed_ms`（MOSS-Live 单轮耗时，仅 `provider=moss` 时有意义）。
+- `provider`：本轮实际回复引擎，`moss` = MOSS-Live 主链路，`fallback` = 旧 ASR→LLM→TTS 降级链；响应与流式 `done` 事件均带该字段。
+- **MOSS 降级口径**：缺 key / 401 / 403 / 429 / 5xx / 超时 / 空结果 / 状态非 completed，通话回落旧链、视觉回落 Agnes 现行链；错误日志只带 code/status_code，不含 key。环境变量开关（仅服务端）：`MOSS_LIVE_PRIMARY=0` 关闭 Live 主链路、`MOSS_VISION_PRIMARY=0` 关闭 VL 视觉主链路、`MOSS_RT_COOLDOWN_SECONDS`（Realtime 熔断冷却，默认 60）、`MOSS_LIVE_TIMEOUT_SECONDS`（Live 话轮超时，默认 20）。
+- VL-Realtime（连续帧画面理解）为预留入口：当前服务端 `response_failed`/1011，走短熔断直接降级，不阻塞通话、不刷错误日志；服务端恢复后冷却结束自动放行重试。
 
 **低延迟流式 `/calls/{id}/turn/stream`（1.6.0，`text/event-stream`）**：
 
@@ -193,7 +208,7 @@ POST /calls/{id}/turn {"text":"","media_id":"md_xxx","duration_ms":3200,"turn_in
 data: {"type":"transcript","text":"在忙吗","media_id":"md_xxx","media_duration_ms":3200,"timings":{"asr_ms":80}}
 data: {"type":"segment","index":0,"text":"刚弄完一版","media_id":"md_yyy","mime":"audio/mpeg","duration_ms":900,"audio_base64":"...","timings":{...}}
 data: {"type":"segment","index":1,"text":"你稍等我一下","media_id":"md_zzz","mime":"audio/mpeg","duration_ms":800,"audio_base64":"...","timings":{...}}
-data: {"type":"done","reply":"刚弄完一版。你稍等我一下","emotion":"tired","segments":[{"index":0,"text":"刚弄完一版","media_id":"md_yyy","mime":"audio/mpeg","duration_ms":900}, ...],"timings":{"asr_ms":80,"llm_first_token_ms":650,"tts_first_ms":910,"first_segment_ms":1120,"total_ms":1450}}
+data: {"type":"done","reply":"刚弄完一版。你稍等我一下","emotion":"tired","segments":[{"index":0,"text":"刚弄完一版","media_id":"md_yyy","mime":"audio/mpeg","duration_ms":900}, ...],"provider":"moss|fallback","timings":{"asr_ms":80,"llm_first_token_ms":650,"tts_first_ms":910,"first_segment_ms":1120,"total_ms":1450,"live_elapsed_ms":4751}}
 data: [DONE]
 ```
 
@@ -226,3 +241,34 @@ POST /chat/shisi/messages
 2. 失败 → 读快照进 READY，顶部横幅「离线 · 数据为 X 分钟前」；`features` 沿用快照。
 3. 回前台 → `POST /world/{cid}/settle` 补离线事件，再刷 bootstrap。
 4. 任何写操作离线 → 入待发队列（sqlite），恢复后按 `client_msg_id` 重放，幂等保证不重复。
+
+## 6. 1.7.0 新增契约（设置三域 + 对话式角色访谈 + 推理清洗）
+
+### 6.1 插件/能力设置
+- `GET /settings/plugins` → `{items:[{id,name,description,icon,category,enabled,configurable,config}], updated_at}`。
+- 目录与真实运行时能力一一对应：`weather`、`search`、`calendar`、`reminder`、`voice`、`storyline`、`proactive`，以及内置模块 `module_call`、`module_note`、`module_open_app`、`module_reminder`、`module_share`。
+- `PATCH /settings/plugins/{plugin_id}` body `{enabled?:bool, config?:object}` → `{item, updated:true}`；未知 id → 404。持久化在 `app_settings.payload.plugins`，按 `user_id` 隔离；未显式设置默认开启。
+- 生效路径：工具类开关过滤 `tool_gate.filter_tool_defs` / 调度入口拒绝；`module_*` 关闭时 `/modules/actions/{id}/run` 403；`storyline` 关闭时跳过剧情线注入；`proactive` 关闭时主动搭话调度跳过。当前无可按用户消费的参数，所有条目 `configurable=false`。
+
+### 6.2 记忆库（扩展）
+- `GET /memories?kind=all&q=&category=&limit=&offset=`（默认 `kind=fact` 保持旧行为）→ `{items:[{id,kind:'fact'|'episode',text,fact,category,confidence,created_at,source,editable}], total, counts:{facts,episodes}}`。情景记忆 id 为 `episode:<episode_id>`；事实与情景均按当前用户严格隔离。
+- `PATCH /memories/{memory_id}` body `{text?|fact?,category?,confidence?}` → `{updated,id}`；`DELETE /memories/{memory_id}` 单条删除（事实软删、情景物理删）；`DELETE /memories` 清空当前用户全部活跃事实+情景 → `{deleted:n}`；写操作需 `require_consent`。
+
+### 6.3 知识库 + 自抓取
+- `GET /knowledge?character_id=default` → `{character_id,total_chunks,sources:[{source_id,source,kind,title,url,count,preview}]}`。
+- `POST /knowledge/documents` body `{character_id,title,content}` → `{ok:true,source:{...},total_chunks}`（空标题/空内容 400）。
+- `POST /knowledge/crawl` body `{character_id,url}` → `{ok:true,source:{...},total_chunks}`；仅公网 http/https，拒绝 localhost/私网/内网域名，抓取失败 502；真实 HTTP + BeautifulSoup 提取标题/正文并切块入同一角色索引。
+- `DELETE /knowledge/sources/{source_id}?character_id=` → `{deleted,total_chunks}`；`POST /knowledge/search` body `{character_id,query,top_k?}` → `{hits:[{text,source,source_id,score}]}`。
+- 角色访问统一 `deps.character_card(character_id)`；入库索引与对话检索共用 `CharacterKnowledgeService` / `SourceStore`（`data/knowledge`），新知识即时可被对话检索命中。
+
+### 6.4 角色访谈
+- `POST /characters/interview` body `{character_id?, turns:[{role:'guide'|'user',text}], draft?:{name,relationship,description,personality,speaking_style,catchphrases,boundaries,world}}`
+- 响应 `{reply,draft:{同字段},ready,missing:[中文标签],summary:string|null}`；真实调用现有 LLM 主链并 Pydantic 双重校验；`ready` 条件至少 name/relationship/personality 且 speaking_style 或 catchphrases 非空；`ready=true` 返回复述 summary；非法 JSON/模型异常返回可重试错误（retryable），不把堆栈/思考/英文分析返回前端。
+- 清洗与语言纪律：provider（流式状态机 + 非流式）、路由出包/落库、App 端三层统一剥离 `reasoning_content`、`<think>` 块、未闭合 think 与游离 `</think>`（含无开标签的「英文推理 + `</think>` + 正文」前缀整体丢弃）；系统提示要求除非用户明确英文否则中文回复、不输出分析/推理/计划/思考标签。
+
+### 6.5 App 1.7.0 UI
+- 全 App 仅浅色纸间主题（daylight/paper），移除 ink 夜间主题与所有深色全屏弹层/页面；旧持久化 `ink` 启动归一化为 `daylight`。
+- 聊天气泡：所有消息分支（文本多气泡逐段、图片、语音、视频、贴纸、左右侧）每一条都显示头像；图片/视频全屏预览改浅色纸感。
+- 消息页「+」弹层仅两项：发起群聊 → `/group/new`；添加朋友 → `/character/new`。
+- 设置页新增入口：插件与能力、记忆库、知识库（真实 BFF 调用，无空壳）。
+- 角色创建页改为引路人对话式造人：首条气泡「聊一聊你心中的角色是什么样的」、关系快捷 chip、实时设定卡、`+` 导入聊天记录/导入角色卡、信息足够自动总结 +「生成她的设定」→ 可编辑设定卡 → 保存。

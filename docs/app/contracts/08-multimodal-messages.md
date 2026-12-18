@@ -82,16 +82,10 @@ App 端同时内置本地图（`app/assets/stickers/<id>.png`），优先本地�
 
 ### 服务端处理（真实链路）
 
-- `image`：读取 `app_media` 字节 → `build_attachments([b64])` → 作为 `attachments` 传入
-  `orch.process_message_stream(..., attachments=...)`（与微信通道同一视觉直传口径；
-  `multimodal.image.mode=off` 时退化为 `[图片]` 占位文本）。
+- `image`：读取 `app_media` 字节 → **优先 MOSS-VL-1.0**（提示词要求只描述实际可见的场景/人物/物品/文字/氛围，不推测、不脑补动作、不写剧情，≤120 字短句）；成功用 MOSS 描述文本入链，缺 key / 超时 / HTTP 错误 / 空结果 / 非 completed 回落现行 Agnes 直传链：`build_attachments([b64])` → `attachments` 传入 `orch.process_message_stream(...)`（与微信通道同一视觉直传口径；`multimodal.image.mode=off` 时退化为 `[图片]` 占位文本）。开关 `MOSS_VISION_PRIMARY=0` 关闭 VL 优先。
 - `voice`：读取音频 → 常驻 ASR 池/进程内单例转写（首次启动预热，见 §3.1） → 转写文本作为
   `text` 进入编排器；转写失败/未配置时文本为 `[语音消息，暂无法转文字]` 但仍回复。
-- `video`：ffmpeg 按时长均匀抽 5–8 帧（≤6s→5 帧、12s→7 帧、≥18s→8 帧，均匀取帧中心），
-  `asyncio.gather` 并发逐帧 `VisionHandler.process`；prompt 固定「这是视频按时间顺序抽取的第 i/n 帧。用不超过
-  22 个字的一句中文，只写这一帧里看得见的主体和动作；不要联系其它帧、不要写“相对上一帧”“无法对比/无法判断”之类的话，
-  不要猜剧情、不要分行」，清理编号/换行/套话前缀后截断 36 字；拼成 `[视频画面：按时间顺序 N 帧：1.…；2.…]`
-  作为文本进入编排器（失败则 `[视频消息]`）。上限：上传 ≤12 MiB；App 录制/选择 `videoMaxDuration=30s`。
+- `video`：**优先 MOSS-VL-1.0** 整视频理解（提示词要求按时间顺序只描述看得见的场景、人物动作和变化，不推测、不脑补没发生的动作、不写剧情，≤150 字短句）；输出沿用 `[视频画面：…]` 语义格式。失败/空结果/非 completed 回落现行 5–8 帧链：ffmpeg 按时长均匀抽帧（≤6s→5 帧、12s→7 帧、≥18s→8 帧，均匀取帧中心），`asyncio.gather` 并发逐帧 `VisionHandler.process`；prompt 固定「这是视频按时间顺序抽取的第 i/n 帧。用不超过 22 个字的一句中文，只写这一帧里看得见的主体和动作；不要联系其它帧、不要写“相对上一帧”“无法对比/无法判断”之类的话，不要猜剧情、不要分行」，清理编号/换行/套话前缀后截断 36 字；拼成 `[视频画面：按时间顺序 N 帧：1.…；2.…]` 作为文本进入编排器（失败则 `[视频消息]`）。开关 `MOSS_VISION_PRIMARY=0` 关闭 VL 优先。上限：上传 ≤12 MiB；App 录制/选择 `videoMaxDuration=30s`。
 - `sticker`：文本规范为 `[表情包：{label}]` 进入编排器，让她对人发的表情包作出自然回应。
 - 用户文本 / 媒体消息落上游 `chat_history` 的 `content` 采用上述语义文本（占位/转写），
   App 侧元数据（`message_type/media_id/sticker_id/duration_ms/voice_text/voice_segments`）落在
@@ -105,6 +99,15 @@ App 端同时内置本地图（`app/assets/stickers/<id>.png`），优先本地�
 - in-process 模式（`AGF_ASR_SUBPROCESS` 未开）也有 recognizer 单例缓存 `_LOCAL_RECOGNIZER_CACHE`，不重复加载模型。
 - `api/app_factory.py` 启动时后台 daemon 线程调用 `warm_asr`，生产 `.env` `AGF_ASR_SUBPROCESS=1` 时预拉起常驻 worker；
   首通通话不再等模型加载。
+
+### 3.2 MOSS 主链路与降级（1.6.0）
+
+- **视觉（图片/视频）**：MOSS-VL-1.0 为主链路，Agnes 现行链为降级兜底；失败口径见 §服务端处理 image/video。
+- **语音通话（`/calls/{id}/turn` 与 `/calls/{id}/turn/stream`）**：MOSS-Live-1.1 为主链路——录音文件转 16k 单声道 PCM16 上行，下行收用户转写 `transcript`、回复文本 `reply` 与 mp3 音频块；人设取角色卡 `name`/prompt/口语短句 instructions，`reply_language=zh`、`scenario=normal`。成功路径下行音频落 `app_media` 并写 `voice_segments` 元数据与历史消息，调用轮次/chat_history 行为与旧链一致。
+- **返回兼容字段**：`reply`、`transcript`、`media_id`、`media_duration_ms`、`audio_base64`、`mime`、`duration_ms`、`segments`（Live 主链路为单段）、`timings`；新增 `provider`（`moss` / `fallback`）与 `timings.live_elapsed_ms`（Live 单轮耗时）。流式 `done` 事件同样带 `provider`。
+- **降级口径**：缺 key / 401 / 403 / 429 / 5xx / 超时 / 空结果 / 状态非 completed，视觉→Agnes、通话→旧 ASR→LLM→TTS；错误日志只带 code/status_code，不含 key；Agnes 仍为 LLM 降级兜底，现有链不被破坏。
+- **环境变量开关（仅服务端，禁止进客户端/仓库/日志）**：`MOSS_VISION_PRIMARY`（默认 `1`，`0`/`false`/`off` 关闭 VL 视觉优先）、`MOSS_LIVE_PRIMARY`（默认 `1`，关闭 Live 通话优先）、`MOSS_RT_COOLDOWN_SECONDS`（Realtime 熔断冷却，默认 60）、`MOSS_LIVE_TIMEOUT_SECONDS`（Live 话轮超时，默认 20）。
+- **VL-Realtime 预留入口**：连续帧画面理解在熔断放行时走 `MossVLRealtimeClient`；当前服务端 `response_failed`/1011，短熔断直接降级现行画面理解链，不阻塞通话、不刷错误日志，恢复后冷却结束自动放行重试。
 
 ### 她的回复：语音与表情包
 
