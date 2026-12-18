@@ -25,17 +25,29 @@ export interface VadState {
   silentMs: number;
   /** 本轮是否已经出现过人声 */
   hasSpoken: boolean;
+  /** 环境底噪估计（dB）：首帧采样初始化，只在静音时向下修正；阈值随之上浮，避免恒定底噪被当人声 */
+  noiseFloorDb?: number | null;
 }
 
 export type VadDecision = 'continue' | 'stop' | 'reset';
 
 export function freshVadState(now: number): VadState {
-  return { startedAt: now, speakingMs: 0, silentMs: 0, hasSpoken: false };
+  return { startedAt: now, speakingMs: 0, silentMs: 0, hasSpoken: false, noiseFloorDb: null };
+}
+
+/** 动态人声阈值：底噪高（如模拟器/嘈杂环境）时把阈值抬到底噪 +6dB，安静环境仍用 -36dB */
+export function voiceThresholdDb(noiseFloorDb?: number | null): number {
+  if (typeof noiseFloorDb !== 'number' || !Number.isFinite(noiseFloorDb)) return VAD_THRESHOLD_DB;
+  return Math.min(-18, Math.max(VAD_THRESHOLD_DB, noiseFloorDb + 6));
 }
 
 /** metering 是否达到人声水平；缺失（未开 metering / 平台不支持）按无声处理 */
-export function meteringIsVoice(metering: number | undefined | null): boolean {
-  return typeof metering === 'number' && Number.isFinite(metering) && metering > VAD_THRESHOLD_DB;
+export function meteringIsVoice(metering: number | undefined | null, noiseFloorDb?: number | null): boolean {
+  return (
+    typeof metering === 'number' &&
+    Number.isFinite(metering) &&
+    metering > voiceThresholdDb(noiseFloorDb)
+  );
 }
 
 /**
@@ -51,12 +63,20 @@ export function vadStep(
   now: number,
   intervalMs: number,
 ): { state: VadState; decision: VadDecision } {
-  const voice = meteringIsVoice(metering);
+  const finite = typeof metering === 'number' && Number.isFinite(metering);
+  const level = finite ? (metering as number) : null;
+  const prevFloor = typeof prev.noiseFloorDb === 'number' ? prev.noiseFloorDb : null;
+  const baseFloor = level !== null && prevFloor === null ? level : prevFloor;
+  const voice = level !== null && meteringIsVoice(level, baseFloor);
+  const noiseFloorDb = !voice && level !== null && baseFloor !== null
+    ? Math.min(baseFloor, level)
+    : baseFloor;
   const next: VadState = {
     startedAt: prev.startedAt,
     speakingMs: prev.speakingMs + (voice ? intervalMs : 0),
     silentMs: voice ? 0 : prev.silentMs + intervalMs,
     hasSpoken: prev.hasSpoken || voice,
+    noiseFloorDb,
   };
   const durationMs = now - prev.startedAt;
 

@@ -51,11 +51,41 @@ describe('vadStep 决策', () => {
   });
 
   it('累积状态随有声 / 静音推进', () => {
-    const first = vadStep({ startedAt: 0, speakingMs: 0, silentMs: 0, hasSpoken: false }, -20, 120, 120);
+    const first = vadStep(
+      { startedAt: 0, speakingMs: 0, silentMs: 0, hasSpoken: false, noiseFloorDb: -45 },
+      -20,
+      120,
+      120,
+    );
     expect(first.state.speakingMs).toBe(120);
     expect(first.state.hasSpoken).toBe(true);
     const second = vadStep(first.state, -40, 240, 120);
     expect(second.state.silentMs).toBe(120);
+  });
+
+  it('恒定高底噪（-30dB）不误判人声，突然变响（-10dB）才判有声并可成句', () => {
+    let s: VadState = { startedAt: 0, speakingMs: 0, silentMs: 0, hasSpoken: false, noiseFloorDb: null };
+    s = vadStep(s, -30, 120, 120).state;
+    expect(s.noiseFloorDb).toBe(-30);
+    expect(s.hasSpoken).toBe(false);
+    // 连续底噪：不应判成说话，12s 后重置
+    s = vadStep(s, -30, 12_000, 120).state;
+    expect(s.hasSpoken).toBe(false);
+    // 说话开始
+    s = vadStep(s, -10, 12_120, 120).state;
+    expect(s.hasSpoken).toBe(true);
+    expect(s.speakingMs).toBe(120);
+    s = vadStep(s, -10, 12_240, 120).state;
+    s = vadStep(s, -10, 12_360, 120).state;
+    expect(s.speakingMs).toBe(360);
+    // 回到 -30 底噪，持续 700ms → stop
+    let decision = 'continue';
+    for (let t = 12_480; t <= 13_200; t += 120) {
+      const r = vadStep(s, -30, t, 120);
+      s = r.state;
+      decision = r.decision;
+    }
+    expect(decision).toBe('stop');
   });
 });
 
