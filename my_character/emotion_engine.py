@@ -397,6 +397,16 @@ class EmotionEngine:
         return self._total_chats
     def analyze(self, message: str, context: str = "") -> CompoundEmotionalState:
         new_state = self._classify(message, context)
+        return self._apply_analyzed_state(message, new_state)
+
+    def analyze_fast(self, message: str, context: str = "") -> CompoundEmotionalState:
+        """规则分类快路径（通话/语音实时场景用：跳过 LLM 情绪分类，避免额外 2s 等待）。"""
+        new_state = self._rule_classify(message)
+        return self._apply_analyzed_state(message, new_state)
+
+    def _apply_analyzed_state(
+        self, message: str, new_state: CompoundEmotionalState
+    ) -> CompoundEmotionalState:
         allowed, intermediate = self._guard.check_transition(
             self._state.primary_emotion, new_state.primary_emotion
         )

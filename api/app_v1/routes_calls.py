@@ -49,6 +49,8 @@ TURN_LIMIT = 60
 _HARD_BREAKS = set("。！？!?；;…\n")
 _SOFT_BREAKS = set("，,、：:")
 _CLOSERS = set("”’」』）)\"")
+_OPEN_BRACKETS = set("（(【[「『《<")
+_CLOSE_BRACKETS = set("）)】]」』》>")
 
 
 def _call_id() -> str:
@@ -88,25 +90,32 @@ async def _validated_call_body(
 
 
 def _take_stream_piece(pending: str, *, force: bool = False) -> tuple[str, str]:
-    """从流式 token 缓冲切出最早可朗读的一段（优先句末标点，其次软停顿/长度上限）。"""
+    """从流式 token 缓冲切出最早可朗读的一段（句末标点优先，其次逗号等口语停顿）。
+
+    按完整小句切（不硬切 18 字），让首段 TTS 尽早开始且不把词拦腰截断；
+    超长无标点缓冲才在 30 字处兜底硬切。
+    """
     if not pending:
         return "", ""
+    depth = 0
     for i, ch in enumerate(pending):
-        if ch in _HARD_BREAKS:
+        if ch in _OPEN_BRACKETS:
+            depth += 1
+            continue
+        if ch in _CLOSE_BRACKETS:
+            depth = max(0, depth - 1)
+            continue
+        if depth > 0:
+            continue
+        if ch in _HARD_BREAKS or (ch in _SOFT_BREAKS and i >= 5):
             end = i + 1
             while end < len(pending) and pending[end] in _CLOSERS:
                 end += 1
             return pending[:end], pending[end:]
     if force:
         return pending, ""
-    if len(pending) >= 22:
-        for i in range(min(len(pending) - 1, 20), 9, -1):
-            if pending[i] in _SOFT_BREAKS:
-                end = i + 1
-                while end < len(pending) and pending[end] in _CLOSERS:
-                    end += 1
-                return pending[:end], pending[end:]
-        return pending[:18], pending[18:]
+    if len(pending) >= 42:
+        return pending[:30], pending[30:]
     return "", pending
 
 

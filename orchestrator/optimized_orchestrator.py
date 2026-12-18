@@ -970,6 +970,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         voice_mode: bool = False,
     ) -> dict[str, Any]:
         pe = self.components.get("persona_extractor")
+        _prepare_t0 = time.perf_counter()
         from persona_extractor.fusion import profile_scope
         effective_user_id = profile_scope(character_id, session_id)
         turn_reply_mode = (
@@ -985,13 +986,21 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         )
         tasks: dict[str, Any] = {}
         if pe is not None:
-            async def _persona_task():
-                recent = await recent_task
-                return await pe.process_message(
-                    message=user_msg_clean,
-                    context=recent,
-                    user_id=effective_user_id,
-                )
+            if voice_mode:
+                # 通话/语音实时场景：不阻塞等待人格 LLM 检测（PADO 多次判别 2–4s），直接用已缓存画像
+                async def _persona_task():
+                    try:
+                        return pe._get_enhancement(effective_user_id)  # type: ignore[attr-defined]
+                    except Exception:  # noqa: BLE001
+                        return ""
+            else:
+                async def _persona_task():
+                    recent = await recent_task
+                    return await pe.process_message(
+                        message=user_msg_clean,
+                        context=recent,
+                        user_id=effective_user_id,
+                    )
             tasks["persona"] = _persona_task()
         active_emotion_engine = self._get_request_emotion_engine(
             session_id,
@@ -1000,6 +1009,12 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         )
         async def _emotion_task():
             recent = await recent_task
+            if voice_mode and hasattr(active_emotion_engine, "analyze_fast"):
+                # 通话快路径：规则情绪分类，跳过 LLM 情绪分类（省 ~2s）
+                return await asyncio.to_thread(
+                    active_emotion_engine.analyze_fast,
+                    user_msg_clean, recent,
+                )
             return await asyncio.to_thread(
                 active_emotion_engine.analyze,
                 user_msg_clean, recent,
@@ -1429,6 +1444,11 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             )
         except Exception as e:  # noqa: BLE001
             logger.debug("提示词规模埋点失败（忽略）: %s", e)
+        if voice_mode:
+            logger.info(
+                "[voice_prepare] prepare_ms=%d persona=fast emotion=rule",
+                int((time.perf_counter() - _prepare_t0) * 1000),
+            )
         return {
             "emotion_state": emotion_state,
             "system_prompt": system_prompt,
