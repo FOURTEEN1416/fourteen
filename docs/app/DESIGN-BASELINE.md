@@ -1,8 +1,8 @@
 # 《唯一的你》App 设计基线（已验收 · 不可回退）
 
 > 本文是 App（`app/`，Expo React Native + TypeScript）**已验收、不可回退**的设计基线与改动纪律。
-> 代码锚点：main HEAD `994cdde`（文档）；**通话记录物理删除批次**（工作树，尚未 commit）——`CallHistoryScreen` / `CallDetailScreen` / `store_v18_calls.py` / `test_app_call_log_v18.py` 及 `calls` 路由、深链、API 类型全部移除。
-> commit 序列：`1f2aa8a`（1.8.0 全量）→ `ec64957`（内置角色音色 + alert/background 数据层）→ `c59c175`（单聊聊天信息页）→ `8db40d7`（消息列表页回退 + 设置页收藏入口）→ `72d2f0f`（文档）→ `994cdde`（基线同步）→ 通话记录删除批次（未 commit）。版本 `app/app.json:5` = `1.8.0`。
+> 代码锚点：main HEAD **`645b46d`**（通话记录整体下线批次，已 push `origin/main` 并部署生产）——`CallHistoryScreen` / `CallDetailScreen` / `store_v18_calls.py` / `test_app_call_log_v18.py` 及 `calls` 路由、深链、API 类型全部移除。
+> commit 序列：`1f2aa8a`（1.8.0 全量）→ `ec64957`（内置角色音色 + alert/background 数据层）→ `c59c175`（单聊聊天信息页）→ `8db40d7`（消息列表页回退 + 设置页收藏入口）→ `72d2f0f`（文档）→ `994cdde`（基线同步）→ `b07170e`（应用锁回前台修复）→ `645b46d`（通话记录整体下线，已部署生产）。版本 `app/app.json:5` = `1.8.0`。
 > 配套纪律文件：`docs/app/CHANGE-DISCIPLINE.md`（变更流程、回归页清单、报告单格式）。
 >
 > 证据口径：下文每条 `file:line` 均已逐行读代码核对；区分「已读代码确认」与「待验证」。注释 / docstring / 文件名 / grep 命中不作为结论依据。
@@ -172,7 +172,7 @@
 
 ### k. 通话记录 / 通话历史 / 重拨 = 明确不做（用户裁决 2026-12-18）
 
-**已读代码确认（通话记录删除批次，工作树未 commit）。**
+**已读代码确认（已随 `645b46d` 提交并部署生产）。**
 
 - 裁决：通话记录（历史列表、详情、重拨）**整体不做，不是搬家**。任何窗口**不得**把它加回消息列表页、设置页或任何入口。
 - 已物理删除：
