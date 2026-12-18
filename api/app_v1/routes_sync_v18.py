@@ -28,6 +28,10 @@ class ThreadPrefsBody(BaseModel):
     pinned: bool | None = None
     muted: bool | None = None
     draft: str | None = Field(None, max_length=2000)
+    # 线程级「提醒」开关（新消息要不要弹提醒）；不给则保留服务端现值，新建行默认开。
+    alert: bool | None = None
+    # 聊天背景预设 id（浅色纸感）；空串表示回到默认纸面。
+    background: str | None = Field(None, max_length=32)
     # 客户端本地时间戳（秒）；不传则服务端按当前时间记。LWW 以它为准。
     updated_at: int | None = Field(None, ge=0)
 
@@ -70,6 +74,8 @@ async def put_thread_prefs(
         pinned=body.pinned,
         muted=body.muted,
         draft=body.draft,
+        alert=body.alert,
+        background=body.background,
         updated_at=body.updated_at,
     )
     return {"thread": merged}

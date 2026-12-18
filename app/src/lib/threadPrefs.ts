@@ -11,6 +11,10 @@ export interface ThreadPref {
   pinned: boolean;
   muted: boolean;
   hidden: boolean;
+  /** 线程级提醒：新消息要不要弹提醒（与全局推送开关分开，默认开）。 */
+  alert: boolean;
+  /** 聊天背景预设 id（浅色纸感）；空串＝默认纸面。 */
+  background: string;
 }
 
 export type PrefsMap = Record<string, ThreadPref>;
@@ -72,9 +76,22 @@ async function getDb(): Promise<SqlDb | null> {
            pinned INTEGER NOT NULL DEFAULT 0,
            muted INTEGER NOT NULL DEFAULT 0,
            hidden INTEGER NOT NULL DEFAULT 0,
+           alert INTEGER NOT NULL DEFAULT 1,
+           background TEXT NOT NULL DEFAULT '',
            updated_at INTEGER NOT NULL DEFAULT 0
          )`,
       );
+      // 1.8.0 老库补列：提醒 / 聊天背景（幂等，已存在时忽略错误）
+      for (const ddl of [
+        `ALTER TABLE ${TABLE} ADD COLUMN alert INTEGER NOT NULL DEFAULT 1`,
+        `ALTER TABLE ${TABLE} ADD COLUMN background TEXT NOT NULL DEFAULT ''`,
+      ]) {
+        try {
+          await db.execAsync(ddl);
+        } catch {
+          /* 列已存在 */
+        }
+      }
       return db;
     } catch {
       return null;
@@ -86,22 +103,31 @@ async function getDb(): Promise<SqlDb | null> {
 /** 读全部偏好；原生走 sqlite，Web（或 sqlite 不可用）走 localStorage。 */
 export async function loadPrefs(): Promise<PrefsMap> {
   const db = await getDb();
-  if (!db) return readLS();
+  if (!db) {
+    const ls = readLS();
+    cache = { ...(cache ?? {}), ...ls };
+    return ls;
+  }
   try {
     const rows = await db.getAllAsync<{
       thread_id: string;
       pinned: number;
       muted: number;
       hidden: number;
-    }>(`SELECT thread_id, pinned, muted, hidden FROM ${TABLE}`);
+      alert: number;
+      background: string;
+    }>(`SELECT thread_id, pinned, muted, hidden, alert, background FROM ${TABLE}`);
     const out: PrefsMap = {};
     for (const r of rows) {
-      out[r.thread_id] = {
+      out[r.thread_id] = normalizePref({
         pinned: Boolean(r.pinned),
         muted: Boolean(r.muted),
         hidden: Boolean(r.hidden),
-      };
+        alert: r.alert === undefined || r.alert === null ? true : Boolean(r.alert),
+        background: r.background ?? '',
+      });
     }
+    cache = { ...(cache ?? {}), ...out };
     // 原生库为空但本地存过（例如旧版本/降级期）：迁移一次
     if (rows.length === 0) {
       const ls = readLS();
@@ -113,14 +139,17 @@ export async function loadPrefs(): Promise<PrefsMap> {
     }
     return out;
   } catch {
-    return readLS();
+    const ls = readLS();
+    cache = { ...(cache ?? {}), ...ls };
+    return ls;
   }
 }
 
 /** 写一条偏好（部分字段），返回写入后的完整值。 */
 export async function setPref(threadId: string, patch: Partial<ThreadPref>): Promise<ThreadPref> {
-  const current = (await loadPrefs())[threadId] ?? { pinned: false, muted: false, hidden: false };
+  const current = normalizePref((cache?.[threadId] ?? (await loadPrefs())[threadId]) ?? undefined);
   const next: ThreadPref = { ...current, ...patch };
+  cache = { ...(cache ?? {}), [threadId]: next };
   const db = await getDb();
   if (!db) {
     const map = readLS();
@@ -130,15 +159,18 @@ export async function setPref(threadId: string, patch: Partial<ThreadPref>): Pro
   }
   try {
     await db.runAsync(
-      `INSERT INTO ${TABLE} (thread_id, pinned, muted, hidden, updated_at)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO ${TABLE} (thread_id, pinned, muted, hidden, alert, background, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(thread_id) DO UPDATE SET
          pinned = excluded.pinned, muted = excluded.muted,
-         hidden = excluded.hidden, updated_at = excluded.updated_at`,
+         hidden = excluded.hidden, alert = excluded.alert,
+         background = excluded.background, updated_at = excluded.updated_at`,
       threadId,
       next.pinned ? 1 : 0,
       next.muted ? 1 : 0,
       next.hidden ? 1 : 0,
+      next.alert ? 1 : 0,
+      next.background,
       Date.now(),
     );
   } catch {
@@ -151,6 +183,11 @@ export async function setPref(threadId: string, patch: Partial<ThreadPref>): Pro
 
 /** 清掉一条偏好（恢复默认）。 */
 export async function clearPref(threadId: string): Promise<void> {
+  if (cache) {
+    const next = { ...cache };
+    delete next[threadId];
+    cache = next;
+  }
   const db = await getDb();
   if (!db) {
     const map = readLS();
@@ -167,4 +204,36 @@ export async function clearPref(threadId: string): Promise<void> {
   }
 }
 
-export const DEFAULT_PREF: ThreadPref = { pinned: false, muted: false, hidden: false };
+export const DEFAULT_PREF: ThreadPref = {
+  pinned: false,
+  muted: false,
+  hidden: false,
+  alert: true,
+  background: '',
+};
+
+/** 进程内镜像：通知 Handler / 聊天背景这类同步读取场景用，异步加载时刷新。 */
+let cache: PrefsMap | null = null;
+
+function normalizePref(raw: Partial<ThreadPref> | undefined | null): ThreadPref {
+  const base = raw ?? {};
+  return {
+    pinned: Boolean(base.pinned),
+    muted: Boolean(base.muted),
+    hidden: Boolean(base.hidden),
+    alert: base.alert === undefined ? true : Boolean(base.alert),
+    background: typeof base.background === 'string' ? base.background : '',
+  };
+}
+
+/** 同步读取一条偏好（未加载时返回默认值，不阻塞调用方）。 */
+export function getPrefSync(threadId: string): ThreadPref {
+  if (!threadId) return DEFAULT_PREF;
+  const hit = cache?.[threadId];
+  return hit ? hit : DEFAULT_PREF;
+}
+
+/** 把已加载的偏好灌进进程内镜像（bootstrap / 同步合并后调用）。 */
+export function primePrefs(map: PrefsMap): void {
+  cache = { ...(cache ?? {}), ...map };
+}

@@ -67,6 +67,8 @@ def test_thread_prefs_write_read_and_lww_merge() -> None:
                 "pinned": True,
                 "muted": False,
                 "draft": "草稿一",
+                "alert": True,
+                "background": "",
                 "updated_at": 1000,
             }
 
@@ -98,6 +100,50 @@ def test_thread_prefs_write_read_and_lww_merge() -> None:
             assert t3["pinned"] is True
             assert t3["draft"] == "草稿二"
             assert t3["updated_at"] == 2000
+
+    asyncio.run(_run())
+
+
+def test_thread_prefs_alert_and_background_roundtrip() -> None:
+    """提醒 / 聊天背景：新建行默认提醒开、背景空；写入后回读一致，未传字段保留。"""
+
+    async def _run() -> None:
+        async with await _client() as c:
+            reg = await _register(c)
+            headers = _auth(reg["access_token"])
+
+            first = await c.put(
+                f"{API_PREFIX}/sync/threads/chat:default",
+                headers=headers,
+                json={"alert": False, "background": "warm", "updated_at": 1000},
+            )
+            assert first.status_code == 200, first.text
+            t = first.json()["thread"]
+            assert t["alert"] is False
+            assert t["background"] == "warm"
+            # 未传 pinned / muted / draft：默认关闭与空草稿
+            assert t["pinned"] is False and t["muted"] is False and t["draft"] == ""
+
+            # 只改置顶：提醒与背景保留
+            second = await c.put(
+                f"{API_PREFIX}/sync/threads/chat:default",
+                headers=headers,
+                json={"pinned": True, "updated_at": 2000},
+            )
+            t2 = second.json()["thread"]
+            assert t2["pinned"] is True
+            assert t2["alert"] is False
+            assert t2["background"] == "warm"
+
+            # 恢复默认背景（空串）与提醒开
+            third = await c.put(
+                f"{API_PREFIX}/sync/threads/chat:default",
+                headers=headers,
+                json={"alert": True, "background": "", "updated_at": 3000},
+            )
+            t3 = third.json()["thread"]
+            assert t3["alert"] is True
+            assert t3["background"] == ""
 
     asyncio.run(_run())
 

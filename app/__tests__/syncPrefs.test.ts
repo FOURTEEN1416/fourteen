@@ -25,18 +25,25 @@ afterEach(() => {
 describe('mergeLWW', () => {
   it('远端时间戳更新时覆盖本地（含草稿）', () => {
     const local = {
-      t1: { pinned: true, muted: false, draft: '本地草稿', updated_at: 100 },
+      t1: { pinned: true, muted: false, draft: '本地草稿', alert: true, background: '', updated_at: 100 },
     };
     const remote = [
       { thread_id: 't1', pinned: false, muted: true, draft: '远端草稿', updated_at: 200 },
     ];
     const out = mergeLWW(local, remote);
-    expect(out.t1).toEqual({ pinned: false, muted: true, draft: '远端草稿', updated_at: 200 });
+    expect(out.t1).toEqual({
+      pinned: false,
+      muted: true,
+      draft: '远端草稿',
+      alert: true,
+      background: '',
+      updated_at: 200,
+    });
   });
 
   it('本地更新的条目保留，不被远端旧值清掉', () => {
     const local = {
-      t1: { pinned: true, muted: false, draft: '新草稿', updated_at: 300 },
+      t1: { pinned: true, muted: false, draft: '新草稿', alert: true, background: '', updated_at: 300 },
     };
     const remote = [
       { thread_id: 't1', pinned: false, muted: false, draft: '旧草稿', updated_at: 100 },
@@ -48,7 +55,7 @@ describe('mergeLWW', () => {
 
   it('远端缺失的本地条目不删除；空远端回退本地', () => {
     const local = {
-      t1: { pinned: false, muted: true, draft: '孤本条', updated_at: 50 },
+      t1: { pinned: false, muted: true, draft: '孤本条', alert: true, background: '', updated_at: 50 },
     };
     expect(mergeLWW(local, [])).toEqual(local);
   });

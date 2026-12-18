@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS app_v18_thread_prefs(
   pinned INTEGER NOT NULL DEFAULT 0,
   muted INTEGER NOT NULL DEFAULT 0,
   draft TEXT NOT NULL DEFAULT '',
+  alert INTEGER NOT NULL DEFAULT 1,
+  background TEXT NOT NULL DEFAULT '',
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, thread_id)
 );
@@ -53,6 +55,16 @@ def _ensure() -> None:
         with sqlite3.connect(store.db_path(), timeout=10.0) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
+            # 老库补列（1.8.0 新增「提醒」「聊天背景」）：幂等
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(app_v18_thread_prefs)")}
+            if "alert" not in cols:
+                conn.execute(
+                    "ALTER TABLE app_v18_thread_prefs ADD COLUMN alert INTEGER NOT NULL DEFAULT 1"
+                )
+            if "background" not in cols:
+                conn.execute(
+                    "ALTER TABLE app_v18_thread_prefs ADD COLUMN background TEXT NOT NULL DEFAULT ''"
+                )
             conn.commit()
         _DB_INIT.add(key)
 
@@ -76,6 +88,8 @@ def _thread_dict(row: sqlite3.Row) -> dict[str, Any]:
         "pinned": bool(row["pinned"]),
         "muted": bool(row["muted"]),
         "draft": str(row["draft"]),
+        "alert": bool(row["alert"]),
+        "background": str(row["background"]),
         "updated_at": int(row["updated_at"]),
     }
 
@@ -105,6 +119,8 @@ def upsert_thread_pref(
     pinned: bool | None,
     muted: bool | None,
     draft: str | None,
+    alert: bool | None = None,
+    background: str | None = None,
     updated_at: int | None,
 ) -> dict[str, Any]:
     """LWW 合并写入；未传字段保留原值，陈旧写（ts ≤ 服务端 ts）原样保留。"""
@@ -120,14 +136,24 @@ def upsert_thread_pref(
         old_pinned = None if row is None else bool(row["pinned"])
         old_muted = None if row is None else bool(row["muted"])
         old_draft = None if row is None else str(row["draft"])
+        old_alert = None if row is None else bool(row["alert"])
+        old_background = None if row is None else str(row["background"])
         final_pinned = bool(old_pinned) if pinned is None else bool(pinned)
         final_muted = bool(old_muted) if muted is None else bool(muted)
-        final_draft = str(old_draft) if draft is None else str(draft)
+        final_draft = str(old_draft or "") if draft is None else str(draft)
+        final_alert = True if (old_alert is None and alert is None) else (
+            bool(old_alert) if alert is None else bool(alert)
+        )
+        final_background = (
+            (old_background or "") if background is None else str(background)
+        )
 
         conn.execute(
-            "INSERT INTO app_v18_thread_prefs(user_id,thread_id,pinned,muted,draft,updated_at) "
-            "VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,thread_id) DO UPDATE SET "
+            "INSERT INTO app_v18_thread_prefs"
+            "(user_id,thread_id,pinned,muted,draft,alert,background,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,thread_id) DO UPDATE SET "
             "pinned=excluded.pinned,muted=excluded.muted,draft=excluded.draft,"
+            "alert=excluded.alert,background=excluded.background,"
             "updated_at=excluded.updated_at",
             (
                 user_id,
@@ -135,6 +161,8 @@ def upsert_thread_pref(
                 int(final_pinned),
                 int(final_muted),
                 final_draft,
+                int(final_alert),
+                final_background,
                 ts,
             ),
         )

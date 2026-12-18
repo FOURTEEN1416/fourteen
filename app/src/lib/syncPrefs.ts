@@ -15,7 +15,7 @@
 import { Platform } from 'react-native';
 
 import { request } from '../api/client';
-import { setPref } from './threadPrefs';
+import { primePrefs, setPref } from './threadPrefs';
 
 const V1 = '/api/app/v1';
 
@@ -26,6 +26,10 @@ export interface ServerThreadPref {
   pinned: boolean;
   muted: boolean;
   draft?: string | null;
+  /** 线程级提醒开关（默认开） */
+  alert?: boolean;
+  /** 聊天背景预设 id（空串＝默认纸面） */
+  background?: string;
   updated_at: number;
 }
 
@@ -33,6 +37,8 @@ export interface LocalPrefRow {
   pinned: boolean;
   muted: boolean;
   draft: string;
+  alert: boolean;
+  background: string;
   updated_at: number;
 }
 
@@ -102,9 +108,21 @@ async function getDb(): Promise<SqlDb | null> {
            pinned INTEGER NOT NULL DEFAULT 0,
            muted INTEGER NOT NULL DEFAULT 0,
            draft TEXT NOT NULL DEFAULT '',
+           alert INTEGER NOT NULL DEFAULT 1,
+           background TEXT NOT NULL DEFAULT '',
            updated_at INTEGER NOT NULL DEFAULT 0
          )`,
       );
+      for (const ddl of [
+        `ALTER TABLE ${TABLE} ADD COLUMN alert INTEGER NOT NULL DEFAULT 1`,
+        `ALTER TABLE ${TABLE} ADD COLUMN background TEXT NOT NULL DEFAULT ''`,
+      ]) {
+        try {
+          await db.execAsync(ddl);
+        } catch {
+          /* 列已存在 */
+        }
+      }
       await db.execAsync(
         `CREATE TABLE IF NOT EXISTS ${AVATAR_TABLE} (
            character_id TEXT PRIMARY KEY NOT NULL,
@@ -130,14 +148,18 @@ export async function loadLocalMirror(): Promise<PrefMirror> {
       pinned: number;
       muted: number;
       draft: string;
+      alert: number;
+      background: string;
       updated_at: number;
-    }>(`SELECT thread_id, pinned, muted, draft, updated_at FROM ${TABLE}`);
+    }>(`SELECT thread_id, pinned, muted, draft, alert, background, updated_at FROM ${TABLE}`);
     const out: PrefMirror = {};
     for (const r of rows) {
       out[r.thread_id] = {
         pinned: Boolean(r.pinned),
         muted: Boolean(r.muted),
         draft: r.draft ?? '',
+        alert: r.alert === undefined || r.alert === null ? true : Boolean(r.alert),
+        background: r.background ?? '',
         updated_at: r.updated_at ?? 0,
       };
     }
@@ -147,7 +169,7 @@ export async function loadLocalMirror(): Promise<PrefMirror> {
   }
 }
 
-async function upsertLocalRow(threadId: string, row: LocalPrefRow): Promise<void> {
+export async function upsertLocalRow(threadId: string, row: LocalPrefRow): Promise<void> {
   const db = await getDb();
   if (!db) {
     const map = lsRead<PrefMirror>(LS_PREF_KEY);
@@ -157,15 +179,18 @@ async function upsertLocalRow(threadId: string, row: LocalPrefRow): Promise<void
   }
   try {
     await db.runAsync(
-      `INSERT INTO ${TABLE} (thread_id, pinned, muted, draft, updated_at)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO ${TABLE} (thread_id, pinned, muted, draft, alert, background, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(thread_id) DO UPDATE SET
          pinned = excluded.pinned, muted = excluded.muted,
-         draft = excluded.draft, updated_at = excluded.updated_at`,
+         draft = excluded.draft, alert = excluded.alert,
+         background = excluded.background, updated_at = excluded.updated_at`,
       threadId,
       row.pinned ? 1 : 0,
       row.muted ? 1 : 0,
       row.draft,
+      row.alert ? 1 : 0,
+      row.background,
       row.updated_at,
     );
   } catch {
@@ -191,6 +216,8 @@ export function mergeLWW(local: PrefMirror, remote: ServerThreadPref[]): PrefMir
         pinned: Boolean(r.pinned),
         muted: Boolean(r.muted),
         draft: r.draft ?? '',
+        alert: r.alert === undefined || r.alert === null ? true : Boolean(r.alert),
+        background: typeof r.background === 'string' ? r.background : '',
         updated_at: r.updated_at,
       };
     }
@@ -222,8 +249,21 @@ export async function pullAndMergePrefs(): Promise<PrefMirror> {
   for (const [threadId, row] of Object.entries(merged)) {
     await upsertLocalRow(threadId, row);
     // 回写现有 threadPrefs 存储；hidden 不参与跨端同步，保持原值
-    await setPref(threadId, { pinned: row.pinned, muted: row.muted }).catch(() => undefined);
+    await setPref(threadId, {
+      pinned: row.pinned,
+      muted: row.muted,
+      alert: row.alert,
+      background: row.background,
+    }).catch(() => undefined);
   }
+  primePrefs(
+    Object.fromEntries(
+      Object.entries(merged).map(([k, v]) => [
+        k,
+        { pinned: v.pinned, muted: v.muted, hidden: false, alert: v.alert, background: v.background },
+      ]),
+    ),
+  );
   return merged;
 }
 
@@ -231,6 +271,8 @@ export interface ThreadPatch {
   pinned?: boolean;
   muted?: boolean;
   draft?: string;
+  alert?: boolean;
+  background?: string;
 }
 
 /** 立即上行一条偏好变更（不经 debounce）。 */
