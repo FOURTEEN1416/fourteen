@@ -179,6 +179,22 @@ def _writable_card(cid: str, user: User) -> dict[str, Any]:
     return card
 
 
+def _voice_card(cid: str, user: User) -> dict[str, Any]:
+    """音色端点用的可见性校验。
+
+    音色是「这个账号想让她用谁的声音」，不改角色卡内容，所以内置角色也允许；
+    引擎侧绑定表是全局的（按 character_id 存），内置角色只在账号侧落库，不写引擎，
+    避免内置角色把某个用户的选择扩散给所有人。
+    """
+    card = deps.character_card(cid)
+    if is_builtin(cid):
+        return card
+    owner = card_owner_key(card)
+    if owner and owner != str(user.id):
+        raise deps.app_error(ERR_CHARACTER, retryable=False)
+    return card
+
+
 def _resolve_voice_id(user_id: int, character_id: str) -> str | None:
     """解析当前应使用的音色 id：App 账号绑定优先，回落引擎角色绑定（含亲和门禁）。
 
@@ -273,17 +289,20 @@ async def bind_character_voice(
     body: CharacterVoiceBindBody,
     user: User = Depends(deps.require_consent),
 ) -> dict[str, Any]:
-    """把所选音色绑定到该角色（App 账号隔离 + 引擎兼容双写）。"""
-    _writable_card(cid, user)
+    """把所选音色绑定到该角色（App 账号隔离 + 引擎兼容双写；内置角色只写账号侧）。"""
+    _voice_card(cid, user)
     catalog = get_voice_catalog()
     if not catalog.is_known(body.voice_id):
         raise deps.app_error(ERR_INPUT, "未知音色，请先从目录选择", retryable=False)
-    mgr = _engine_voice_manager()
-    if mgr is not None:
-        try:
-            mgr.bind_voice(character_id=cid, engine="mimo-tts", speaker_name="", voice_id=body.voice_id)
-        except ValueError as exc:
-            raise deps.app_error(ERR_INPUT, str(exc), retryable=False) from exc
+    if not is_builtin(cid):
+        mgr = _engine_voice_manager()
+        if mgr is not None:
+            try:
+                mgr.bind_voice(
+                    character_id=cid, engine="mimo-tts", speaker_name="", voice_id=body.voice_id
+                )
+            except ValueError as exc:
+                raise deps.app_error(ERR_INPUT, str(exc), retryable=False) from exc
     store_v18_voice.put_binding(int(user.id), cid, body.voice_id)
     return {"status": "bound", "character_id": cid, "voice_id": body.voice_id, "engine": "mimo-tts"}
 
@@ -293,11 +312,12 @@ async def unbind_character_voice(
     cid: str,
     user: User = Depends(deps.require_consent),
 ) -> dict[str, Any]:
-    """解绑该角色音色；引擎侧记录一并清除。"""
-    _writable_card(cid, user)
-    mgr = _engine_voice_manager()
-    if mgr is not None:
-        mgr.unbind_voice(cid)
+    """解绑该角色音色；引擎侧记录一并清除（内置角色只清账号侧）。"""
+    _voice_card(cid, user)
+    if not is_builtin(cid):
+        mgr = _engine_voice_manager()
+        if mgr is not None:
+            mgr.unbind_voice(cid)
     store_v18_voice.clear_binding(int(user.id), cid)
     return {"status": "unbound", "character_id": cid}
 
@@ -308,7 +328,7 @@ async def get_character_voice(
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
     """绑定回显：App 侧绑定优先，回落引擎角色绑定；未绑定回 bound=false。"""
-    _writable_card(cid, user)
+    _voice_card(cid, user)
     voice_id = _resolve_voice_id(int(user.id), cid)
     if not voice_id:
         return {

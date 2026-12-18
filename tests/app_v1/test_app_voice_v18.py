@@ -219,6 +219,59 @@ def test_voice_bind_echo_and_unbind_echo(
     asyncio.run(_run())
 
 
+def test_builtin_character_can_bind_voice_per_account(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """内置角色（default）音色按账号绑定：GET/PUT/DELETE 都通，且不写引擎全局绑定。"""
+    _seed_dir(monkeypatch, tmp_path)
+    engine_calls: list[tuple[str, str]] = []
+
+    class _FakeMgr:
+        def bind_voice(self, **kw: Any) -> None:
+            engine_calls.append(("bind", str(kw.get("character_id"))))
+
+        def unbind_voice(self, cid: str) -> None:
+            engine_calls.append(("unbind", str(cid)))
+
+        def resolve_voice_spec(self, cid: str, uid: str) -> None:
+            return None
+
+    monkeypatch.setattr("api.app_v1.routes_voice._engine_voice_manager", lambda: _FakeMgr())
+
+    async def _run() -> None:
+        async with await _client() as c:
+            headers, uid = await _consented(c)
+
+            before = await c.get(f"{API_PREFIX}/characters/default/voice", headers=headers)
+            assert before.status_code == 200, before.text
+            assert before.json()["bound"] is False
+
+            bind = await c.put(
+                f"{API_PREFIX}/characters/default/voice",
+                headers=headers,
+                json={"voice_id": "冰糖"},
+            )
+            assert bind.status_code == 200, bind.text
+
+            echo = await c.get(f"{API_PREFIX}/characters/default/voice", headers=headers)
+            assert echo.status_code == 200, echo.text
+            assert echo.json()["bound"] is True
+            assert echo.json()["voice_id"] == "冰糖"
+            assert resolve_character_voice(uid, "default") == "冰糖"
+            # 内置角色不写引擎全局绑定，避免把某个账号的选择扩散出去
+            assert engine_calls == []
+
+            unbound = await c.delete(f"{API_PREFIX}/characters/default/voice", headers=headers)
+            assert unbound.status_code == 200, unbound.text
+            after = await c.get(f"{API_PREFIX}/characters/default/voice", headers=headers)
+            assert after.json()["bound"] is False
+            assert engine_calls == []
+
+    import asyncio
+
+    asyncio.run(_run())
+
+
 def test_voice_binding_isolated_per_user(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
