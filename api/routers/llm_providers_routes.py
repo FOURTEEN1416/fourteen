@@ -18,7 +18,7 @@ logger = logging.getLogger("api.routers.llm_providers")
 router = APIRouter(prefix="/api/llm-providers", tags=["llm-providers"])
 _CONFIG_PATH = project_path("config", "llm_providers.json")
 _CONFIG_LOCK = threading.Lock()
-_PRESET_KEYS = {"agnes", "nex", "zhipu", "xunfei", "baidu", "deepseek"}
+_PRESET_KEYS = {"agnes", "zhipu", "xunfei", "baidu", "deepseek"}
 _SPECIAL_KEYS = {"auto", "custom"}
 class ProviderGuide(BaseModel):
     apply_url: str = ""

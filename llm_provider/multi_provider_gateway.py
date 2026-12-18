@@ -177,7 +177,6 @@ def _resolve_env_override(provider_key: str, config: dict[str, Any]) -> dict[str
                   "secret": "BAIDU_API_SECRET"},
         "deepseek": {"key": "DEEPSEEK_API_KEY", "base": "DEEPSEEK_API_BASE", "model": "DEEPSEEK_MODEL"},
         "agnes": {"key": "AGNES_API_KEY", "base": "AGNES_API_BASE", "model": "AGNES_MODEL"},
-        "nex": {"key": "NEX_API_KEY", "base": "NEX_API_BASE", "model": "NEX_MODEL"},
     }
     mapping = env_map.get(provider_key)
     if not mapping:

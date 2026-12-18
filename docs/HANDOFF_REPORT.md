@@ -10,7 +10,7 @@
 - **主动线（已修根因）**：4 worker 状态分裂（聊天 worker 清零、scheduler 旧内存 4 → `unanswered_limit` 连续 13 次）已由 `ASEHub.on_chat` 立即落盘 + `refresh_interaction_from_disk` 闸位回灌 + scheduler `force=True` 刷新根治；`PROACTIVE_TICK_WINDOW=09:00-22:00` 已写生产 env 并生效。重启后 09:31:01 首个 per-user tick 正常，用户 2 状态 `unanswered_streak=0 / replied_since_proactive=true`；无 `unanswered_limit`。LLM 仍会按语义返回 should=False（刚聊过/早上太早），不是旧状态锁死。
 - **Redis（已部署并接线）**：生产 `redis 7.2.15-5.oc9` active、PONG；`.env` 的 `REDIS_HOST/PORT/DB/ENABLED` 已被应用进程加载；venv 读写探针 `backend=redis`、set/get 命中，清理后 `dbsize=0`；LLM 缓存使用 Redis（`cache/llm_cache.py`），跨 4 worker 共享。应用日志下一次 cacheable 调用会打印 `LLM缓存已启用，backend=redis`。
 - **搜索**：Bing RSS 为第一后端（免 Key），生产实测「昆明 天气」返回 3 条真实结果；失败降级 Bing HTML → DuckDuckGo。
-- **供应商**：nex 已从三处真源移出（`llm_providers.json` / `system.yaml` / `DEFAULT_FALLBACK_CHAIN`），生产加载 `.env` 后实测 active `['agnes','zhipu','xunfei','baidu']`；每轮少一次 402 空跳。
+- **供应商**：active 链 `['agnes','zhipu','xunfei','baidu']`（`config/system.yaml` / `config/llm_providers.json` 两处一致）。
 - **门禁**：ruff 全仓 0；生产包 compileall 通过；前端 vitest **291/42**（前端未动）；Python 全量 pytest 需从归档 tag 恢复后才有。
 - **遗留**：① 主动线最终验收看下一次 should=True 的真实投递；② 部署后暂无新聊天样本，端到端 p50 未重测；③ 减半的代价（CI 无后端全量测试/E2E）已由用户明确授权，现役只保留规则契约；④ 并行支付窗口的未跟踪/未提交文件未纳入本轮提交。
 

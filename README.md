@@ -132,9 +132,6 @@ wechat: {}                # 微信直连，扫码自动配
 >   文档中的「角色卡库」指运行/部署侧需单独投递的目录（私有包或服务器本地），不是 git 真源。
 > - `config/llm_providers.json` 只存供应商元数据（`api_key` 恒为空）；
 >   真实 key 走 `config/llm_providers.local.json`（gitignored）或 `*_API_KEY` 环境变量。
-> - Nex（`nex-n2.6`，链上第 2 位备选）：`NEX_API_BASE` / `NEX_API_KEY` 环境变量
->   （或 `config/llm_providers.local.json`）注入，二者任一缺失时该供应商自动跳过，
->   不影响 Agnes/智谱等其它供应商；调整 `fallback_chain` 顺序即可改变优先级。
 
 ---
 

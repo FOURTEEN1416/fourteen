@@ -14,7 +14,6 @@
 | 摘要覆盖段滑动时先返回旧摘要，后台刷新 | `shisi/memory/legacy/conversation_summarizer.py` | `test_summary_refresh_contract.py` |
 | 搜索第一后端是免 Key 的 Bing RSS | `tools/builtin/search_tool.py::execute` | `test_search_backend_contract.py` |
 | 主动 tick 只在 `PROACTIVE_TICK_WINDOW` 内运行 | `proactive/scheduler.py::_in_proactive_tick_window` | `test_proactive_tick_window_contract.py` |
-| 运行时供应商链排除欠费/低成功率的 nex | `config/llm_providers.json`、`config/system.yaml` | `test_provider_chain_contract.py` |
 
 ## 规则升级顺序
 
