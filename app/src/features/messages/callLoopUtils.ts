@@ -35,10 +35,19 @@ export function freshVadState(now: number): VadState {
   return { startedAt: now, speakingMs: 0, silentMs: 0, hasSpoken: false, noiseFloorDb: null };
 }
 
-/** 动态人声阈值：底噪高（如模拟器/嘈杂环境）时把阈值抬到底噪 +6dB，安静环境仍用 -36dB */
+/** 有效电平下限：录音器刚启动会返回 -160dB 之类无效值，不参与底噪估计 */
+const MIN_VALID_METERING_DB = -80;
+/** 首帧底噪上限：避免首帧恰好是人声时把阈值抬得过高，按 -15dB 起步 */
+const MAX_INITIAL_FLOOR_DB = -15;
+/** 底噪平滑系数：每帧向当前无声电平靠拢，避免单帧尖峰污染底噪 */
+const FLOOR_SMOOTHING = 0.08;
+/** 人声相对底噪的最小裕量（dB） */
+const VOICE_MARGIN_DB = 6;
+
+/** 动态人声阈值：底噪高（嘈杂环境 / 模拟器）时阈值随底噪上浮；安静环境仍用 -36dB */
 export function voiceThresholdDb(noiseFloorDb?: number | null): number {
   if (typeof noiseFloorDb !== 'number' || !Number.isFinite(noiseFloorDb)) return VAD_THRESHOLD_DB;
-  return Math.min(-18, Math.max(VAD_THRESHOLD_DB, noiseFloorDb + 6));
+  return Math.min(-2, Math.max(VAD_THRESHOLD_DB, noiseFloorDb + VOICE_MARGIN_DB));
 }
 
 /** metering 是否达到人声水平；缺失（未开 metering / 平台不支持）按无声处理 */
@@ -64,13 +73,15 @@ export function vadStep(
   intervalMs: number,
 ): { state: VadState; decision: VadDecision } {
   const finite = typeof metering === 'number' && Number.isFinite(metering);
-  const level = finite ? (metering as number) : null;
+  const rawLevel = finite ? (metering as number) : null;
+  const level = rawLevel !== null && rawLevel > MIN_VALID_METERING_DB ? rawLevel : null;
   const prevFloor = typeof prev.noiseFloorDb === 'number' ? prev.noiseFloorDb : null;
-  const baseFloor = level !== null && prevFloor === null ? level : prevFloor;
+  let baseFloor = level !== null && prevFloor === null ? Math.min(level, MAX_INITIAL_FLOOR_DB) : prevFloor;
   const voice = level !== null && meteringIsVoice(level, baseFloor);
-  const noiseFloorDb = !voice && level !== null && baseFloor !== null
-    ? Math.min(baseFloor, level)
-    : baseFloor;
+  let noiseFloorDb = baseFloor;
+  if (level !== null && baseFloor !== null && !voice) {
+    noiseFloorDb = baseFloor + (level - baseFloor) * FLOOR_SMOOTHING;
+  }
   const next: VadState = {
     startedAt: prev.startedAt,
     speakingMs: prev.speakingMs + (voice ? intervalMs : 0),

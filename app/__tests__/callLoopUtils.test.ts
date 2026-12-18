@@ -63,6 +63,43 @@ describe('vadStep 决策', () => {
     expect(second.state.silentMs).toBe(120);
   });
 
+  it('首帧 -160dB 无效电平不参与底噪，嘈杂环境（-10~-16dB）常驻底噪不误判，只有更响的人声才触发', () => {
+    let s: VadState = { startedAt: 0, speakingMs: 0, silentMs: 0, hasSpoken: false, noiseFloorDb: null };
+    // 录音器刚启动的无效值
+    s = vadStep(s, -160, 120, 120).state;
+    expect(s.noiseFloorDb).toBeNull();
+    expect(s.hasSpoken).toBe(false);
+    // MuMu 实测底噪 -10 ~ -16
+    s = vadStep(s, -10.7, 240, 120).state;
+    s = vadStep(s, -13.2, 360, 120).state;
+    s = vadStep(s, -15.5, 480, 120).state;
+    expect(s.hasSpoken).toBe(false);
+    // 人声 -3dB 超过动态阈值（约 -9 ~ -8）
+    s = vadStep(s, -3.0, 600, 120).state;
+    s = vadStep(s, -3.0, 720, 120).state;
+    s = vadStep(s, -3.0, 840, 120).state;
+    expect(s.hasSpoken).toBe(true);
+    expect(s.speakingMs).toBe(360);
+    // 回到底噪后持续 700ms → stop
+    let decision = 'continue';
+    for (let t = 960; t <= 1680; t += 120) {
+      const r = vadStep(s, -13, t, 120);
+      s = r.state;
+      decision = r.decision;
+    }
+    expect(decision).toBe('stop');
+  });
+
+  it('开场即人声（-5dB）也能触发，不会被首帧底噪吞掉', () => {
+    const r = vadStep(
+      { startedAt: 0, speakingMs: 0, silentMs: 0, hasSpoken: false, noiseFloorDb: null },
+      -5,
+      120,
+      120,
+    );
+    expect(r.state.hasSpoken).toBe(true);
+  });
+
   it('恒定高底噪（-30dB）不误判人声，突然变响（-10dB）才判有声并可成句', () => {
     let s: VadState = { startedAt: 0, speakingMs: 0, silentMs: 0, hasSpoken: false, noiseFloorDb: null };
     s = vadStep(s, -30, 120, 120).state;

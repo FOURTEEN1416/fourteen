@@ -184,6 +184,7 @@ export function useCallLoop({ cid, mode, onEnd }: UseCallLoopOptions): CallLoop 
         if (endedRef.current) break;
         const seg = queueRef.current.shift();
         if (!seg) break;
+        setHerText(seg.text);
         setPhase('speaking');
         await playSegment(seg);
         await sleep(SEGMENT_GAP_MS);
@@ -266,6 +267,7 @@ export function useCallLoop({ cid, mode, onEnd }: UseCallLoopOptions): CallLoop 
         case 'transcript':
           setError(null);
           setMyText(ev.text);
+          setHerText('');
           break;
         case 'segment':
           gotSegmentsRef.current = true;
@@ -284,7 +286,9 @@ export function useCallLoop({ cid, mode, onEnd }: UseCallLoopOptions): CallLoop 
           if (!gotSegmentsRef.current && queueRef.current.length === 0 && ev.segments?.length) {
             queueRef.current.push(...ev.segments);
           }
-          setHerText(ev.reply);
+          if (!gotSegmentsRef.current && queueRef.current.length === 0) {
+            setHerText(ev.reply);
+          }
           void drainQueue();
           break;
         case 'error':
