@@ -1,7 +1,8 @@
 # 《唯一的你》App 设计基线（已验收 · 不可回退）
 
 > 本文是 App（`app/`，Expo React Native + TypeScript）**已验收、不可回退**的设计基线与改动纪律。
-> 代码锚点：main HEAD `c59c175`（单聊顶栏收口为唯一「⋯」+ 全屏聊天信息页）；1.8.0 全量代码 `1f2aa8a`；版本 `app/app.json:5` = `1.8.0`。
+> 代码锚点：main HEAD `8db40d7`（消息列表页物理回退到用户认可基线 + 通话记录 / 收藏入口迁至设置页）；文档提交 `72d2f0f`。
+> commit 序列：`1f2aa8a`（1.8.0 全量）→ `ec64957`（内置角色音色 + alert/background 数据层）→ `c59c175`（单聊聊天信息页）→ `8db40d7`（消息列表页回退 + 设置页记录入口）→ `72d2f0f`（文档）。版本 `app/app.json:5` = `1.8.0`。
 > 配套纪律文件：`docs/app/CHANGE-DISCIPLINE.md`（变更流程、回归页清单、报告单格式）。
 >
 > 证据口径：下文每条 `file:line` 均已逐行读代码核对；区分「已读代码确认」与「待验证」。注释 / docstring / 文件名 / grep 命中不作为结论依据。
@@ -23,6 +24,17 @@
 ---
 
 ## 1. 基线条目（逐条 file:line 证据）
+
+### 1.0 事故驱动冻结：消息列表页（`app/src/features/messages/index.tsx`）
+
+**已读代码确认。** 本文件自本轮起是**冻结文件**。用户认可的形态（与 1.7.0 基线逐字节一致，`8db40d7` 用 `git checkout 7eef837` 还原，与该基线 0 行差异）：
+
+- **顶栏**：左空占位 + 居中标题「消息」+ 右「+」（两项菜单：发起群聊 / 添加朋友）。
+  - `index.tsx:257-275` 顶栏容器；`:259` 左侧空占位 `headerSide`；`:260` 居中标题「消息」（衬线、字距 2）；`:261-270` 右侧「+」按钮（`accessibilityLabel="更多操作"` `:265`，`add` 图标 `:269`）。
+- **搜索框**：顶栏下方一个本地搜索框，`:286-307`（占位文案「搜索」`:302`）；仅本地过滤会话标题 / 副标题。
+- **会话列表**：搜索框之下直接是会话列表（`ScrollView` `:374-408`，行 `:388-399`），行结构为叠头像 / 头像 + 标题 + 时间 + 副标题 + 未读角标。
+- **明确不存在（不得加回）**：顶栏左侧 / 右侧的搜索图标；「通话记录 / 收藏」胶囊行或入口行。
+- **冻结纪律**：除用户明确点名该页外，任何需求一律不得改此文件；提交前须与上述形态逐项比对（顶栏 / 搜索框 / 列表行 / 「+」菜单）。违反冻结条款按阻塞级事故处理。
 
 ### a. 1.6.0 通话 / 视频通话 + MOSS 主链 + Agnes 降级
 
@@ -87,24 +99,26 @@
 - `app/src/features/character/interviewModel.ts:9-14`——`GUIDE_WELCOME` / `GUIDE_WELCOME_HINT` / `RELATION_CHIPS`（引路人文案与关系 chips）。
 - 路由：`app/src/navigation/routes.tsx:690`（`CharacterNew` 栈页）；深链 `:511`（`character/new`）。
 
-### f. 设置页三功能入口（语音 / 模型 / 关于等实际入口）
+### f. 设置页入口（模型 / 语音 / 关于 / 记录分组等实际入口）
 
 **已读代码确认。** 入口全部为真实跳转，非假开关。
 
-- `app/src/features/settings/index.tsx:249-254`——「模型设置」→ `/settings/ai`（供应商、模型与自有密钥）。
-- `app/src/features/settings/index.tsx:256-261`——「语音供应商」→ `/settings/voice-ai`（引擎、接口地址与音色）。
-- `app/src/features/settings/index.tsx:280-285`——「关于」→ `/settings/about`（版本、服务状态）。
-- 账号类入口：`index.tsx:195-228`——账号总览 / 修改密码 / 协议与同意 / 数据导出 / 已登录设备。
+- **模型与语音分区**（`app/src/features/settings/index.tsx`）：
+  - `:266-271`——「模型设置」→ `/settings/ai`（供应商、模型与自有密钥），跳转 `:270`。
+  - `:273-278`——「语音供应商」→ `/settings/voice-ai`（引擎、接口地址与音色），跳转 `:277`。
+- **支持与关于分区**：
+  - `:297-302`——「关于」→ `/settings/about`（版本、服务状态），跳转 `:301`。
+- **记录分组**（`8db40d7` 从消息列表页迁入，其余设置分区与布局未动）：
+  - 分区标题 `:168`；`:170-175`——「通话记录」→ `/calls`（跳转 `:174`）；`:177-182`——「收藏」→ `/favorites`（跳转 `:181`）。
+- **账号与安全分区**：`index.tsx:212-217` 账号总览、`:219-224` 修改密码、`:226-231` 协议与同意、`:233-238` 数据导出、`:240-245` 已登录设备。
 
-### g. 消息页 + 两项（新建 / 搜索）
+### g. 消息列表页结构 + 「+」两项菜单（冻结，见 §1.0）
 
 **已读代码确认。**
 
-- `app/src/features/messages/index.tsx:259-267`——顶栏全局搜索图标 → `/search`（全局搜索页）。
-- `app/src/features/messages/index.tsx:269-278`——顶栏「+」弹层：发起群聊 / 添加朋友（创建角色）。
-- `app/src/features/messages/index.tsx:294-315`——页内搜索框，本地过滤会话标题 / 副标题。
-- `app/src/features/messages/plusMenuConfig.ts:27-45`——「+」两项菜单项与 FeatureFlags 接线（`group` / `create_character` 关则隐藏对应项）。
-- 页内快捷入口：`index.tsx:383-390`（通话记录）、`:391-398`（收藏）。
+- 页面结构冻结形态见 §1.0：顶栏（左空占位 + 居中「消息」+ 右「+」）→ 一个本地搜索框 → 会话列表；**无顶栏搜索图标、无通话记录 / 收藏入口行**。
+- 「+」两项菜单：`index.tsx:277-284` `PlusMenu` 挂载；`plusMenuConfig.ts:27-46`——`buildPlusMenuItems` 按 FeatureFlags 组装「发起群聊」（`/group/new`）/「添加朋友」（`/character/new`），`group` / `create_character` 关则隐藏对应项。
+- 历史沿革：1.8.0 误加的顶栏全局搜索图标（原 `/search` 入口）与页内「通话记录 / 收藏」行已在 `8db40d7` 回退移除；全局搜索路由 `/search` 仍在 `routes.tsx:704` 注册，通话记录 / 收藏入口迁至设置页记录分组（见 §1-f）。
 
 ### h. 全 App 用户可见文案无「微信」二字
 
@@ -127,10 +141,10 @@
 | 线程内搜索 | `features/messages/ThreadSearchBar.tsx:1-3`；`ChatShell.tsx:1201` 挂载线程搜索条 |
 | 转发（单条 / 批量） | `features/messages/ForwardSheet.tsx:1-3`；批量 `batchMessages` 走 `ChatShell`（`:954,976,993`） |
 | 多选 | `features/messages/SelectionBar.tsx:1-3`（已选数量 + 转发 / 删除 / 收藏 / 退出多选） |
-| 收藏 | `features/messages/FavoritesScreen.tsx:1-3`；`favoriteMessage` 调用点 `ChatShell.tsx:929` |
+| 收藏 | `features/messages/FavoritesScreen.tsx:1-3`；`favoriteMessage` 调用点 `ChatShell.tsx:929`；入口在设置页记录分组 `settings/index.tsx:177-182`（`/favorites`） |
 | 导出 / 清空聊天记录 | 动作收口于 `features/messages/chatThreadActions.ts`（`exportThreadAndShare` `:26-31`、`clearThreadMessagesOnly` `:34-36`）；群聊入口仍在 `ChatShell.tsx:1311-1322` ActionSheet |
-| 全局搜索 | `features/messages/GlobalSearchScreen.tsx:1-3`；路由 `routes.tsx:704` |
-| 通话记录 / 详情 | `features/messages/CallHistoryScreen.tsx:1-3`、`CallDetailScreen.tsx:1-3`；路由 `routes.tsx:706-707` |
+| 全局搜索 | `features/messages/GlobalSearchScreen.tsx:1-3`；路由 `routes.tsx:704`（消息列表页入口随 `8db40d7` 回退移除，路由保留） |
+| 通话记录 / 详情 | `features/messages/CallHistoryScreen.tsx:1-3`、`CallDetailScreen.tsx:1-3`；入口在设置页记录分组 `settings/index.tsx:170-175`（`/calls`）；详情路由 `routes.tsx:707`，记录列表路由 `:706` |
 | 设置 11 屏 | 账号 / 改密 / 协议 / 导出 / 设备 / AI / 语音 / 诊断 / 反馈 / 关于 / 通知：import `routes.tsx:57-67`，注册 `:709-718`、`:708` |
 | 人设与音色 | `features/cast/PersonaFields.tsx:1-5`（性格 / 锚点 / 示例对话 / 系统提示词）、`VoicePicker.tsx:1-5`（目录 / 试听 / 绑定解绑）、`ProfileScreen.tsx:1-5`（基础 / 人设 / 语气分区） |
 | 角色资产 | `features/cast/AssetsScreen.tsx:1-6`（角色卡导出 / 预设模板 / 语音克隆入口 / 训练状态与数据集） |
@@ -154,9 +168,7 @@
   - `app/src/features/messages/ChatShell.tsx:1140-1147`——顶栏动作按会话类型分档：`kind === 'direct'` 只传 `{ onInfo: onOpenInfo }`；群聊传 `{ onSearch, onMore }`。
   - 路由透传：`app/src/navigation/routes.tsx:275`（`onOpenInfo → navigate('ChatInfo', { cid })`）。
 - **群聊顶栏保持原状**：仍传 `onSearch` + `onMore`（沿用原有搜索 / 更多，本轮未改）；群信息走 `GroupChat.tsx:14,47` 覆盖层。
-- **消息列表页结构不得改动**：标题「消息」+ 页内搜索框 + 右上「+」。
-  - `app/src/features/messages/index.tsx:268`——页眉标题「消息」（衬线、字距 2）。
-  - `index.tsx:294-315`——页内搜索框；`:269-278`——右上「+」弹层入口。
+- **消息列表页结构**：冻结形态见 §1.0（顶栏左空占位 + 居中「消息」+ 右「+」；下方一个搜索框；再下直接是会话列表）；`index.tsx:260` 标题、`:286-307` 搜索框、`:261-270` 「+」按钮。该页为冻结文件，不得改动。
 
 ---
 
@@ -201,7 +213,7 @@
 ### 2.5 门禁与本轮未改范围
 
 - 门禁（按 `c59c175` 提交记录；测试文件已读代码确认）：`npx tsc --noEmit` 0 错；`npx jest --ci` 21 suites / 200 tests 全绿；新增 `app/__tests__/chatInfo.test.ts`（背景预设解析 / 意图一次性消费 / 偏好默认值与同步镜像）。
-- **本轮未改（严禁改动范围）**：`app/src/features/messages/index.tsx`（消息列表页）、`GroupChat.tsx`、`GroupInfoScreen.tsx`；git diff 确认三者无改动。
+- **`c59c175` 交付时未改范围**：`GroupChat.tsx`、`GroupInfoScreen.tsx`（git diff 确认无改动）；消息列表页 `messages/index.tsx` 在 `8db40d7` 物理回退到用户认可基线并冻结（见 §1.0）。
 
 ---
 
