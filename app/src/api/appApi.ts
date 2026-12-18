@@ -1,9 +1,10 @@
 /**
- * App BFF 的类型化调用封装（冻结）。
+ * App BFF 的类型化调用封装。
  * 页面只用这里的函数，禁止在 feature 里拼 URL 字符串。
  */
 
 import { getBaseUrl, request } from './client';
+import { streamRequest, type StreamHandle } from './sse';
 import type {
   AppMessage,
   AppMoment,
@@ -11,6 +12,7 @@ import type {
   AppSettings,
   Bootstrap,
   CallSession,
+  CallStreamEvent,
   CallTurnResult,
   CharacterDraft,
   CharacterSummary,
@@ -392,8 +394,30 @@ export const callTurn = (
       duration_ms: args.durationMs ?? 0,
       turn_index: args.turnIndex,
     },
-    // 通话轮 = ASR + 编排 + TTS 串行；生产冷启动实测可达 53s，留足 120s 余量
+    // 兼容同步接口（旧客户端/回放兜底）；1.6.0 起通话页走 callTurnStream 低延迟 SSE
     timeoutMs: 120000,
+  });
+
+/**
+ * 通话轮次 SSE 流：transcript → segment×N → done / error。
+ * 与 callTurn 同一后端端点族；流可随时 abort（挂断 / 打断）。
+ */
+export const callTurnStream = (
+  callId: string,
+  args: { text?: string; mediaId?: string; durationMs?: number; turnIndex: number },
+  onEvent: (ev: CallStreamEvent) => void,
+  onError?: (err: Error) => void,
+): StreamHandle =>
+  streamRequest({
+    path: `${V1}/calls/${encodeURIComponent(callId)}/turn/stream`,
+    body: {
+      text: args.text ?? '',
+      media_id: args.mediaId ?? '',
+      duration_ms: args.durationMs ?? 0,
+      turn_index: args.turnIndex,
+    },
+    onEvent: (event) => onEvent(event as CallStreamEvent),
+    onError,
   });
 
 export const endCall = (callId: string) =>

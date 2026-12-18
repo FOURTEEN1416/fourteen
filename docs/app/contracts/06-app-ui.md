@@ -84,12 +84,20 @@ RootStack
 | 消息列表 | `/bootstrap` 的 `conversations` | — | 不放「新的朋友」等假入口 |
 | 单聊 | `/chat/{cid}/thread` + `/stream` | 发消息 | 不做文件传输助手 |
 | 群聊 | `/groups/{room}/transcript` + `/messages` | 发消息、@ | 不显示导演面板 |
-| 通话 | `/calls` | 开/轮/挂 | 无 WebRTC 时不显示「视频通话」 |
+| 通话 | `/calls` + `/calls/{id}/turn/stream` | 开/流式轮/挂 | 不做 WebRTC 端到端视频流；视频通话主画面是角色立绘/场景 + 本机摄像头画中画 |
+| 语音通话页 | 同上（App 本地 VAD 自动断句） | 静音/免提/打断/挂断/文字兜底 | 不做聊天气泡列表 + 输入框为主体的布局；不出现第三方 IM 品牌字样 |
+| 视频通话页 | 同上（`mode=video`） | 静音/扬声器/翻转/切语音/挂断 | 不做静态灰底；无相机权限时优雅降级为本机小窗占位提示 |
 | 角色库 | `/characters` | activate | 不做完整人格编辑 |
 | 角色资料 | `/characters/{id}` | 备注 | 不直接改人格 |
 | 角色设置 | `/characters/{id}` + `my-settings` | PUT persona/settings/voice | 不做角色切换列表 |
 | 我 | `/me/settings` | 主题/通知 | 不放角色级入口、不放控制台 |
 | 登录 | `POST /api/auth/login` | — | 不造第二套账号 |
+
+### 4.1 通话页（1.6.0 体验重做）
+
+- **语音通话**：全屏深色氛围背景；居中大尺寸角色立绘/头像 + 角色名 + 真实通话计时；状态文案三态（正在接通 / 正在听你说 / 她正在说话，以及接通前/重连/静音/免提）；底部圆形按钮组（免提 / 静音 / 红色挂断）；说话时头像外圈声波/光晕动效；对方转写字幕居中显示；文字输入默认收起为角落兜底入口。不得以聊天气泡列表 + 输入框为主体，不得出现第三方 IM 品牌字样。
+- **视频通话**：全屏主画面为角色立绘/场景，说话时带呼吸/声波/光晕等活体动效（不是静态灰底）；右上角本机摄像头小窗（`expo-camera`，支持前后翻转，权限拒绝/无相机时显示占位与说明）；计时、翻转、静音、扬声器、切到语音、挂断；对方字幕叠加在底部。
+- **交互**：接通后自动监听 → 本地 VAD（`expo-audio` metering）说完一句自动停 → 自动上传/ASR → 流式编排/分段 TTS → 边到边播 → 播完自动重新监听；支持点击打断、静音、免提、挂断；录音设最长上限与长时间无声重置，失败可自动恢复；段间停顿 150–300ms。
 
 ## 5. 视觉红线
 
@@ -133,5 +141,5 @@ app/
 
 每个 `features/<name>/index.tsx` **默认导出**一个组件，props 为 `{}`（内部自取路由参数），且必须先实现「空态 + 错误态 + 加载态」三态，再谈交互。主控预置同路径占位文件，任何模块缺失时 App 仍可启动。
 
-**import 白名单（feature 只准用这些）**：`react` / `react-native` / `react-native-safe-area-context` / `@react-navigation/*` / `expo-*`（已装）/ `../../theme/ThemeProvider` / `../../theme/tokens` / `../../shared/contracts` / `../../api/client` / `../../api/appApi` / `../../api/sse` / `../../api/audio` / `../../api/queryClient` / `../../store/appStore` / `../../components/ui`。禁止新增 npm 依赖，禁止自己拼 URL。
+**import 白名单（feature 只准用这些）**：`react` / `react-native` / `react-native-safe-area-context` / `@react-navigation/*` / `expo-*`（已装：`expo-audio`、`expo-camera` 1.6.0 起） / `../../theme/ThemeProvider` / `../../theme/tokens` / `../../shared/contracts` / `../../api/client` / `../../api/appApi` / `../../api/sse` / `../../api/audio` / `../../api/queryClient` / `../../store/appStore` / `../../components/ui`。除 1.6.0 明确的 `expo-camera` 外禁止新增 npm 依赖，禁止自己拼 URL。
 

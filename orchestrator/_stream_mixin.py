@@ -155,8 +155,10 @@ class _StreamPipelineMixin:
         user_llm_config: dict | None = None,
         user_id: int | None = None,
         attachments: list | None = None,
+        voice_mode: bool | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         stream_start = time.perf_counter()
+        voice_mode = bool(voice_mode) or message_type == "voice"
         if not self._initialized:
             reply = "系统初始化中, 请稍候..."
             yield {"type": "token", "content": reply}
@@ -176,6 +178,7 @@ class _StreamPipelineMixin:
                 user_llm_config=user_llm_config,
                 user_id=user_id,
                 attachments=attachments,
+                voice_mode=voice_mode,
             )
             reply = str(result.get("reply") or "")
             if reply:
@@ -239,6 +242,7 @@ class _StreamPipelineMixin:
                         user_id=user_id,
                         turn_id=pre_turn_id,
                         llm_deadline=llm_deadline,
+                        voice_mode=voice_mode,
                     )
                     emotion_state = ctx["emotion_state"]
                     system_prompt = ctx["system_prompt"]

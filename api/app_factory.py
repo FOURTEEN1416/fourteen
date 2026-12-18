@@ -50,6 +50,10 @@ from utils.time_caliber import ensure_time_caliber_migrated
 
 logger = logging.getLogger("app_factory")
 
+# 进程级一次：create_api_app 可能被多次调用（测试/热重载），ASR 预热线程只起一次
+_asr_prewarm_lock = threading.Lock()
+_asr_prewarm_done = [False]
+
 # ── 速率限制（slowapi 可选） ────────────────────────────
 
 try:
@@ -343,6 +347,31 @@ def create_api_app(
     except Exception:
         deps.route_mounts["app_v1"] = False
         logger.exception("App BFF 挂载失败 —— App 客户端将完全不可用")
+
+    # ASR 启动预热：后台把常驻 worker / in-process 单例模型先加载好，
+    # 首通电话的 ASR 不再承担 30s+ 模型加载；失败只记日志，不阻塞端口就绪。
+    # FastAPI 0.136 的 lifespan 模式不跑 on_startup 事件，这里直接起守护线程（进程内只跑一次）。
+    def _prewarm_asr() -> None:
+        try:
+            from api.app_v1.routes_chat import _asr_config
+            from multimodal.multimodal_processor import warm_asr
+
+            cfg = _asr_config()
+            if str(cfg.get("engine") or "").lower() != "local" or not cfg.get("enabled"):
+                return
+            ok = warm_asr(cfg)
+            logger.info(
+                "ASR 预热完成 ok=%s subprocess=%s",
+                ok,
+                os.environ.get("AGF_ASR_SUBPROCESS", "0"),
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ASR 预热失败（不影响启动）: %s", exc)
+
+    with _asr_prewarm_lock:
+        if not _asr_prewarm_done[0]:
+            _asr_prewarm_done[0] = True
+            threading.Thread(target=_prewarm_asr, name="asr-prewarm", daemon=True).start()
 
 
     # ═══════════════════════════════════════════════════

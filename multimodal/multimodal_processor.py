@@ -1,16 +1,19 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import json
 import logging
 import os
-import subprocess
-import tempfile
+import threading
 from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("multimodal")
+
+# in-process 模式下按模型目录复用同一个 recognizer 单例：旧实现每个 ASRHandler
+# 实例各加载一次模型（每次转写都可能重新加载），这是通话冷启动 50s+ 的根源之一。
+_LOCAL_RECOGNIZER_CACHE: dict[str, Any] = {}
+_LOCAL_RECOGNIZER_FAILED: set[str] = set()
+_LOCAL_RECOGNIZER_LOCK = threading.Lock()
 IMAGE_DESCRIBE_PROMPT = (
     "列出你在这张图片里看到的事实要素：场景/地点、人物（外貌动作表情）、"
     "物品、文字内容、氛围，用不超过150字的中文短句罗列；"
@@ -84,8 +87,9 @@ class ASRHandler:
             or os.environ.get("AGF_ASR_MODEL_DIR")
             or "/opt/ai-girlfriend/models/sense-voice"
         )
-        # 子进程模式：AGF_ASR_SUBPROCESS=1 时每次转写起一次性 helper 进程，
-        # 模型不常驻 in-process（省内存，单次加载约 1.5s）；默认 in-process 懒加载单例。
+        # 子进程模式：AGF_ASR_SUBPROCESS=1 时走 multimodal.asr_pool 的常驻 worker 池
+        # （模型只加载一次，启动时 warm_asr 预热；worker 崩溃/超时由池在下一轮重拉）；
+        # 默认 in-process 懒加载 + 进程内单例缓存 _LOCAL_RECOGNIZER_CACHE。
         self._subprocess = os.environ.get("AGF_ASR_SUBPROCESS", "0") == "1"
         self._recognizer: Any = None
         self._recognizer_failed = False
@@ -112,37 +116,47 @@ class ASRHandler:
     def _load_local(self) -> bool:
         if self._recognizer is not None:
             return True
-        if self._recognizer_failed:
-            return False
-        try:
-            import sherpa_onnx
-        except ImportError:
-            logger.warning("sherpa_onnx 未安装，本地 ASR 不可用（pip install sherpa-onnx）")
-            self._recognizer_failed = True
-            return False
-        try:
-            model_dir = Path(self._model_dir)
-            onnx = next(model_dir.glob("*.onnx"), None)
-            tokens = model_dir / "tokens.txt"
-            if onnx is None or not tokens.exists():
-                logger.warning("本地 ASR 模型缺失: dir=%s", self._model_dir)
-                self._recognizer_failed = True
+        cache_key = self._model_dir
+        with _LOCAL_RECOGNIZER_LOCK:
+            cached = _LOCAL_RECOGNIZER_CACHE.get(cache_key)
+            if cached is not None:
+                self._recognizer = cached
+                return True
+            if self._recognizer_failed or cache_key in _LOCAL_RECOGNIZER_FAILED:
                 return False
-            self._recognizer = sherpa_onnx.OfflineRecognizer.from_sense_voice(
-                model=str(onnx),
-                tokens=str(tokens),
-                num_threads=1,
-                sample_rate=16000,
-                decoding_method="greedy_search",
-                provider="cpu",
-                language=self._language or "zh",
-                use_itn=True,
-            )
-            return True
-        except Exception as e:  # noqa: BLE001
-            logger.warning("本地 ASR 初始化失败: %s", e)
-            self._recognizer_failed = True
-            return False
+            try:
+                import sherpa_onnx
+            except ImportError:
+                logger.warning("sherpa_onnx 未安装，本地 ASR 不可用（pip install sherpa-onnx）")
+                self._recognizer_failed = True
+                _LOCAL_RECOGNIZER_FAILED.add(cache_key)
+                return False
+            try:
+                model_dir = Path(self._model_dir)
+                onnx = next(model_dir.glob("*.onnx"), None)
+                tokens = model_dir / "tokens.txt"
+                if onnx is None or not tokens.exists():
+                    logger.warning("本地 ASR 模型缺失: dir=%s", self._model_dir)
+                    self._recognizer_failed = True
+                    _LOCAL_RECOGNIZER_FAILED.add(cache_key)
+                    return False
+                self._recognizer = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+                    model=str(onnx),
+                    tokens=str(tokens),
+                    num_threads=1,
+                    sample_rate=16000,
+                    decoding_method="greedy_search",
+                    provider="cpu",
+                    language=self._language or "zh",
+                    use_itn=True,
+                )
+                _LOCAL_RECOGNIZER_CACHE[cache_key] = self._recognizer
+                return True
+            except Exception as e:  # noqa: BLE001
+                logger.warning("本地 ASR 初始化失败: %s", e)
+                self._recognizer_failed = True
+                _LOCAL_RECOGNIZER_FAILED.add(cache_key)
+                return False
 
     async def _process_local(self, raw: bytes, source_format: str) -> dict[str, Any]:
         placeholder = {"text": "[语音消息，暂无法转文字]", "modality": "voice", "confidence": 0.0}
@@ -188,38 +202,10 @@ class ASRHandler:
             return placeholder
 
     def _run_subprocess(self, wav: bytes) -> str:
-        """子进程一次性 helper：模型不常驻；失败返回空串（上层落占位文本）。"""
-        import sys
+        """交给常驻 worker 池（模型只加载一次）；worker 异常由下一轮自动拉起。"""
+        from multimodal import asr_pool
 
-        tmp_path: str | None = None
-        try:
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
-                tf.write(wav)
-                tmp_path = tf.name
-            env = dict(os.environ)
-            env["AGF_ASR_MODEL_DIR"] = self._model_dir
-            result = subprocess.run(
-                [sys.executable, "-m", "multimodal.asr_worker", tmp_path],
-                capture_output=True,
-                text=True,
-                timeout=self._timeout,
-                env=env,
-            )
-            if result.returncode != 0:
-                logger.warning(
-                    "ASR 子进程失败 rc=%s: %s",
-                    result.returncode, (result.stderr or "")[:200],
-                )
-                return ""
-            payload = json.loads(result.stdout or "{}")
-            return str(payload.get("text") or "").strip()
-        except (subprocess.TimeoutExpired, OSError, json.JSONDecodeError) as exc:
-            logger.warning("ASR 子进程异常: %s", exc)
-            return ""
-        finally:
-            if tmp_path:
-                with contextlib.suppress(OSError):
-                    os.unlink(tmp_path)
+        return asr_pool.transcribe_wav(wav, self._model_dir, timeout=self._timeout)
 
     # ── OpenAI 兼容 HTTP 分支（保留）──────────────────────
 
@@ -299,3 +285,27 @@ class EmojiResponder:
             self._emoji_count += 1
             return random.choice(emojis)
         return None
+
+
+def warm_asr(asr_config: dict[str, Any] | None = None) -> bool:
+    """启动预热 ASR：生产子进程模式拉起常驻 worker，in-process 模式加载单例。
+
+    由应用启动后台线程调用（不阻塞端口就绪）；首通电话不再承担模型加载时间。
+    """
+    cfg = asr_config or {}
+    if not bool(cfg.get("enabled", False)):
+        return False
+    if str(cfg.get("engine") or "openai").lower() != "local":
+        return False
+    model_dir = str(
+        cfg.get("model_dir")
+        or os.environ.get("AGF_ASR_MODEL_DIR")
+        or "/opt/ai-girlfriend/models/sense-voice"
+    )
+    timeout = max(30.0, float(cfg.get("timeout", 60.0) or 60.0))
+    if os.environ.get("AGF_ASR_SUBPROCESS", "0") == "1":
+        from multimodal import asr_pool
+
+        return asr_pool.warm(model_dir, timeout=timeout)
+    handler = ASRHandler(dict(cfg, model_dir=model_dir))
+    return handler._load_local()

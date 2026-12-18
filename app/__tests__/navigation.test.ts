@@ -50,6 +50,14 @@ describe('发现域（她的生活 / 她的日常 / 你们走过的时间）', (
   });
 });
 
+describe('通话路由（语音 / 视频）', () => {
+  it('/call/:cid → Call；/video-call/:cid 与 /video/:cid → VideoCall', () => {
+    expect(resolveRoute('/call/c1')?.name).toBe('Call');
+    expect(resolveRoute('/video-call/c1')?.name).toBe('VideoCall');
+    expect(resolveRoute('/video/c1')?.name).toBe('VideoCall');
+  });
+});
+
 describe('设置只有一条入口路径', () => {
   it('/settings → Settings', () => {
     expect(resolveRoute('/settings')?.name).toBe('Settings');

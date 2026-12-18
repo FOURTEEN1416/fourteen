@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { streamPath } from '../../api/appApi';
 import { ApiError } from '../../api/client';
 import { streamRequest, type StreamHandle } from '../../api/sse';
-import type { ChatStreamEvent, VoiceMedia } from '../../shared/contracts';
+import type { ChatStreamEvent, VoicePayload } from '../../shared/contracts';
 
 export interface StreamCallbacks {
   /** ack：本地待发送消息 ↔ 服务端消息 ID 绑定；session_id 用于纠正本地记忆 */
@@ -38,12 +38,12 @@ export interface StreamCallbacks {
     ts: number,
     sessionId: string,
     stickerId?: string | null,
-    voice?: VoiceMedia | null,
+    voice?: VoicePayload | null,
   ) => void;
   /** 表情包回复事件（契约 08 §4） */
   onSticker: (messageId: string, stickerId: string, label: string) => void;
-  /** 语音回复事件；audioBase64 存在时可直放，否则按 media_id 走 /media/{id} */
-  onVoice: (messageId: string, voice: VoiceMedia, audioBase64?: string) => void;
+  /** 语音回复事件；audioBase64 存在时可直放，否则按 media_id 走 /media/{id}；segments 为多段短语音 */
+  onVoice: (messageId: string, voice: VoicePayload, audioBase64?: string) => void;
   /** error：本地气泡置 failed，携带是否可重试 */
   onError: (localId: string, detail: string, retryable: boolean) => void;
 }
@@ -117,7 +117,12 @@ export function useChatStream(cid: string, callbacks: StreamCallbacks): ChatStre
             case 'voice':
               cb.onVoice(
                 ev.message_id,
-                { media_id: ev.media_id, mime: ev.mime, duration_ms: ev.duration_ms },
+                {
+                  media_id: ev.media_id,
+                  mime: ev.mime,
+                  duration_ms: ev.duration_ms,
+                  segments: ev.segments,
+                },
                 ev.audio_base64,
               );
               break;

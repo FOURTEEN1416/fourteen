@@ -32,7 +32,8 @@
 | 23 | GET | `/voice/voices` | 可绑定音色目录 | `voice/` + MiMo |
 | 24 | POST | `/voice/tts` | 文本→音频（base64） | `POST /api/mimo/*` |
 | 25 | POST | `/calls` | 开语音通话会话 | 单聊流 + TTS |
-| 26 | POST | `/calls/{call_id}/turn` | 一轮对话（返回音频） | 同上 |
+| 26 | POST | `/calls/{call_id}/turn` | 一轮对话（同步，返回全部分段音频 + timings） | 同上 |
+| 26b | POST | `/calls/{call_id}/turn/stream` | 一轮对话低延迟 SSE（transcript → segment×N → done） | 同上 |
 | 27 | POST | `/calls/{call_id}/end` | 挂断 | — |
 | 28 | GET | `/me/settings` | 应用级偏好（主题/通知） | 本地+服务端 |
 | 29 | PUT | `/me/settings` | 改偏好 | — |
@@ -159,29 +160,48 @@
 
 ```json
 POST /voice/tts {"character_id":"shisi","text":"我回来啦","emotion":"soft"}
-→ {"audio_base64":"UklGR...","mime":"audio/wav","duration_ms":1830,"engine":"mimo","voice_id":"mimo_female_soft"}
+→ {"audio_base64":"<首段>","mime":"audio/wav","duration_ms":1830,"engine":"mimo","voice_id":"mimo_female_soft",
+   "segments":[{"index":0,"text":"我回来啦","audio_base64":"UklGR...","mime":"audio/wav","duration_ms":1830}]}
 ```
 
-`engine` 恒为 `mimo`（L6）。上游不可用 → 503 `APP_OFFLINE`，**不得**静默切本地引擎。
+- 1.6.0 起 `/voice/tts` 先按真人短句分段（`style.plan_voice_segments`，单段约 8–18 字，剥离括号/星号动作与心理旁白），再逐段合成；顶层 `audio_base64/mime/duration_ms` 为首段兼容字段，`duration_ms` 兼容字段为首段时长，总时长在 `segments` 各段累加。长按「朗读」按 `segments` 顺序播放。
+- `engine` 恒为 `mimo`（L6）。上游不可用 → 503 `APP_OFFLINE`，**不得**静默切本地引擎。
 
 ### 2.12 CallSession
 
 ```json
 POST /calls {"character_id":"shisi","mode":"audio"}
-→ {"call_id":"call_...","mode":"audio","transport":"sse-voice","webrtc":false,
+→ {"call_id":"call_...","mode":"audio","video":false,"transport":"sse-voice","webrtc":false,
    "ice_servers":[],"expires_at":1765603200,"turn_limit":60}
 
 POST /calls/{id}/turn {"text":"","media_id":"md_xxx","duration_ms":3200,"turn_index":0}
 → {"reply":"刚弄完一版","transcript":"在忙吗","media_id":"md_xxx","media_duration_ms":3200,
-   "audio_base64":"...","mime":"audio/mpeg","duration_ms":2100,"emotion":"tired"}
+   "audio_base64":"<首段>","mime":"audio/mpeg","duration_ms":2100,"emotion":"tired",
+   "segments":[{"index":0,"text":"刚弄完一版","media_id":"md_yyy","mime":"audio/mpeg","duration_ms":2100,"audio_base64":"..."}],
+   "timings":{"asr_ms":900,"llm_first_token_ms":2500,"tts_first_ms":3200,"first_segment_ms":3800,"total_ms":6000}}
 ```
 
-- 语音轮：App 录一句 → `POST /media/upload`（kind=voice）→ `call_id/turn` 带 `media_id`；服务端
-  ASR 转写为 `transcript` 并作为本轮用户文本进入编排（`message_type="voice"`），返回 TTS 音频。
+- `mode` 支持 `audio` / `video`；`video=true` 表示视频通话会话，语音轮次链路与语音通话完全一致（视频画面为 App 端角色立绘/场景 + 本机摄像头画中画）。
+- 语音轮：App 本地 VAD 自动断句 → `POST /media/upload`（kind=voice）→ `call_id/turn/stream` 或 `call_id/turn` 带 `media_id`；服务端用常驻 ASR worker 转写为 `transcript` 并作为本轮用户文本进入编排（`message_type="voice"` + `voice_mode=True`，prompt 追加语音/通话口语规则），TTS 按 `style.plan_voice_segments` 逐段合成，每段单独落 `app_media`。
 - 文字轮（兜底）：`{"text":"在忙吗","turn_index":0}`，`transcript` 回原文，`media_id=null`。
-- `text` 与 `media_id` 至少一个非空，否则 422。
+- `text` 与 `media_id` 至少一个非空，否则 422；通话已挂/不存在/超过 `turn_limit` 分别报错。
+- 同步 `timings`：`asr_ms`（含下载语音+ASR）、`llm_first_token_ms`（同步接口为整段 LLM 耗时）、`tts_first_ms`（TTS 总耗时）、`first_segment_ms`、`total_ms`。
 
-**边界**：本批不做 WebRTC 媒体网关（`webrtc` 恒为 false，App 不显示视频入口）；通话是「轮次式语音」：App 录音上传一句 → BFF 一轮 → 回文字 + TTS 音频。
+**低延迟流式 `/calls/{id}/turn/stream`（1.6.0，`text/event-stream`）**：
+
+```text
+data: {"type":"transcript","text":"在忙吗","media_id":"md_xxx","media_duration_ms":3200,"timings":{"asr_ms":80}}
+data: {"type":"segment","index":0,"text":"刚弄完一版","media_id":"md_yyy","mime":"audio/mpeg","duration_ms":900,"audio_base64":"...","timings":{...}}
+data: {"type":"segment","index":1,"text":"你稍等我一下","media_id":"md_zzz","mime":"audio/mpeg","duration_ms":800,"audio_base64":"...","timings":{...}}
+data: {"type":"done","reply":"刚弄完一版。你稍等我一下","emotion":"tired","segments":[{"index":0,"text":"刚弄完一版","media_id":"md_yyy","mime":"audio/mpeg","duration_ms":900}, ...],"timings":{"asr_ms":80,"llm_first_token_ms":650,"tts_first_ms":910,"first_segment_ms":1120,"total_ms":1450}}
+data: [DONE]
+```
+
+- 服务端在 ASR 完成即推 `transcript`；LLM 流式 token 到手后按句末标点/软标点/22 字切句 → `plan_voice_segments` 细分成 8–18 字短句 → 逐段 TTS 并立刻推 `segment`（App 边到边播，段间 150–300ms 停顿）；全段完成推 `done` 并 `bump_call_turn`。
+- 异常推 `{"type":"error","error_code":"APP_LLM_TIMEOUT|APP_OFFLINE","detail":"...","retryable":true}` 后 `data: [DONE]`；客户端断开会取消上游生成器。
+- `timings` 均为相对本轮开始的毫秒数：`asr_ms`、`llm_first_token_ms`（首个 token 到达）、`tts_first_ms`（首段 TTS 开始合成时刻，完成后回填），`first_segment_ms`（首段音频可下发时刻）、`total_ms`（done 时刻）。App 侧上传耗时与本机首段音频到达时刻由端上打点。
+
+**边界**：不做 WebRTC 媒体网关（`webrtc` 恒为 false）；通话是「本地 VAD 自动断句的轮次式语音」：App 自动录音断句 → 上传 → BFF 流式一轮 → 分段 TTS 音频边到边播 → 自动重听；视频通话是角色立绘/场景主画面 + 本机摄像头小窗，不是端到端视频流。
 
 ## 3. 幂等与去重
 

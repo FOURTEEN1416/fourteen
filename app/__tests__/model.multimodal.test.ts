@@ -46,6 +46,25 @@ describe('messageFromApp 多模态字段映射', () => {
     expect(m.localBase64).toBeNull();
   });
 
+  it('历史 voice.segments 多段短语音完整透传到视图模型', () => {
+    const m = messageFromApp(
+      makeMsg({
+        voice: {
+          media_id: 'md_v',
+          mime: 'audio/mp4',
+          duration_ms: 1200,
+          segments: [
+            { index: 0, text: '第一句', media_id: 'md_v0', mime: 'audio/mp4', duration_ms: 600, audio_base64: 'AAA' },
+            { index: 1, text: '第二句', media_id: 'md_v1', mime: 'audio/mp4', duration_ms: 600 },
+          ],
+        },
+      }),
+    );
+    expect(m.voice?.segments?.length).toBe(2);
+    expect(m.voice?.segments?.[0].audio_base64).toBe('AAA');
+    expect(m.voice?.segments?.[1].media_id).toBe('md_v1');
+  });
+
   it('映射 voice 扩展字段（media_id / mime / 时长 / 转写 / voice 对象）', () => {
     const m = messageFromApp(
       makeMsg({

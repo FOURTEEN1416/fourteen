@@ -9,7 +9,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import type { AudioPlayer } from 'expo-audio';
@@ -17,6 +17,7 @@ import type { AudioPlayer } from 'expo-audio';
 import { mediaUrl } from '../../api/appApi';
 import { authHeaders } from '../../api/client';
 import { playUrl, stopPlayback } from '../../api/audio';
+import type { VoiceSegment } from '../../shared/contracts';
 import type { ChatMessage } from './model';
 import { bodyText, isRecalled, stickerSource } from './model';
 import { ME_AVATAR } from '../../lib/meAvatar';
@@ -102,6 +103,9 @@ export function MessageBubble({
     (msg.mediaId
       ? { media_id: msg.mediaId, mime: msg.mediaMime, duration_ms: msg.mediaDurationMs }
       : null);
+
+  // 多段短语音：1.6.0 起一条长回复拆成多条语音条顺序播放
+  const segments = msg.voice?.segments ?? [];
 
   const resolveImageSource = (): MediaSource | null => {
     if (msg.localBase64) return { uri: msg.localBase64 };
@@ -478,32 +482,36 @@ export function MessageBubble({
           );
         })}
 
-        {/* 她的语音回复：文本气泡下方附一条可播放语音条（历史与 SSE 同字段） */}
+        {/* 她的语音回复：多段时堆叠多条短语音条；单段 / 旧消息保持单条语音条 */}
         {msg.voice ? (
-          <Pressable
-            onPress={toggleVoice}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel={playing ? '停止播放语音' : '播放语音'}
-            style={[
-              styles.replyVoiceBar,
-              { backgroundColor: theme.bubbleThem, borderColor: theme.bubbleThemBorder },
-            ]}
-          >
-            <Ionicons name={playing ? 'pause' : 'play'} size={14} color={theme.bubbleThemText} />
-            {VOICE_BARS.map((h, i) => (
-              <View
-                key={`rv-${i}`}
-                style={[
-                  styles.waveBar,
-                  { height: 4 + Math.round(h * 10), backgroundColor: theme.bubbleThemText, opacity: playing ? 0.85 : 0.45 },
-                ]}
-              />
-            ))}
-            <Text style={[type.meta, styles.voiceDur, { color: theme.bubbleThemText }]}>
-              {formatDuration(msg.voice.duration_ms)}
-            </Text>
-          </Pressable>
+          segments.length > 1 ? (
+            <VoiceSegments segments={segments} mine={mine} />
+          ) : (
+            <Pressable
+              onPress={toggleVoice}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={playing ? '停止播放语音' : '播放语音'}
+              style={[
+                styles.replyVoiceBar,
+                { backgroundColor: theme.bubbleThem, borderColor: theme.bubbleThemBorder },
+              ]}
+            >
+              <Ionicons name={playing ? 'pause' : 'play'} size={14} color={theme.bubbleThemText} />
+              {VOICE_BARS.map((h, i) => (
+                <View
+                  key={`rv-${i}`}
+                  style={[
+                    styles.waveBar,
+                    { height: 4 + Math.round(h * 10), backgroundColor: theme.bubbleThemText, opacity: playing ? 0.85 : 0.45 },
+                  ]}
+                />
+              ))}
+              <Text style={[type.meta, styles.voiceDur, { color: theme.bubbleThemText }]}>
+                {formatDuration(voiceMedia?.duration_ms ?? msg.voice.duration_ms)}
+              </Text>
+            </Pressable>
+          )
         ) : null}
 
         {/* 她附带的表情包：文本之后单独一张，不套气泡底 */}
@@ -543,6 +551,90 @@ export function MessageBubble({
   );
 }
 
+/** 多段短语音：每条独立播放按钮 + 时长 + 短转写；播完自动接续下一段，当前段高亮 */
+function VoiceSegments({ segments, mine }: { segments: VoiceSegment[]; mine: boolean }) {
+  const { theme, type } = useTheme();
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const playerRef = useRef<AudioPlayer | null>(null);
+
+  useEffect(
+    () => () => {
+      if (playerRef.current) {
+        stopPlayback();
+        playerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  const play = (idx: number) => {
+    if (activeIndex === idx) {
+      stopPlayback();
+      playerRef.current = null;
+      setActiveIndex(null);
+      return;
+    }
+    stopPlayback();
+    const seg = segments[idx];
+    if (!seg) return;
+    const source = seg.audio_base64
+      ? `data:${seg.mime};base64,${seg.audio_base64}`
+      : mediaUrl(seg.media_id);
+    const player = playUrl(source, seg.audio_base64 ? undefined : authHeaders());
+    playerRef.current = player;
+    setActiveIndex(idx);
+    player.addListener('playbackStatusUpdate', (status) => {
+      if (status.didJustFinish) {
+        setActiveIndex(null);
+        playerRef.current = null;
+        if (idx + 1 < segments.length) play(idx + 1);
+      }
+    });
+  };
+
+  const barBg = mine ? theme.bubbleMe : theme.bubbleThem;
+  const barBorder = mine ? theme.bubbleMeBorder : theme.bubbleThemBorder;
+  const barText = mine ? theme.bubbleMeText : theme.bubbleThemText;
+
+  return (
+    <View style={styles.segmentCol}>
+      {segments.map((seg, i) => {
+        const active = activeIndex === i;
+        return (
+          <Pressable
+            key={`seg-${i}`}
+            onPress={() => play(i)}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={active ? '停止播放语音' : '播放语音'}
+            style={[
+              styles.segmentBar,
+              { backgroundColor: barBg, borderColor: barBorder },
+              active ? { borderColor: theme.accent, backgroundColor: theme.accentSoft } : null,
+            ]}
+          >
+            <Ionicons name={active ? 'pause' : 'play'} size={13} color={barText} />
+            {seg.text ? (
+              <Text style={[type.meta, styles.segmentText, { color: barText }]} numberOfLines={1}>
+                {seg.text}
+              </Text>
+            ) : (
+              <View style={styles.waveBars}>
+                {VOICE_BARS.map((h, j) => (
+                  <View key={j} style={[styles.waveBar, { height: 14 * h, backgroundColor: barText }]} />
+                ))}
+              </View>
+            )}
+            <Text style={[type.meta, styles.segmentDur, { color: barText }]}>
+              {formatDuration(seg.duration_ms)}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 /** 全屏图片预览：黑底，点按关闭 */
 function ImagePreviewModal({ source, onClose }: { source: MediaSource; onClose: () => void }) {
   return (
@@ -554,7 +646,7 @@ function ImagePreviewModal({ source, onClose }: { source: MediaSource; onClose: 
   );
 }
 
-/** 视频弹层：独立小组件持有 player，避免条件调用 hooks */
+/** 视频弹层：独立小组件持有 player，避免条件调用 hooks；全屏深色沉浸式播放 */
 function VideoPlayerModal({ mediaId, onClose }: { mediaId: string; onClose: () => void }) {
   const player: VideoPlayer = useVideoPlayer(
     { uri: mediaUrl(mediaId), headers: authHeaders() },
@@ -562,11 +654,35 @@ function VideoPlayerModal({ mediaId, onClose }: { mediaId: string; onClose: () =
       p.play();
     },
   );
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      const s = player.status;
+      setLoading(s === 'loading' || s === 'idle');
+    }, 200);
+    return () => clearInterval(t);
+  }, [player]);
+
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.previewBg} onPress={onClose}>
+      <View style={styles.previewBg}>
         <VideoView player={player} style={styles.previewVideo} nativeControls contentFit="contain" />
-      </Pressable>
+        {loading ? (
+          <View style={styles.videoLoading}>
+            <ActivityIndicator color="#FFFFFF" />
+          </View>
+        ) : null}
+        <Pressable
+          onPress={onClose}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="关闭视频"
+          style={styles.videoClose}
+        >
+          <Ionicons name="close" size={24} color="#FFFFFF" />
+        </Pressable>
+      </View>
     </Modal>
   );
 }
@@ -597,6 +713,19 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     borderWidth: StyleSheet.hairlineWidth,
   },
+  segmentCol: { marginTop: 4, gap: 6, maxWidth: 220 },
+  segmentBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    maxWidth: '100%',
+  },
+  segmentText: { flex: 1, minWidth: 0, fontSize: 12 },
+  segmentDur: { fontSize: 12 },
   trailingSticker: { width: 104, height: 104, marginTop: 4 },
   bubble: {
     paddingHorizontal: 12,
@@ -662,5 +791,17 @@ const styles = StyleSheet.create({
   },
   previewBg: { flex: 1, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center' },
   previewImage: { width: '92%', height: '86%' },
-  previewVideo: { width: '100%', height: '70%' },
+  previewVideo: { width: '100%', height: '100%' },
+  videoLoading: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
+  videoClose: {
+    position: 'absolute',
+    top: 18,
+    right: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

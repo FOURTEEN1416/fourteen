@@ -27,6 +27,7 @@ import { BackHandler, Platform, ToastAndroid, useWindowDimensions } from 'react-
 import { AppBar, ErrorState, Loading, Screen } from '../components/ui';
 import AuthScreen, { ConsentScreen } from '../features/auth';
 import CallScreen from '../features/messages/CallScreen';
+import VideoCallScreen from '../features/messages/VideoCallScreen';
 import CastScreen from '../features/cast';
 import ProfileScreen from '../features/cast/ProfileScreen';
 import CharacterScreen from '../features/character';
@@ -71,6 +72,8 @@ export type RootStackParamList = {
   CreateGroup: undefined;
   // /call/:cid
   Call: { cid: string };
+  // /video-call/:cid
+  VideoCall: { cid: string };
   // /cast/:cid
   CastProfile: { cid: string };
   // /character/new
@@ -207,6 +210,7 @@ function DirectChatRoute({
       title={characterName(boot, cid)}
       onBack={() => navigation.goBack()}
       onOpenCall={() => navigation.navigate('Call', { cid })}
+      onOpenVideoCall={() => navigation.navigate('VideoCall', { cid })}
     />
   );
 }
@@ -243,6 +247,21 @@ function CallRoute({ route, navigation }: { route: RouteProp<RootStackParamList,
   const boot = useApp((s) => s.boot);
   const { cid } = route.params;
   return <CallScreen cid={cid} title={characterName(boot, cid)} onBack={() => navigation.goBack()} />;
+}
+
+type VideoCallNav = NativeStackNavigationProp<RootStackParamList, 'VideoCall'>;
+
+function VideoCallRoute({ route, navigation }: { route: RouteProp<RootStackParamList, 'VideoCall'>; navigation: VideoCallNav }) {
+  const boot = useApp((s) => s.boot);
+  const { cid } = route.params;
+  return (
+    <VideoCallScreen
+      cid={cid}
+      title={characterName(boot, cid)}
+      onBack={() => navigation.goBack()}
+      onSwitchAudio={() => navigation.replace('Call', { cid })}
+    />
+  );
 }
 
 type CastProfileNav = NativeStackNavigationProp<RootStackParamList, 'CastProfile'>;
@@ -341,6 +360,7 @@ const linking: LinkingOptions<RootStackParamList> = {
       Group: 'group/:roomId',
       Chat: 'chat/:cid',
       Call: 'call/:cid',
+      VideoCall: 'video-call/:cid',
       CastProfile: 'cast/:cid',
       CharacterNew: 'character/new',
       // 发现域：/discover/life（她的生活）、/discover/moments（她的日常）、/discover/replay（你们走过的时间）
@@ -433,6 +453,7 @@ export function Routes({ status }: { status: SessionStatus }) {
             <Stack.Screen name="Group" component={GroupChatRoute} />
             <Stack.Screen name="CreateGroup" component={CreateGroupRoute} />
             <Stack.Screen name="Call" component={CallRoute} />
+            <Stack.Screen name="VideoCall" component={VideoCallRoute} />
             <Stack.Screen name="CastProfile" component={CastProfileRoute} />
             <Stack.Screen name="CharacterNew" component={CharacterScreen} />
             <Stack.Screen name="Life" component={LifeRoute} />

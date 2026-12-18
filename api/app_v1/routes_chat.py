@@ -174,15 +174,15 @@ def _estimate_voice_ms(data: bytes, fmt: str) -> int:
     return int(len(data) / 16000 * 1000)
 
 
-async def _synthesize_voice(
-    user_id: int, reply_text: str, emotion: Any
+async def _synthesize_voice_segment(
+    user_id: int, text: str, emotion_label: str
 ) -> dict[str, Any] | None:
-    """TTS 合成并落 app_media；不可用 / 失败静默返回 None（文本照常）。"""
+    """合成单个短句并落 app_media；失败返回 None。"""
     manager = deps.get_tts_manager_soft()
-    if manager is None or not reply_text:
+    if manager is None or not text:
         return None
     try:
-        audio = await manager.synthesize(reply_text, emotion=_emotion_label(emotion))
+        audio = await manager.synthesize(text, emotion=emotion_label)
     except Exception as exc:  # noqa: BLE001
         logger.warning("TTS 合成失败 user=%s: %s", user_id, exc)
         return None
@@ -199,6 +199,43 @@ async def _synthesize_voice(
         "duration_ms": duration_ms,
         "audio_base64": base64.b64encode(data).decode("ascii"),
     }
+
+
+async def _synthesize_voice_segments(
+    user_id: int, reply_text: str, emotion: Any
+) -> dict[str, Any] | None:
+    """按真人短句逐段合成 TTS（每段 8–18 字），禁止整段长朗读。
+
+    返回顶层兼容字段（=首段 audio/mime，duration_ms=总时长）与 `segments`
+    完整列表（每段带独立 media_id/audio_base64/时长/文本）。全部失败返回 None。
+    """
+    label = _emotion_label(emotion)
+    spoken = style.plan_voice_segments(reply_text)
+    if not spoken:
+        return None
+    segments: list[dict[str, Any]] = []
+    for text in spoken:
+        one = await _synthesize_voice_segment(user_id, text, label)
+        if one is None:
+            continue
+        segments.append({"index": len(segments), "text": text, **one})
+    if not segments:
+        return None
+    first = segments[0]
+    return {
+        "media_id": first["media_id"],
+        "mime": first["mime"],
+        "duration_ms": sum(int(s.get("duration_ms") or 0) for s in segments),
+        "audio_base64": first["audio_base64"],
+        "segments": segments,
+    }
+
+
+async def _synthesize_voice(
+    user_id: int, reply_text: str, emotion: Any
+) -> dict[str, Any] | None:
+    """兼容入口：内部一律走短句分段合成。"""
+    return await _synthesize_voice_segments(user_id, reply_text, emotion)
 
 
 def _extract_video_frame(path: str, ts: float) -> bytes | None:
@@ -278,16 +315,35 @@ async def _describe_video(data: bytes) -> str:
         vision = VisionHandler(llm)
         descs: list[str] = []
         total = len(frames)
-        for i, frame in enumerate(frames):
+        frame_prompt = (
+            "这是视频按时间顺序抽取的第 {idx}/{total} 帧。"
+            "用不超过 22 个字的一句中文，只写这一帧里看得见的主体和动作；"
+            "不要联系其它帧、不要写“相对上一帧”“无法对比/无法判断”之类的话，不要猜剧情、不要分行。"
+        )
+
+        async def _describe_one(i: int, frame: bytes) -> tuple[int, str]:
             b64 = base64.b64encode(frame).decode("ascii")
-            prompt = (
-                f"这是一段视频按时间顺序抽取的第 {i + 1}/{total} 帧。"
-                "请用一句话描述这一帧的主体与动作，并指出相对上一帧可见的画面变化；"
-                "只描述实际看到的，不要猜剧情。"
+            result = await vision.process(
+                b64, prompt=frame_prompt.format(idx=i + 1, total=total)
             )
-            result = await vision.process(b64, prompt=prompt)
             desc = str(result.get("text") or "").strip()
-            if desc and not desc.startswith("[收到一张图片"):
+            if not desc or desc.startswith("[收到一张图片"):
+                return i, ""
+            # 清理套话/编号前缀并压到一句短描述
+            desc = desc.replace("\n", " ").strip()
+            for prefix in (f"{i + 1}.", f"第{i + 1}帧：", f"第{i + 1}帧:", "画面："):
+                if desc.startswith(prefix):
+                    desc = desc[len(prefix):].strip()
+            for boilerplate in ("相对上一帧", "与上一帧相比", "无法对比上一帧", "无法判断上一帧"):
+                if desc.startswith(boilerplate):
+                    desc = ""
+            return i, desc[:36]
+
+        results = await asyncio.gather(
+            *(_describe_one(i, frame) for i, frame in enumerate(frames))
+        )
+        for i, desc in sorted(results, key=lambda item: item[0]):
+            if desc:
                 descs.append(f"{i + 1}.{desc}")
         if not descs:
             return "[视频消息]"
@@ -408,6 +464,24 @@ def _to_app_message(
             "mime": str(info.get("voice_mime") or ""),
             "duration_ms": int(info.get("voice_duration_ms") or 0),
         }
+        raw_segments = str(info.get("voice_segments") or "")
+        if raw_segments:
+            try:
+                parsed = json.loads(raw_segments)
+                if isinstance(parsed, list) and parsed:
+                    voice["segments"] = [
+                        {
+                            "index": int(seg.get("index") or i),
+                            "text": str(seg.get("text") or ""),
+                            "media_id": str(seg.get("media_id") or ""),
+                            "mime": str(seg.get("mime") or ""),
+                            "duration_ms": int(seg.get("duration_ms") or 0),
+                        }
+                        for i, seg in enumerate(parsed)
+                        if isinstance(seg, dict) and seg.get("media_id")
+                    ]
+            except (ValueError, TypeError):
+                logger.debug("voice_segments 解析失败，忽略 segments")
     # 撤回墓碑：隐藏媒体与贴纸；文本气泡同样清空。
     if recalled_at:
         media_id = None
@@ -761,6 +835,17 @@ def _bind_reply_meta(
         if not row_id:
             return
         voice = voice or {}
+        segments_meta = [
+            {
+                "index": int(seg.get("index") or i),
+                "text": str(seg.get("text") or ""),
+                "media_id": str(seg.get("media_id") or ""),
+                "mime": str(seg.get("mime") or ""),
+                "duration_ms": int(seg.get("duration_ms") or 0),
+            }
+            for i, seg in enumerate(voice.get("segments") or [])
+            if seg.get("media_id")
+        ]
         threads.put_meta(
             user_id,
             row_id,
@@ -770,6 +855,7 @@ def _bind_reply_meta(
             voice_media_id=str(voice.get("media_id") or ""),
             voice_mime=str(voice.get("mime") or ""),
             voice_duration_ms=int(voice.get("duration_ms") or 0),
+            voice_segments=json.dumps(segments_meta, ensure_ascii=False) if segments_meta else "",
         )
     except Exception:  # noqa: BLE001 —— 绑定失败不影响回复本身
         logger.debug("绑定回复 meta 失败（忽略）", exc_info=True)
@@ -985,6 +1071,7 @@ async def stream_message(
                         "mime": voice_payload.get("mime"),
                         "duration_ms": voice_payload.get("duration_ms"),
                         "audio_base64": voice_payload.get("audio_base64"),
+                        "segments": voice_payload.get("segments") or [],
                     }
                 )
 

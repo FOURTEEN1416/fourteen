@@ -11,7 +11,7 @@ import type {
   MessageStatus,
   MessageType,
   QuoteSnippet,
-  VoiceMedia,
+  VoicePayload,
 } from '../../shared/contracts';
 
 export type SenderKind = 'user' | 'character' | 'system';
@@ -68,8 +68,8 @@ export interface ChatMessage {
   stickerId: string | null;
   /** 语音转写文本；文本消息等同 bubbles 拼合 */
   voiceText: string;
-  /** 她的语音回复；null = 本轮无语音 */
-  voice: VoiceMedia | null;
+  /** 她的语音回复（含多段短语音 segments）；null = 本轮无语音 */
+  voice: VoicePayload | null;
   /** 本地乐观预览：file:// uri（图片 / 视频 / 录音） */
   localUri: string | null;
   /** 本地乐观预览：data: base64 URI（图片） */

@@ -967,6 +967,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         turn_id: str = "",
         llm_deadline: float | None = None,
         reply_mode: str | None = None,
+        voice_mode: bool = False,
     ) -> dict[str, Any]:
         pe = self.components.get("persona_extractor")
         from persona_extractor.fusion import profile_scope
@@ -1398,6 +1399,12 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                 logger.debug("实时上下文已注入 system prompt:\n%s", realtime_block)
         except Exception as e:  # noqa: BLE001
             logger.debug("实时上下文注入失败（忽略）: %s", e)
+        if voice_mode:
+            try:
+                from utils.reply_mode import append_voice_mode_rule
+                system_prompt = append_voice_mode_rule(system_prompt)
+            except Exception as e:  # noqa: BLE001
+                logger.debug("语音输出规则注入失败（忽略）: %s", e)
         try:
             _cut = len(system_prompt)
             for _marker in ("# 记忆上下文", "# 对话角色说明", "# 世界与时间", "# 角色知识库"):
@@ -1794,7 +1801,9 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         attachments: list | None = None,
         reply_sender: Callable[[dict[str, Any]], Awaitable[str]] | None = None,
         typing_sender: Callable[[bool], Awaitable[None]] | None = None,
+        voice_mode: bool = False,
     ) -> dict[str, Any]:
+        voice_mode = bool(voice_mode or message_type == "voice")
         published_reply: str | None = None
         async def publish(text: str, **metadata: Any) -> str:
             nonlocal published_reply
@@ -1849,6 +1858,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                     emotion_engine=emotion_engine,
                     user_id=user_id,
                     llm_deadline=llm_deadline,
+                    voice_mode=voice_mode,
                 )
                 emotion_state = ctx["emotion_state"]
                 system_prompt = ctx["system_prompt"]

@@ -175,6 +175,21 @@ export interface VoiceMedia {
   duration_ms: number;
 }
 
+/** 语音短段：一条长回复被切成多条短语音；实时段带 audio_base64，历史段只带 media_id */
+export interface VoiceSegment {
+  index: number;
+  text: string;
+  media_id: string;
+  mime: string;
+  duration_ms: number;
+  audio_base64?: string;
+}
+
+/** 她的语音回复媒体（顶层字段兼容旧客户端；segments 为 1.6.0 多段短语音） */
+export interface VoicePayload extends VoiceMedia {
+  segments?: VoiceSegment[];
+}
+
 /** 表情包目录项（GET /api/app/v1/stickers） */
 export interface StickerItem {
   id: string;
@@ -229,7 +244,7 @@ export interface AppMessage {
   /** 服务端分好的气泡分段；缺省 / 空时前端按 text 换行拆分（兼容旧服务端） */
   bubbles?: string[];
   /** 她的语音回复；null = 本轮无语音 */
-  voice?: VoiceMedia | null;
+  voice?: VoicePayload | null;
 }
 
 // ── 世界 ──────────────────────────────────────────────
@@ -340,12 +355,22 @@ export interface GroupEventView {
   recalled_at?: number | null;
 }
 
+export interface TtsSegment {
+  index: number;
+  text: string;
+  audio_base64: string;
+  mime: string;
+  duration_ms: number;
+}
+
 export interface TtsResult {
   audio_base64: string;
   mime: string;
   duration_ms: number;
   engine: "mimo";
   voice_id: string;
+  /** 多段朗读：逐段合成；缺省回退顶层单段 */
+  segments?: TtsSegment[];
 }
 
 export interface CallSession {
@@ -370,7 +395,58 @@ export interface CallTurnResult {
   mime: string;
   duration_ms: number;
   emotion: string;
+  /** 本轮回复拆分的语音短段（SSE 段流兜底字段） */
+  segments?: CallSegment[];
+  /** 本轮各阶段耗时（毫秒） */
+  timings?: CallTimings;
 }
+
+/** 通话回复语音短段（与聊天 VoiceSegment 同构，通话域独立命名） */
+export interface CallSegment {
+  index: number;
+  text: string;
+  media_id: string;
+  mime: string;
+  duration_ms: number;
+  audio_base64?: string;
+}
+
+/** 通话轮次耗时探针：各段缺省为 undefined，前端不展示未测项 */
+export interface CallTimings {
+  asr_ms?: number;
+  llm_first_token_ms?: number;
+  tts_first_ms?: number;
+  first_segment_ms?: number;
+  total_ms?: number;
+}
+
+/** 通话 SSE 流事件：transcript（我的转写）→ segment（她的语音短段，按序播放）→ done / error */
+export type CallStreamEvent =
+  | {
+      type: "transcript";
+      text: string;
+      media_id: string | null;
+      media_duration_ms: number;
+      timings?: CallTimings;
+    }
+  | {
+      type: "segment";
+      index: number;
+      text: string;
+      audio_base64: string;
+      mime: string;
+      duration_ms: number;
+      media_id: string;
+      timings?: CallTimings;
+    }
+  | {
+      type: "done";
+      reply: string;
+      emotion: string;
+      segments: CallSegment[];
+      timings: CallTimings;
+    }
+  | { type: "error"; error_code: string; detail: string; retryable?: boolean };
 
 export interface AppSettings {
   theme: "daylight" | "ink" | "paper";
@@ -416,11 +492,11 @@ export type ChatStreamEvent =
       bubbles: string[];
       ts: number;
       sticker_id?: string | null;
-      voice?: VoiceMedia | null;
+      voice?: VoicePayload | null;
     }
   /** 表情包回复（契约 08 §4）：bubble 之后、done 之前可选下发 */
   | { type: "sticker"; message_id: string; sticker_id: string; label: string }
-  /** 语音回复：可带 audio_base64 直放；否则按 media_id 走 /media/{id} */
+  /** 语音回复：可带 audio_base64 直放；否则按 media_id 走 /media/{id}；segments 为多段短语音 */
   | {
       type: "voice";
       message_id: string;
@@ -428,6 +504,7 @@ export type ChatStreamEvent =
       mime: string;
       duration_ms: number;
       audio_base64?: string;
+      segments?: VoiceSegment[];
     }
   | { type: "mirror"; of_message_id: string }
   | { type: "error"; error_code: string; detail: string; retryable: boolean };

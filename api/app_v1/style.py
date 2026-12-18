@@ -240,6 +240,80 @@ def plan_bubbles(
     return _pack(_clauses(text), limit_chars)
 
 
+# ── 语音短句分段（TTS 专用）─────────────────────────────
+
+_VOICE_PUNCT = "。！？!?；;…，,、：:～~"
+_VOICE_SPLIT_RE = re.compile(f"[\\n\\r]+|[{re.escape(_VOICE_PUNCT)}]+")
+_QUOTE_TRIM = "\"'“”‘’「」『』 "
+
+
+def spoken_script(text: str, *, max_chars: int = 4000) -> str:
+    """把模型回复清洗成「能读出口」的文本：去掉括号/星号动作、心理旁白、markdown、
+    emoji、URL、代码块，保留语气标点供分段。"""
+    from voice.voice_script import to_spoken_script
+
+    return to_spoken_script(text, max_chars=max_chars)
+
+
+def _join_voice(left: str, right: str) -> str:
+    if left and right and left[-1].isascii() and left[-1].isalnum() and right[0].isascii() and right[0].isalnum():
+        return f"{left} {right}"
+    return f"{left}{right}"
+
+
+def plan_voice_segments(
+    text: str,
+    *,
+    min_chars: int = 8,
+    max_chars: int = 18,
+) -> list[str]:
+    """把回复切成「真人短句」给 TTS 分段合成。
+
+    * 先剥离括号/星号动作、心理描写、旁白、emoji、markdown（TTS 绝不念这些）；
+    * 再按标点 / 换行断句，超长句按关联词优先 `_split_long_clause` 切；
+    * 按顺序打包到 ≤ max_chars（默认 18），短尾从上一段挪字补齐到约 min_chars；
+    * 单段严格不超过 max_chars；只有整条回复本身很短时才可能短于 min_chars。
+    """
+    script = spoken_script(text)
+    if not script:
+        return []
+    pieces: list[str] = []
+    for part in _VOICE_SPLIT_RE.split(script):
+        clean = (part or "").strip().strip(_QUOTE_TRIM)
+        clean = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", clean)
+        if not clean:
+            continue
+        for sub in _split_long_clause(clean, max_chars):
+            sub = sub.strip().strip(_QUOTE_TRIM)
+            if sub:
+                pieces.append(sub)
+    segments: list[str] = []
+    for piece in pieces:
+        if segments:
+            merged = _join_voice(segments[-1], piece)
+            if len(merged) <= max_chars:
+                segments[-1] = merged
+                continue
+        segments.append(piece)
+    # 短尾（例如最后 1–5 个语气词）从上一段挪字，尽量让每段 ≥ min_chars 且不超上限。
+    if len(segments) >= 2 and len(segments[-1]) < min_chars:
+        tail = segments[-1]
+        prev = segments[-2]
+        need = min_chars - len(tail)
+        take = min(need, max(0, len(prev) - min_chars))
+        if take > 0:
+            segments[-2] = prev[:-take]
+            segments[-1] = prev[-take:] + tail
+    # 中段出现过短片段（口气词独立成段）时，尝试与前一段合并（不超上限）。
+    for i in range(len(segments) - 1, 0, -1):
+        if len(segments[i]) < min_chars:
+            merged = _join_voice(segments[i - 1], segments[i])
+            if len(merged) <= max_chars:
+                segments[i - 1] = merged
+                segments.pop(i)
+    return [s for s in segments if s]
+
+
 # ── 重复检测 ──────────────────────────────────────────
 
 _FILLER_PREFIX = re.compile(r"^(嗯+|哦+|啊+|嘿+|那个|就是|所以|然后)")

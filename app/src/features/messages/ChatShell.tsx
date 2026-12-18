@@ -36,7 +36,7 @@ import {
   uploadMedia,
   type ModuleRunResult,
 } from '../../api/appApi';
-import { playBase64, stopIfPlaying } from '../../api/audio';
+import { playBase64, playSegmentQueue, stopIfPlaying } from '../../api/audio';
 import { streamRequest, type StreamHandle } from '../../api/sse';
 import { ErrorState, Screen, Skeleton } from '../../components/ui';
 import {
@@ -80,6 +80,7 @@ interface ChatShellProps {
   title: string;
   onBack: () => void;
   onOpenCall?: () => void;
+  onOpenVideoCall?: () => void;
 }
 
 interface Toast {
@@ -102,7 +103,7 @@ function formatTimeLabel(ts: number): string {
   return `${date} ${clock}`;
 }
 
-export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }: ChatShellProps) {
+export default function ChatShell({ kind, targetId, title, onBack, onOpenCall, onOpenVideoCall }: ChatShellProps) {
   const { theme, type } = useTheme();
   const boot = useApp((s) => s.boot);
   const me = boot?.user;
@@ -694,14 +695,24 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
     setToast({ id: Date.now(), text: ok ? '已复制' : '复制没成功', retryable: false });
   }, []);
 
-  /** 朗读：TTS 合成后本地播放（同一时刻只播一条）；失败 toast */
+  /** 朗读：TTS 合成后本地顺序播放（同一时刻只播一条）；多段时逐段接续，失败 toast */
   const handleRead = useCallback(
     async (msg: ChatMessage) => {
       const text = bodyText(msg);
       if (!text) return;
       try {
         const res = await tts(targetId, text);
-        playBase64(res.audio_base64, res.mime);
+        if (res.segments && res.segments.length > 0) {
+          void playSegmentQueue(
+            res.segments.map((s) => ({
+              audio_base64: s.audio_base64,
+              mime: s.mime,
+              duration_ms: s.duration_ms,
+            })),
+          );
+        } else {
+          playBase64(res.audio_base64, res.mime);
+        }
       } catch (err) {
         setToast({
           id: Date.now(),
@@ -920,6 +931,7 @@ export default function ChatShell({ kind, targetId, title, onBack, onOpenCall }:
           visible={plusOpen}
           onClose={() => setPlusOpen(false)}
           onCall={() => onOpenCall?.()}
+          onOpenVideoCall={() => onOpenVideoCall?.()}
           onAction={() => setTimeout(() => setCapOpen(true), 220)}
           direct={kind === 'direct'}
           onPickImage={(base64, mime) => void sendMedia('image', base64, mime, 0)}

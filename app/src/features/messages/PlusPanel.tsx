@@ -41,6 +41,8 @@ export interface PlusPanelProps {
   onClose: () => void;
   /** 通话入口。 */
   onCall: () => void;
+  /** 视频通话入口（仅单聊）。 */
+  onOpenVideoCall?: () => void;
   /** 打开能力面板。 */
   onAction?: () => void;
   /** 仅单聊开放媒体；多人会话为 false */
@@ -68,6 +70,7 @@ export function PlusPanel({
   visible,
   onClose,
   onCall,
+  onOpenVideoCall,
   onAction,
   direct = true,
   onPickImage,
@@ -199,6 +202,16 @@ export function PlusPanel({
       },
     },
     { key: 'call', label: '通话', icon: 'call-outline', onPress: () => { onClose(); onCall(); } },
+    {
+      key: 'video-call',
+      label: '视频通话',
+      icon: 'videocam-outline',
+      onPress: () => {
+        if (!guardDirect()) return;
+        onClose();
+        onOpenVideoCall?.();
+      },
+    },
     ...(onAction
       ? [{ key: 'action', label: '能力', icon: 'sparkles-outline' as const, onPress: () => { onClose(); onAction(); } }]
       : []),

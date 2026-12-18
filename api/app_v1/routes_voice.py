@@ -14,14 +14,14 @@ from typing import Any
 from fastapi import APIRouter, Depends
 
 from api.app_v1 import deps
-from api.app_v1.contracts import ERR_OFFLINE, TtsBody
+from api.app_v1.contracts import ERR_INPUT, ERR_OFFLINE, TtsBody
 from api.database import User
 
 logger = logging.getLogger("api.app_v1.routes_voice")
 
 router = APIRouter(tags=["app-v1"])
 
-# 本批不做 WebRTC 媒体网关（见 02 §2.12），音色目录以 MiMo 预设为准。
+# 音色目录以 MiMo 预设为准（引擎不可用时兜底目录）。
 _FALLBACK_VOICES: list[dict[str, Any]] = [
     {"id": "mimo_female_soft", "name": "柔和女声", "gender": "female"},
     {"id": "mimo_female_warm", "name": "温软女声", "gender": "female"},
@@ -68,24 +68,47 @@ async def list_voices(user: User = Depends(deps.current_user)):
 
 @router.post("/voice/tts")
 async def synthesize(body: TtsBody, user: User = Depends(deps.require_consent)):
+    from api.app_v1 import style
+
     manager = deps.get_tts_manager_soft()
     if manager is None:
         raise deps.app_error(ERR_OFFLINE, "她这会儿说不出话", retryable=True, retry_after_sec=8)
+    short = style.plan_voice_segments(body.text)
+    if not short:
+        short = [str(body.text or "").strip()][:1] if str(body.text or "").strip() else []
+    if not short:
+        raise deps.app_error(ERR_INPUT, "没有可读的内容", retryable=False)
+    segments: list[dict[str, Any]] = []
     try:
-        audio = await manager.synthesize(body.text, emotion=body.emotion or "")
+        for text in short:
+            audio = await manager.synthesize(text, emotion=body.emotion or "")
+            if audio is None or not getattr(audio, "data", None):
+                continue
+            data: bytes = audio.data
+            fmt = getattr(audio, "fmt", "") or ""
+            segments.append(
+                {
+                    "index": len(segments),
+                    "text": text,
+                    "audio_base64": base64.b64encode(data).decode("ascii"),
+                    "mime": audio.mime,
+                    "duration_ms": _estimate_ms(data, fmt),
+                }
+            )
     except Exception as exc:  # noqa: BLE001
         logger.warning("TTS 合成失败 user=%s: %s", user.id, exc)
         raise deps.app_error(
             ERR_OFFLINE, "她这会儿说不出话", retryable=True, retry_after_sec=8
         ) from exc
-    if audio is None or not getattr(audio, "data", None):
+    if not segments:
         # L6：唯一云引擎不可用时告警，绝不静默切到其它引擎
         raise deps.app_error(ERR_OFFLINE, "她这会儿说不出话", retryable=True, retry_after_sec=8)
-    data: bytes = audio.data
+    first = segments[0]
     return {
-        "audio_base64": base64.b64encode(data).decode("ascii"),
-        "mime": audio.mime,
-        "duration_ms": _estimate_ms(data, getattr(audio, "fmt", "") or ""),
+        "audio_base64": first["audio_base64"],
+        "mime": first["mime"],
+        "duration_ms": sum(int(s.get("duration_ms") or 0) for s in segments),
         "engine": "mimo",
         "voice_id": "",
+        "segments": segments,
     }

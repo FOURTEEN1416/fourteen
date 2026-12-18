@@ -39,6 +39,8 @@ export function resolveRoute(path: string): Resolved | null {
   if (parts[0] === 'group' && parts[1]) return { name: 'Group', params: { roomId: parts[1] } };
   if (parts[0] === 'chat' && parts[1]) return { name: 'Chat', params: { cid: parts[1] } };
   if (parts[0] === 'call' && parts[1]) return { name: 'Call', params: { cid: parts[1] } };
+  if (parts[0] === 'video-call' && parts[1]) return { name: 'VideoCall', params: { cid: parts[1] } };
+  if (parts[0] === 'video' && parts[1]) return { name: 'VideoCall', params: { cid: parts[1] } };
   if (parts[0] === 'cast' && parts[1]) return { name: 'CastProfile', params: { cid: parts[1] } };
   if (parts[0] === 'character' && parts[1] === 'new') return { name: 'CharacterNew' };
   if (parts[0] === 'me' && parts[1] === 'profile') return { name: 'MeProfile' };

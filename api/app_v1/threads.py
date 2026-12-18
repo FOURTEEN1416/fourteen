@@ -105,6 +105,7 @@ _META_COLUMNS: dict[str, str] = {
     "voice_media_id": "TEXT NOT NULL DEFAULT ''",
     "voice_mime": "TEXT NOT NULL DEFAULT ''",
     "voice_duration_ms": "INTEGER NOT NULL DEFAULT 0",
+    "voice_segments": "TEXT NOT NULL DEFAULT ''",
 }
 
 
@@ -288,6 +289,7 @@ def put_meta(
     voice_media_id: str = "",
     voice_mime: str = "",
     voice_duration_ms: int = 0,
+    voice_segments: str = "",
 ) -> None:
     if not message_id:
         return
@@ -296,8 +298,8 @@ def put_meta(
             "INSERT INTO app_message_meta(user_id,message_id,client_msg_id,thread_id,"
             "reply_to,reply_text,reply_sender,recalled_at,recalled_by,created_at,"
             "message_type,media_id,media_mime,media_duration_ms,sticker_id,"
-            "voice_text,voice_media_id,voice_mime,voice_duration_ms) "
-            "VALUES(?,?,?,?,?,?,?,0,'',?,?,?,?,?,?,?,?,?,?) "
+            "voice_text,voice_media_id,voice_mime,voice_duration_ms,voice_segments) "
+            "VALUES(?,?,?,?,?,?,?,0,'',?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(user_id,message_id) DO UPDATE SET "
             "client_msg_id=excluded.client_msg_id, thread_id=excluded.thread_id, "
             "reply_to=excluded.reply_to, reply_text=excluded.reply_text, "
@@ -306,7 +308,8 @@ def put_meta(
             "media_mime=excluded.media_mime, media_duration_ms=excluded.media_duration_ms, "
             "sticker_id=excluded.sticker_id, voice_text=excluded.voice_text, "
             "voice_media_id=excluded.voice_media_id, voice_mime=excluded.voice_mime, "
-            "voice_duration_ms=excluded.voice_duration_ms",
+            "voice_duration_ms=excluded.voice_duration_ms, "
+            "voice_segments=excluded.voice_segments",
             (
                 user_id,
                 message_id,
@@ -325,6 +328,7 @@ def put_meta(
                 voice_media_id or "",
                 voice_mime or "",
                 int(voice_duration_ms or 0),
+                voice_segments or "",
             ),
         )
 

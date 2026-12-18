@@ -1,322 +1,314 @@
 /**
- * 通话页：一句一停的语音轮次通话（transport=sse-voice）。
- * 文字 / 语音都可发起一轮：语音走 Composer 录音 → uploadMedia('voice') 落库 → callTurn 上送；
- * 服务端回文字（可附 TTS 音频，自动播放）。无 WebRTC / 视频入口。
+ * 语音通话全屏页（1.6.0 重做）。
+ *
+ * 深色渐变氛围：居中大头像 + 光晕，角色名 / 真实计时 / 状态文案；
+ * 底部圆形控制（免提 / 静音 / 挂断），键盘图标展开收起式输入条；
+ * 自动通话循环由 useCallLoop 驱动（VAD → 上传 → SSE 段流 → 顺序播放 → 回到监听）。
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Animated,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { callTurn, endCall, startCall, uploadMedia } from '../../api/appApi';
-import { playBase64 } from '../../api/audio';
-import { ErrorState, Loading, Screen } from '../../components/ui';
-import type { CallSession, CallTurnResult } from '../../shared/contracts';
-import { useTheme } from '../../theme/ThemeProvider';
-import { radius, space } from '../../theme/tokens';
-import { Composer } from './Composer';
-import { MessageBubble } from './MessageBubble';
-import type { ChatMessage } from './model';
-import { genClientMsgId } from './model';
-import { Waveform } from './Waveform';
+import { formatClock } from './callLoopUtils';
+import { useCallLoop, type CallPhase } from './useCallLoop';
+import { PortraitAvatar } from './PortraitAvatar';
 
-/** 回复文本拆气泡：按换行切；无换行则整条作为单气泡 */
-function splitReply(text: string): string[] {
-  const parts = (text || '')
-    .split(/\n+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return parts.length > 0 ? parts : [text || ''];
-}
-
-export default function CallScreen({
-  cid,
-  title,
-  onBack,
-}: {
+interface CallScreenProps {
   cid: string;
   title: string;
   onBack: () => void;
-}) {
-  const { theme, type } = useTheme();
+}
 
-  const [session, setSession] = useState<CallSession | null>(null);
-  const [turns, setTurns] = useState<ChatMessage[]>([]);
-  const [input, setInput] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [ending, setEnding] = useState(false);
+const STATUS_TEXT: Record<CallPhase, string> = {
+  connecting: '正在接通…',
+  listening: '正在听你说…',
+  recording: '正在听你说…',
+  sending: '正在说…',
+  speaking: '她正在说话…',
+  error: '信号不太好',
+  ended: '已挂断',
+};
 
-  const turnIndexRef = useRef(0);
-  const callIdRef = useRef<string | null>(null);
-  const endedRef = useRef(false);
-
-  // 开通话会话；失败进错误态，可重试
-  const openSession = async () => {
-    setError(null);
-    try {
-      const sess = await startCall(cid, 'audio');
-      callIdRef.current = sess.call_id;
-      turnIndexRef.current = 0;
-      setSession(sess);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '这通电话没拨出去');
-    }
-  };
+export default function CallScreen({ cid, title, onBack }: CallScreenProps) {
+  const loop = useCallLoop({ cid, mode: 'audio' });
+  const [text, setText] = useState('');
+  const [inputOpen, setInputOpen] = useState(false);
+  const glow = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    void openSession();
-    return () => {
-      // 离开页面时若仍在通话，静默挂断
-      if (callIdRef.current && !endedRef.current) {
-        endedRef.current = true;
-        void endCall(callIdRef.current).catch(() => undefined);
-      }
-    };
+    void loop.start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cid]);
+  }, []);
 
-  const baseMe = (): ChatMessage => ({
-    key: genClientMsgId(),
-    messageId: null,
-    clientMsgId: null,
-    sender: 'user',
-    characterId: '',
-    name: '我',
-    bubbles: [],
-    ts: 0,
-    status: 'sent',
-    emotionTag: '',
-    replyTo: null,
-    replySnippet: null,
-    recalledAt: 0,
-    recalledBy: '',
-    mentions: [],
-    streaming: false,
-    messageType: 'text',
-    mediaId: null,
-    mediaMime: '',
-    mediaDurationMs: 0,
-    stickerId: null,
-    voiceText: '',
-    voice: null,
-    localUri: null,
-    localBase64: null,
-  });
+  // 挂断 / 卸载后回到上一页
+  useEffect(() => {
+    if (loop.phase === 'ended') onBack();
+  }, [loop.phase, onBack]);
 
-  const herReply = (result: CallTurnResult): ChatMessage => ({
-    ...baseMe(),
-    sender: 'character',
-    characterId: cid,
-    name: title,
-    bubbles: splitReply(result.reply),
-    emotionTag: result.emotion,
-    voiceText: result.reply,
-    voice: result.audio_base64
-      ? { media_id: '', mime: result.mime, duration_ms: result.duration_ms }
-      : null,
-    localBase64: result.audio_base64
-      ? `data:${result.mime};base64,${result.audio_base64}`
-      : null,
-  });
-
-  const sendText = async () => {
-    const trimmed = input.trim();
-    if (!trimmed || busy || !callIdRef.current) return;
-    setBusy(true);
-    setError(null);
-    setInput('');
-    const mine: ChatMessage = {
-      ...baseMe(),
-      bubbles: [trimmed],
-      voiceText: trimmed,
-    };
-    setTurns((prev) => [...prev, mine]);
-    try {
-      const result = await callTurn(callIdRef.current, {
-        text: trimmed,
-        turnIndex: turnIndexRef.current,
-      });
-      turnIndexRef.current += 1;
-      setTurns((prev) => [...prev, herReply(result)]);
-      if (result.audio_base64) playBase64(result.audio_base64, result.mime);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '这通电话信号有点差');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const sendVoice = async (base64: string, mime: string, durationMs: number) => {
-    if (busy || !callIdRef.current) return;
-    setBusy(true);
-    setError(null);
-    const localKey = genClientMsgId();
-    const localUri = `data:${mime};base64,${base64}`;
-    const mine: ChatMessage = {
-      ...baseMe(),
-      key: localKey,
-      messageType: 'voice',
-      status: 'pending',
-      mediaMime: mime,
-      mediaDurationMs: durationMs,
-      localBase64: localUri,
-      voiceText: '',
-      bubbles: ['[语音]'],
-    };
-    setTurns((prev) => [...prev, mine]);
-    try {
-      const up = await uploadMedia('voice', base64, mime, durationMs);
-      const result = await callTurn(callIdRef.current, {
-        mediaId: up.media_id,
-        durationMs: up.duration_ms,
-        turnIndex: turnIndexRef.current,
-      });
-      turnIndexRef.current += 1;
-      const transcript = result.transcript || '[语音]';
-      setTurns((prev) =>
-        prev.map((m) =>
-          m.key === localKey
-            ? {
-                ...m,
-                status: 'sent',
-                mediaId: up.media_id,
-                mediaMime: up.mime,
-                mediaDurationMs: up.duration_ms,
-                voiceText: transcript,
-                bubbles: [transcript],
-              }
-            : m,
-        ),
-      );
-      setTurns((prev) => [...prev, herReply(result)]);
-      if (result.audio_base64) playBase64(result.audio_base64, result.mime);
-    } catch (err) {
-      setTurns((prev) =>
-        prev.map((m) => (m.key === localKey ? { ...m, status: 'failed' } : m)),
-      );
-      setError(err instanceof Error ? err.message : '这条语音没送出去');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const hangUp = async () => {
-    if (ending) return;
-    setEnding(true);
-    if (callIdRef.current && !endedRef.current) {
-      endedRef.current = true;
-      await endCall(callIdRef.current).catch(() => undefined);
-    }
-    onBack();
-  };
-
-  if (!session && !error) {
-    return (
-      <Screen paperCalm>
-        <Loading label="正在接通…" />
-      </Screen>
+  useEffect(() => {
+    const pulse = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glow, { toValue: 1, duration: 1600, easing: undefined, useNativeDriver: true }),
+        Animated.timing(glow, { toValue: 0, duration: 1600, easing: undefined, useNativeDriver: true }),
+      ]),
     );
-  }
+    pulse.start();
+    return () => pulse.stop();
+  }, [glow]);
 
-  if (error && !session) {
-    return (
-      <Screen paperCalm>
-        <ErrorState message={error} onRetry={() => void openSession()} />
-      </Screen>
-    );
-  }
+  const statusText = loop.muted && loop.phase !== 'ended' && loop.phase !== 'error'
+    ? '已静音'
+    : STATUS_TEXT[loop.phase];
+
+  const submitText = () => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    loop.sendText(trimmed);
+    setText('');
+    setInputOpen(false);
+  };
+
+  const speaking = loop.phase === 'speaking';
 
   return (
-    <Screen padded={false} paperCalm>
-      <View style={styles.header}>
-        <Pressable onPress={onBack} hitSlop={12} style={styles.back}>
-          <Text style={[type.body, { color: theme.text }]}>‹</Text>
-        </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={[type.title, { color: theme.text }]} numberOfLines={1}>
-            {title}
-          </Text>
-          <Text style={[type.meta, { color: theme.textDim }]}>语音通话 · 一句一停</Text>
-        </View>
-      </View>
+    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+      <LinearGradient colors={['#17101F', '#241729', '#100C15']} style={styles.bg} />
 
-      <ScrollView style={styles.list} contentContainerStyle={styles.listInner} keyboardShouldPersistTaps="handled">
-        {turns.length === 0 ? (
-          <Text style={[type.meta, { color: theme.textDim, textAlign: 'center', marginTop: space.xl }]}>
-            拨通了，先说点什么吧
-          </Text>
-        ) : null}
-
-        {turns.map((msg) => (
-          <MessageBubble
-            key={msg.key}
-            kind="direct"
-            msg={msg}
-            showAvatar={false}
-            showName={false}
-            tail
-            onLongPress={() => undefined}
-            onRetry={() => undefined}
-          />
-        ))}
-
-        {busy ? <Waveform label="她正在说话" /> : null}
-        {error ? (
-          <View style={[styles.banner, { borderColor: theme.danger }]}>
-            <Text style={[type.meta, { color: theme.danger, flex: 1 }]}>{error}</Text>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        {/* 点按打断：她说话时点屏幕直接回监听 */}
+        <Pressable style={styles.flex} onPress={speaking ? loop.interrupt : undefined}>
+          <View style={styles.center}>
+            <Animated.View
+              style={[
+                styles.halo,
+                {
+                  opacity: glow.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0.7] }),
+                  transform: [{ scale: glow.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] }) }],
+                },
+              ]}
+            />
+            <PortraitAvatar cid={cid} name={title} size={176} />
+            <Text style={styles.name} numberOfLines={1}>
+              {title}
+            </Text>
+            <Text style={styles.status} numberOfLines={1}>
+              {statusText}
+            </Text>
+            <Text style={styles.clock}>{formatClock(loop.totalMs)}</Text>
           </View>
-        ) : null}
-      </ScrollView>
 
-      <View style={styles.hangupRow}>
-        <Pressable
-          onPress={() => void hangUp()}
-          style={[styles.hangup, { backgroundColor: theme.danger }]}
-          hitSlop={10}
-        >
-          <Text style={[type.body, { color: '#FFFFFF' }]}>挂断</Text>
+          {/* 字幕浮层：她的最新回复居中偏下，我的转写右对齐 */}
+          <View style={styles.subtitleLayer} pointerEvents="none">
+            {loop.herText ? (
+              <Text style={styles.herCaption} numberOfLines={2}>
+                {loop.herText}
+              </Text>
+            ) : null}
+            {loop.myText ? (
+              <Text style={styles.myCaption} numberOfLines={2}>
+                {loop.myText}
+              </Text>
+            ) : null}
+          </View>
+
+          {loop.error ? (
+            <View style={styles.errorBanner}>
+              <Text style={styles.errorText} numberOfLines={2}>
+                {loop.error.message}
+              </Text>
+              {loop.error.retryable ? (
+                <Pressable onPress={() => void loop.retry()} hitSlop={8} accessibilityRole="button">
+                  <Text style={styles.errorRetry}>重试</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          <View style={styles.controls}>
+            <Pressable
+              onPress={loop.toggleSpeaker}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={loop.speakerOn ? '关闭免提' : '开启免提'}
+              style={[styles.control, loop.speakerOn ? styles.controlActive : styles.controlIdle]}
+            >
+              <Ionicons
+                name={loop.speakerOn ? 'volume-high' : 'volume-mute-outline'}
+                size={24}
+                color="#FFFFFF"
+              />
+            </Pressable>
+
+            <Pressable
+              onPress={loop.toggleMute}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={loop.muted ? '取消静音' : '静音'}
+              style={[styles.control, loop.muted ? styles.controlMuted : styles.controlIdle]}
+            >
+              <Ionicons name={loop.muted ? 'mic-off' : 'mic'} size={24} color="#FFFFFF" />
+            </Pressable>
+
+            <Pressable
+              onPress={() => void loop.hangup()}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="挂断"
+              style={styles.hangup}
+            >
+              <Ionicons name="call" size={28} color="#FFFFFF" />
+            </Pressable>
+
+            <Pressable
+              onPress={() => setInputOpen((v) => !v)}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="文字输入"
+              style={[styles.control, inputOpen ? styles.controlActive : styles.controlIdle]}
+            >
+              <Ionicons name="keypad-outline" size={24} color="#FFFFFF" />
+            </Pressable>
+          </View>
+
+          {inputOpen ? (
+            <View style={styles.inputBar}>
+              <TextInput
+                value={text}
+                onChangeText={setText}
+                placeholder="说点什么…"
+                placeholderTextColor="rgba(255,255,255,0.5)"
+                style={styles.input}
+                multiline
+                returnKeyType="send"
+                onSubmitEditing={submitText}
+              />
+              <Pressable onPress={submitText} hitSlop={8} accessibilityRole="button" style={styles.sendBtn}>
+                <Ionicons name="send" size={18} color="#FFFFFF" />
+              </Pressable>
+            </View>
+          ) : null}
         </Pressable>
-      </View>
-
-      <Composer
-        value={input}
-        onChange={setInput}
-        onSend={() => void sendText()}
-        onPlus={() => undefined}
-        reply={null}
-        onClearReply={() => undefined}
-        disabled={busy}
-        sending={busy}
-        direct
-        onSendVoice={(base64, mime, durationMs) => void sendVoice(base64, mime, durationMs)}
-        onRecordingError={(msg) => setError(msg)}
-        hidePlus
-      />
-    </Screen>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    gap: space.sm,
+  root: { flex: 1, backgroundColor: '#100C15' },
+  bg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  flex: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14 },
+  halo: {
+    position: 'absolute',
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    backgroundColor: '#8A4F39',
   },
-  back: { paddingRight: space.sm },
-  list: { flex: 1 },
-  listInner: { paddingHorizontal: space.lg, paddingVertical: space.md },
-  banner: {
+  name: { color: '#FFFFFF', fontSize: 22, fontWeight: '600', letterSpacing: 1 },
+  status: { color: 'rgba(255,255,255,0.68)', fontSize: 14 },
+  clock: { color: 'rgba(255,255,255,0.5)', fontSize: 13, fontVariant: ['tabular-nums'] },
+  subtitleLayer: {
+    position: 'absolute',
+    left: 24,
+    right: 24,
+    bottom: 150,
+    gap: 8,
+    alignItems: 'center',
+  },
+  herCaption: {
+    color: 'rgba(255,255,255,0.78)',
+    fontSize: 15,
+    textAlign: 'center',
+    maxWidth: '90%',
+  },
+  myCaption: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 13,
+    textAlign: 'right',
+    alignSelf: 'flex-end',
+    maxWidth: '80%',
+  },
+  errorBanner: {
+    position: 'absolute',
+    left: 24,
+    right: 24,
+    top: 70,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginVertical: space.sm,
-    padding: space.md,
-    borderRadius: radius.md,
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(224,106,106,0.16)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(224,106,106,0.5)',
+  },
+  errorText: { flex: 1, color: '#F2B6B6', fontSize: 13 },
+  errorRetry: { color: '#FFFFFF', fontWeight: '600', fontSize: 13 },
+  controls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 26,
+    paddingBottom: 18,
+  },
+  control: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
   },
-  hangupRow: { flexDirection: 'row', justifyContent: 'center', paddingVertical: space.sm },
-  hangup: { paddingHorizontal: space.xxl, paddingVertical: 12, borderRadius: radius.pill },
+  controlIdle: { backgroundColor: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.18)' },
+  controlActive: { backgroundColor: 'rgba(201,132,87,0.35)', borderColor: 'rgba(201,132,87,0.55)' },
+  controlMuted: { backgroundColor: 'rgba(224,106,106,0.3)', borderColor: 'rgba(224,106,106,0.5)' },
+  hangup: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#E5484D',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inputBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingBottom: 24,
+  },
+  input: {
+    flex: 1,
+    minHeight: 42,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    color: '#FFFFFF',
+    fontSize: 15,
+  },
+  sendBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(201,132,87,0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });
