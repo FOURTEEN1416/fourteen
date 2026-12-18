@@ -1,5 +1,5 @@
 /**
- * 聊天记录管理 + 全局搜索 + 通话记录 BFF 调用封装（1.8.0）。
+ * 聊天记录管理 + 全局搜索 BFF 调用封装（1.8.0）。
  *
  * 本文件只承载 1.8.0 新增端点；既有类型仍在 shared/contracts，既有调用仍在 appApi.ts。
  * 路径前缀沿用既有 BFF：`/api/app/v1`。所有鉴权 / 401 刷新 / 错误信封由 client.request 统一处理。
@@ -13,7 +13,6 @@
  *  - GET    /chat/{cid}/export?format=json|md
  *  - DELETE /chat/{cid}/messages                 {deleted:n}
  *  - GET    /search?q=&scopes=messages,characters,knowledge,moments&limit=
- *  - GET    /calls ; GET /calls/{id} ; DELETE /calls/{id} ; POST /calls/{id}/redial
  */
 
 import { request, getBaseUrl, authHeaders } from './client';
@@ -68,28 +67,6 @@ export interface FavoriteItem {
 
 export interface FavoriteListResult {
   items: FavoriteItem[];
-  next_cursor: string | null;
-}
-
-export type CallKind = 'voice' | 'video';
-/** 后端落库方向为 `out` / `in`；兼容旧枚举 outgoing/incoming。 */
-export type CallDirection = 'incoming' | 'outgoing' | 'in' | 'out';
-export type CallResult = 'completed' | 'missed' | 'failed' | 'rejected';
-
-export interface CallRecord {
-  id: string;
-  character_id: string;
-  name: string;
-  kind: CallKind;
-  direction: CallDirection;
-  /** 秒级时间戳 */
-  started_at: number;
-  duration_ms: number;
-  result: CallResult;
-}
-
-export interface CallListResult {
-  items: CallRecord[];
   next_cursor: string | null;
 }
 
@@ -227,29 +204,6 @@ export function globalSearch(
   });
 }
 
-// ── 通话记录 ────────────────────────────────────────────────────────────
-
-export function listCalls(limit = 30, cursor?: string | null): Promise<CallListResult> {
-  return request<CallListResult>(`${V1}/calls`, { query: { limit, cursor: cursor || undefined } });
-}
-
-export function getCall(callId: string): Promise<CallRecord> {
-  return request<CallRecord>(`${V1}/calls/${encodeURIComponent(callId)}`);
-}
-
-export function deleteCall(callId: string): Promise<{ deleted: boolean }> {
-  return request<{ deleted: boolean }>(`${V1}/calls/${encodeURIComponent(callId)}`, {
-    method: 'DELETE',
-  });
-}
-
-export function redialCall(callId: string): Promise<{ call_id: string; character_id: string; kind: string; mode: string }> {
-  return request<{ call_id: string; character_id: string; kind: string; mode: string }>(
-    `${V1}/calls/${encodeURIComponent(callId)}/redial`,
-    { method: 'POST', body: {} },
-  );
-}
-
 // ── 纯函数（可单测，不触网） ────────────────────────────────────────────
 
 /**
@@ -262,32 +216,6 @@ export function aggregateBatch(results: BatchItemResult[]): BatchResult {
     ok_count: ok,
     fail_count: results.length - ok,
   };
-}
-
-/** 通话时长格式化：不足 1 小时 mm:ss，满 1 小时 h:mm:ss；空 / 负按 00:00。 */
-export function formatCallDuration(durationMs: number): string {
-  if (!Number.isFinite(durationMs) || durationMs <= 0) return '00:00';
-  const totalSec = Math.floor(durationMs / 1000);
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  const s = totalSec % 60;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
-}
-
-/** 通话列表时间：今天 HH:mm，昨天「昨天」，更早 MM-DD HH:mm。 */
-export function formatCallTime(ts: number): string {
-  if (!ts || ts <= 0) return '';
-  const d = new Date(ts * 1000);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const clock = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) return clock;
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (d.toDateString() === yesterday.toDateString()) return `昨天 ${clock}`;
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${clock}`;
 }
 
 /** 全局搜索分组渲染数据：丢弃空分组，保持服务端顺序。 */

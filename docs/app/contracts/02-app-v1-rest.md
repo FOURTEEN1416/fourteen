@@ -35,6 +35,8 @@
 | 26 | POST | `/calls/{call_id}/turn` | 一轮对话（同步，返回全部分段音频 + timings） | 同上 |
 | 26b | POST | `/calls/{call_id}/turn/stream` | 一轮对话低延迟 SSE（transcript → segment×N → done） | 同上 |
 | 27 | POST | `/calls/{call_id}/end` | 挂断 | — |
+
+> **通话记录相关端点按用户裁决不提供**（2026-12-18）：无 `GET /calls`、`GET /calls/{id}`、`DELETE /calls/{id}`、`POST /calls/{id}/redial`，亦无 `app_v18_call_log` 表；`/calls` 仅保留开 / 轮次 / 流 / 挂断四条主链（上 25 / 26 / 26b / 27）。
 | 28 | GET | `/me/settings` | 应用级偏好（主题/通知） | 本地+服务端 |
 | 29 | PUT | `/me/settings` | 改偏好 | — |
 | 30 | POST | `/me/consent` | 转协议 | `POST /api/auth/consent` |

@@ -1,12 +1,11 @@
 /**
- * 1.8.0 聊天记录管理 / 全局搜索 / 通话记录 纯函数测试。
- * 不触网：防抖调度、批量结果聚合、清空门槛、通话时长格式化、全局分组渲染数据。
+ * 1.8.0 聊天记录管理 / 全局搜索 纯函数测试。
+ * 不触网：防抖调度、批量结果聚合、清空门槛、全局分组渲染数据。
  */
 
 import {
   aggregateBatch,
   createDebouncer,
-  formatCallDuration,
   groupGlobalSearch,
   shouldClearMessages,
 } from '../src/api/chatManageApi';
@@ -74,23 +73,6 @@ describe('shouldClearMessages 清空门槛', () => {
 
   it('已确认且有记录才放行', () => {
     expect(shouldClearMessages(true, 10)).toBe(true);
-  });
-});
-
-describe('formatCallDuration 通话时长格式化', () => {
-  it('0 / 负 / 非数值兜底 00:00', () => {
-    expect(formatCallDuration(0)).toBe('00:00');
-    expect(formatCallDuration(-1000)).toBe('00:00');
-    expect(formatCallDuration(Number.NaN)).toBe('00:00');
-  });
-
-  it('分秒补零', () => {
-    expect(formatCallDuration(65_000)).toBe('01:05');
-    expect(formatCallDuration(125_000)).toBe('02:05');
-  });
-
-  it('满 1 小时按 h:mm:ss', () => {
-    expect(formatCallDuration(3_661_000)).toBe('1:01:01');
   });
 });
 

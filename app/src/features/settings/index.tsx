@@ -165,19 +165,12 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
           />
         </View>
 
-        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>记录</Text>
+        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>收藏</Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <EntryRow
-            icon="call-outline"
-            title="通话记录"
-            subtitle="打过的语音与视频通话"
-            onPress={() => go('/calls', () => undefined)}
-          />
-          <Divider />
-          <EntryRow
             icon="star-outline"
-            title="收藏"
-            subtitle="收藏过的消息，都在这里"
+            title="收藏的消息"
+            subtitle="你收藏过的消息，都在这里"
             onPress={() => go('/favorites', () => undefined)}
           />
         </View>

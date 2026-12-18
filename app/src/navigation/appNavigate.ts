@@ -53,8 +53,6 @@ export function resolveRoute(path: string): Resolved | null {
   if (parts[0] === 'world' && parts[1] === 'bible') return { name: 'WorldBible' };
   if (parts[0] === 'search') return { name: 'Search' };
   if (parts[0] === 'favorites') return { name: 'Favorites' };
-  if (parts[0] === 'calls' && parts[1]) return { name: 'CallDetail', params: { callId: parts[1] } };
-  if (parts[0] === 'calls') return { name: 'Calls' };
   if (parts[0] === 'moments') return { name: 'Moments' };
   if (parts[0] === 'replay') return { name: 'WorldReplay' };
   if (parts[0] === 'world' && parts[1] === 'today') return { name: 'Life' };

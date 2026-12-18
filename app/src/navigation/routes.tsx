@@ -28,8 +28,6 @@ import { AppBar, ErrorState, Loading, Screen } from '../components/ui';
 import AuthScreen, { ConsentScreen } from '../features/auth';
 import CallScreen from '../features/messages/CallScreen';
 import VideoCallScreen from '../features/messages/VideoCallScreen';
-import CallHistoryScreen from '../features/messages/CallHistoryScreen';
-import CallDetailScreen from '../features/messages/CallDetailScreen';
 import FavoritesScreen from '../features/messages/FavoritesScreen';
 import GlobalSearchScreen from '../features/messages/GlobalSearchScreen';
 import CastScreen from '../features/cast';
@@ -132,9 +130,6 @@ export type RootStackParamList = {
   // /search、/favorites
   Search: undefined;
   Favorites: undefined;
-  // /calls、/calls/:id
-  Calls: undefined;
-  CallDetail: { callId: string };
   // /notices
   Notices: undefined;
   // /settings/account*（账号与安全）
@@ -486,20 +481,9 @@ const SettingsAboutRoute = makeBackRoute(AboutScreen);
 const NoticesRoute = makeBackRoute(NoticeCenterScreen);
 const SearchRoute = makeBackRoute(GlobalSearchScreen);
 const FavoritesRoute = makeBackRoute(FavoritesScreen);
-const CallsRoute = makeBackRoute(CallHistoryScreen);
 const MeInsightsRoute = makeBackRoute(InsightsScreen);
 const MeAchievementsRoute = makeBackRoute(AchievementsScreen);
 const MeDiaryRoute = makeBackRoute(DiaryScreen);
-
-function CallDetailRoute({
-  route,
-  navigation,
-}: {
-  route: RouteProp<RootStackParamList, 'CallDetail'>;
-  navigation: AnyNav;
-}) {
-  return <CallDetailScreen callId={route.params.callId} onBack={() => navigation.goBack()} />;
-}
 
 function CastAssetsRoute({
   route,
@@ -587,8 +571,6 @@ const linking: LinkingOptions<RootStackParamList> = {
       CastAssets: 'cast/:cid/assets',
       Search: 'search',
       Favorites: 'favorites',
-      Calls: 'calls',
-      CallDetail: 'calls/:callId',
       Notices: 'notices',
       SettingsAccount: 'settings/account',
       SettingsPassword: 'settings/account/password',
@@ -703,8 +685,6 @@ export function Routes({ status }: { status: SessionStatus }) {
             <Stack.Screen name="CastAssets" component={CastAssetsRoute} />
             <Stack.Screen name="Search" component={SearchRoute} />
             <Stack.Screen name="Favorites" component={FavoritesRoute} />
-            <Stack.Screen name="Calls" component={CallsRoute} />
-            <Stack.Screen name="CallDetail" component={CallDetailRoute} />
             <Stack.Screen name="Notices" component={NoticesRoute} />
             <Stack.Screen name="SettingsAccount" component={SettingsAccountRoute} />
             <Stack.Screen name="SettingsPassword" component={SettingsPasswordRoute} />
