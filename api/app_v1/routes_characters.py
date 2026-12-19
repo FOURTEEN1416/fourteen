@@ -1059,6 +1059,24 @@ async def get_persona_card(cid: str, user: User = Depends(deps.current_user)) ->
     """代理 shisi 人设卡服务（CharaCardV2 结构）；服务未装配按 503 信封返回。"""
     if not _is_visible(cid, user):
         raise deps.app_error(ERR_CHARACTER, retryable=False)
+    from api.routers import persona_card_routes as _pcr
+
+    if is_builtin(cid):
+        # 内置角色不在角色卡库（load_character 恒 None），按默认卡投影成只读人设卡。
+        from shisi.character.models import CharaCardV2
+
+        raw = _load_card(cid)
+        builtin = CharaCardV2.model_validate(
+            {
+                "data": {
+                    "name": str(raw.get("name") or "十四"),
+                    "description": str(raw.get("description") or ""),
+                    "tags": [str(t) for t in (raw.get("tags") or [])],
+                }
+            }
+        )
+        return _pcr._chara_card_to_persona_data(builtin)
+
     from api.deps import deps as core_deps
 
     char_mgr = getattr(core_deps.shisi_reg, "character_manager", None)
@@ -1067,7 +1085,6 @@ async def get_persona_card(cid: str, user: User = Depends(deps.current_user)) ->
     card = char_mgr.load_character(cid)
     if card is None:
         raise deps.app_error(ERR_CHARACTER, retryable=False)
-    from api.routers import persona_card_routes as _pcr
 
     return _pcr._chara_card_to_persona_data(card)
 

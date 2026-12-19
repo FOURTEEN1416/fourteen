@@ -6,6 +6,7 @@
  * 能力：
  * - 群名展示与改名保存（PATCH /groups/{room_id}）；
  * - 成员列表（头像 + 名字，群主标记）；成员数；可手动刷新成员；
+ * - 导出聊天记录：GET /groups/{room_id}/export → Markdown 文件 + 系统分享；
  * - 退群：二次确认后 DELETE /groups/{room_id}/members/me，成功返回上一页。
  *
  * 资料接口未就位时，成员回退 bootstrap 本机列表；错误在页内说明，不崩。
@@ -33,6 +34,7 @@ import {
   type GroupMemberInfo,
 } from '../../api/groupApi';
 import { PrimaryButton, Screen, Skeleton } from '../../components/ui';
+import { exportGroupAndShare } from './chatThreadActions';
 import { PortraitAvatar } from './PortraitAvatar';
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -57,6 +59,7 @@ export default function GroupInfoScreen({ roomId, title, onBack }: GroupInfoScre
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [refreshingMembers, setRefreshingMembers] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -119,6 +122,18 @@ export default function GroupInfoScreen({ roomId, title, onBack }: GroupInfoScre
       setError(err instanceof Error ? err.message : '成员刷新没接上，再试一次');
     } finally {
       setRefreshingMembers(false);
+    }
+  };
+
+  const doExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      await exportGroupAndShare(roomId, 'md');
+    } catch (err) {
+      Alert.alert('导出没成功', err instanceof Error ? err.message : '再试一次');
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -233,6 +248,24 @@ export default function GroupInfoScreen({ roomId, title, onBack }: GroupInfoScre
             <Text style={[type.meta, { color: theme.danger, marginTop: space.md }]}>{error}</Text>
           ) : null}
 
+          <Pressable
+            onPress={() => void doExport()}
+            disabled={exporting}
+            accessibilityRole="button"
+            accessibilityLabel="导出聊天记录"
+            accessibilityState={{ disabled: exporting }}
+            style={[styles.exportRow, { borderColor: theme.line }]}
+          >
+            <Ionicons name="download-outline" size={20} color={theme.accent} />
+            <View style={styles.exportText}>
+              <Text style={[type.body, { color: theme.text }]}>
+                {exporting ? '导出中…' : '导出聊天记录'}
+              </Text>
+              <Text style={[type.meta, { color: theme.textDim }]}>导出成 Markdown 再分享</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={theme.text3} />
+          </Pressable>
+
           <View style={styles.footer}>
             <PrimaryButton
               label={leaving ? '退出中…' : '退出群聊'}
@@ -280,6 +313,16 @@ const styles = StyleSheet.create({
     marginVertical: space.md,
   },
   refreshBtn: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  exportRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    marginTop: space.lg,
+    paddingVertical: space.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  exportText: { flex: 1, gap: 2 },
   memberRow: {
     flexDirection: 'row',
     alignItems: 'center',

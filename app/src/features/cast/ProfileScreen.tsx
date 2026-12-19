@@ -291,7 +291,7 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
     go(`/cast/${cid}/assets`, () => showToast('角色资产页暂时没准备好'));
 
   return (
-    <Screen padded={false}>
+    <Screen padded={false} scroll>
       <AppBar title={name || '角色'} onBack={onBack} />
 
       {loading ? (

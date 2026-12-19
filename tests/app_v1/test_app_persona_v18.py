@@ -277,6 +277,25 @@ def test_persona_card_roundtrip(
     asyncio.run(_run())
 
 
+def test_persona_card_builtin_readable() -> None:
+    """内置 default 不在角色卡库，persona-card 读面仍应回 200 只读默认卡（1.8.1）。"""
+
+    async def _run() -> None:
+        async with await _client() as c:
+            headers = await _consented(c)
+            got = await c.get(f"{API_PREFIX}/characters/default/persona-card", headers=headers)
+            assert got.status_code == 200, got.text
+            body = got.json()
+            assert body["name"]
+            assert "内置" in body["tags"]
+            assert body["spec"] == "chara_card_v2"
+            assert body["description"]
+
+    import asyncio
+
+    asyncio.run(_run())
+
+
 def test_write_rejected_for_foreign_user_and_builtin(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
