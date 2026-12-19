@@ -217,6 +217,13 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
           />
           <Divider />
           <EntryRow
+            icon="lock-closed-outline"
+            title="应用锁"
+            subtitle="指纹 / 人脸或 6 位 PIN 解锁 App"
+            onPress={() => go('/settings/app-lock', () => undefined)}
+          />
+          <Divider />
+          <EntryRow
             icon="document-text-outline"
             title="协议与同意"
             subtitle="同意状态、版本与撤回"

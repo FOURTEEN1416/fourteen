@@ -448,7 +448,14 @@ export function useOfflineQueue() {
     [],
   );
 
-  return { queued, enqueueSend, flush, reload, cacheMessage, loadCachedMessages };
+  const retryFailed = useCallback(async () => {
+    const queue = new OfflineQueue(storeRef.current as QueueStore);
+    const reset = await queue.retryFailed();
+    setQueued(await queue.list());
+    return reset;
+  }, []);
+
+  return { queued, enqueueSend, flush, retryFailed, reload, cacheMessage, loadCachedMessages };
 }
 
 /** 读取某线程缓存消息（按时间升序）；无缓存返回空数组。 */

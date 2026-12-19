@@ -33,11 +33,12 @@ import {
   getMomentComments,
 } from '../../api/appApi';
 import { Avatar } from '../../components/Avatar';
+import { PaperBackdrop } from '../../components/PaperBackdrop';
 import { ME_AVATAR } from '../../lib/meAvatar';
 import { characterImage } from '../../lib/characterImage';
 import type { AppMoment, AppMomentComment, CharacterPhotoKey } from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
-import { serifFamily } from '../../theme/tokens';
+import { cover, serifFamily } from '../../theme/tokens';
 import { momentPalette, wechatTime } from './palette';
 
 interface Props {
@@ -496,16 +497,25 @@ function MomentVideoModal({ uri, onClose }: { uri: string; onClose: () => void }
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={[styles.videoModalBg, { backgroundColor: '#1B1A16' }]}>
+      <View style={[styles.videoModalBg, { backgroundColor: cover.paper }]}>
+        <PaperBackdrop calm />
         <VideoView player={player} style={styles.videoView} nativeControls contentFit="contain" />
-        {loading ? <ActivityIndicator color="#FFFDF9" style={styles.videoLoading} /> : null}
+        {loading ? (
+          <View style={styles.videoLoading}>
+            <ActivityIndicator color={cover.indigoInk} />
+          </View>
+        ) : null}
         <Pressable
           onPress={onClose}
+          hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="关闭视频"
-          style={styles.videoClose}
+          style={[
+            styles.videoClose,
+            { backgroundColor: cover.paperBase, borderColor: cover.hairline },
+          ]}
         >
-          <Ionicons name="close" size={24} color="#FFFDF9" />
+          <Ionicons name="close" size={24} color={cover.ink} />
         </Pressable>
       </View>
     </Modal>
@@ -538,16 +548,25 @@ const styles = StyleSheet.create({
   videoThumb: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   videoModalBg: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   videoView: { width: '100%', height: '100%' },
-  videoLoading: { position: 'absolute' },
+  videoLoading: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   videoClose: {
     position: 'absolute',
     top: 18,
-    right: 16,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    right: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
   },
   place: { fontSize: 13, lineHeight: 18, marginTop: 7 },
   actionRow: {

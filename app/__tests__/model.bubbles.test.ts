@@ -5,8 +5,12 @@
  * 字段缺失兼容、撤回墓碑 bubbles 为空。不触网、不依赖原生模块。
  */
 
-import type { AppMessage } from '../src/shared/contracts';
-import { messageFromApp } from '../src/features/messages/model';
+import type { AppMessage, GroupEventView } from '../src/shared/contracts';
+import {
+  lineFromGroupEvent,
+  messageFromApp,
+  sanitizeReasoningText,
+} from '../src/features/messages/model';
 
 function makeMsg(over: Partial<AppMessage> = {}): AppMessage {
   return {
@@ -80,5 +84,48 @@ describe('messageFromApp bubbles 分段', () => {
     const m = messageFromApp(makeMsg({ text: '', bubbles: undefined }));
     expect(m.bubbles).toEqual([]);
     expect(m.voiceText).toBe('');
+  });
+});
+
+describe('群聊事件推理清洗（纵深防御）', () => {
+  const boot = { characters: [{ id: 'shisi', name: '小思' }] };
+  const ev = (sender_id: string, text: string): GroupEventView => ({
+    id: 'e1',
+    room_id: 'g1',
+    ts: 1700000000,
+    sender_id,
+    text,
+    mentions: [],
+    reply_to: null,
+    visibility: 'private',
+    impulse: null,
+    recalled_at: null,
+  });
+
+  it('角色消息剥除 <think>…</think>，只保留正文', () => {
+    const m = lineFromGroupEvent(boot, ev('character:shisi', '<think>Let me reason this out</think>正文回复'));
+    expect(m.bubbles).toEqual(['正文回复']);
+  });
+
+  it('纯正常中英文文本原样保留，不被清洗误伤', () => {
+    const m = lineFromGroupEvent(boot, ev('character:shisi', '你好 hello 今天开心吗'));
+    expect(m.bubbles).toEqual(['你好 hello 今天开心吗']);
+  });
+
+  it('系统消息仍走 humanizeSystemText，不被推理清洗改道', () => {
+    const m = lineFromGroupEvent(boot, ev('system', 'shisi 被拉进同一群'));
+    expect(m.bubbles[0]).not.toContain('shisi');
+    expect(m.bubbles[0]).toContain('小思');
+  });
+
+  it('残留未闭合的 think 开标签及其后内容被剥离', () => {
+    const m = lineFromGroupEvent(boot, ev('character:shisi', '<think>还在想 正文'));
+    expect(m.bubbles).toEqual([]);
+  });
+
+  it('流式累积口径：跨片拼接后再剥标签，正常文本不误伤', () => {
+    const chunks = ['<think>', 'reason hard', '</think>', '正文'];
+    expect(sanitizeReasoningText(chunks.join(''))).toBe('正文');
+    expect(sanitizeReasoningText('hello world')).toBe('hello world');
   });
 });

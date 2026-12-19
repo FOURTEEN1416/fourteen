@@ -57,6 +57,7 @@ import ChangePasswordScreen from '../features/settings/ChangePasswordScreen';
 import ConsentScreen2 from '../features/settings/ConsentScreen';
 import DataExportScreen from '../features/settings/DataExportScreen';
 import DevicesScreen from '../features/settings/DevicesScreen';
+import AppLockScreen from '../features/settings/AppLockScreen';
 import AiSettingsScreen from '../features/settings/AiSettingsScreen';
 import VoiceProviderScreen from '../features/settings/VoiceProviderScreen';
 import DiagnosticsScreen from '../features/settings/DiagnosticsScreen';
@@ -138,6 +139,8 @@ export type RootStackParamList = {
   SettingsConsent: undefined;
   SettingsExport: undefined;
   SettingsDevices: undefined;
+  // /settings/app-lock（应用锁：生物识别 / 6 位 PIN）
+  SettingsAppLock: undefined;
   // /settings/ai、/settings/voice-ai、/settings/diagnostics、/settings/feedback、/settings/about
   SettingsAi: undefined;
   SettingsVoiceAi: undefined;
@@ -458,6 +461,7 @@ const SettingsPasswordRoute = makeBackRoute(ChangePasswordScreen);
 const SettingsConsentRoute = makeBackRoute(ConsentScreen2);
 const SettingsExportRoute = makeBackRoute(DataExportScreen);
 const SettingsDevicesRoute = makeBackRoute(DevicesScreen);
+const SettingsAppLockRoute = makeBackRoute(AppLockScreen);
 const SettingsAiRoute = makeBackRoute(AiSettingsScreen);
 const SettingsVoiceAiRoute = makeBackRoute(VoiceProviderScreen);
 const SettingsDiagnosticsRoute = makeBackRoute(DiagnosticsScreen);
@@ -577,6 +581,7 @@ const linking: LinkingOptions<RootStackParamList> = {
       SettingsConsent: 'settings/account/consent',
       SettingsExport: 'settings/account/export',
       SettingsDevices: 'settings/account/devices',
+      SettingsAppLock: 'settings/app-lock',
       SettingsAi: 'settings/ai',
       SettingsVoiceAi: 'settings/voice-ai',
       SettingsDiagnostics: 'settings/diagnostics',
@@ -691,6 +696,7 @@ export function Routes({ status }: { status: SessionStatus }) {
             <Stack.Screen name="SettingsConsent" component={SettingsConsentRoute} />
             <Stack.Screen name="SettingsExport" component={SettingsExportRoute} />
             <Stack.Screen name="SettingsDevices" component={SettingsDevicesRoute} />
+            <Stack.Screen name="SettingsAppLock" component={SettingsAppLockRoute} />
             <Stack.Screen name="SettingsAi" component={SettingsAiRoute} />
             <Stack.Screen name="SettingsVoiceAi" component={SettingsVoiceAiRoute} />
             <Stack.Screen name="SettingsDiagnostics" component={SettingsDiagnosticsRoute} />

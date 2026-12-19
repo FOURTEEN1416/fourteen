@@ -1,11 +1,12 @@
 """1.8.0 心理 / 情绪 / 成就 / 日记 BFF（P1-8）。
 
 数据源（全部为真实链路，取不到即返回空 / unavailable，不造假数据）：
-* 情绪趋势：编排器 `orch._emotion.get_history()`（内存情绪序列）；
-  编排器未装配时回落到结构化记忆 `chat_history.emotion_tag`；
+* 情绪趋势：结构化记忆 `chat_history.emotion_tag`，严格按当前用户归属过滤；
+  编排器进程级内存情绪序列不带 owner/uid/session 字段，不可归属，不用于按用户查询；
 * 心理快照：proxy `personality_routes` 的 persona_extractor 真实服务，字段照抄；
 * 成就：`achievement_engine.recalculate_achievements`（真实统计重算 + 解锁时间）；
-* 日记：记忆管线 `mem.ds.get_all_summaries()`（每日回顾摘要），按归属过滤。
+* 日记：记忆管线 `mem.ds.get_all_summaries()`（每日回顾摘要），严格按归属过滤；
+  无 owner 的历史遗留条目不对任何用户可见。
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.app_v1 import deps
 from api.app_v1.contracts import ERR_CHARACTER, AppError
 from api.database import User, get_db
+from utils.local_time import parse_storage_ts
 
 logger = logging.getLogger("api.app_v1.routes_insight_v18")
 
@@ -37,44 +39,39 @@ def _orch() -> Any:
 # ── 情绪趋势 ──────────────────────────────────────────
 
 
-def _history_from_orch() -> list[dict[str, Any]]:
-    orch = _orch()
-    if orch is None:
-        return []
-    emotion = getattr(orch, "_emotion", None)
-    if emotion is None:
-        return []
-    try:
-        return list(emotion.get_history())
-    except Exception:  # noqa: BLE001
-        logger.warning("读取情绪序列失败", exc_info=True)
-        return []
+def _history_from_chat(user_id: int) -> list[dict[str, Any]]:
+    """聊天历史里的情绪标签（结构化记忆真实表），严格按当前用户归属过滤。
 
-
-def _history_from_chat() -> list[dict[str, Any]]:
-    """编排器不可用时的兜底：聊天历史里的情绪标签（结构化记忆真实表）。"""
+    归属口径与 `routes_chat._query_thread_sync` 一致：session_id / user_key 均以
+    `{uid}:` 前缀开头（`user_key` 由 session_id 原样派生，见 memory_pipeline
+    `_user_key_from_session`）。uid 为整数，前缀不含 `%`/`_` 通配符，LIKE 安全。
+    """
     orch = _orch()
     mem = orch.components.get("memory") if orch and getattr(orch, "components", None) else None
     sm = getattr(mem, "structured_memory", None)
     if sm is None or not hasattr(sm, "get_connection"):
         return []
+    prefix = f"{int(user_id)}:%"
     try:
         with sm.get_connection() as conn:
             rows = conn.execute(
                 "SELECT emotion_tag, created_at FROM chat_history "
-                "WHERE role='assistant' AND emotion_tag != '' ORDER BY created_at"
+                "WHERE role='assistant' AND emotion_tag != '' "
+                "AND (session_id LIKE ? OR user_key LIKE ?) ORDER BY created_at",
+                (prefix, prefix),
             ).fetchall()
     except Exception:  # noqa: BLE001
         logger.debug("读取聊天情绪标签失败", exc_info=True)
         return []
     out: list[dict[str, Any]] = []
     for r in rows:
-        ts = r["created_at"]
-        if ts is None:
+        parsed = parse_storage_ts(r["created_at"])
+        if parsed is None:
             continue
+        epoch = parsed.replace(tzinfo=timezone.utc).timestamp()
         out.append(
             {
-                "timestamp": ts,
+                "timestamp": epoch,
                 "primary_emotion": r["emotion_tag"],
                 "intensity": 0.3,
             }
@@ -114,8 +111,8 @@ async def emotion_trend(
     days: int = Query(7, ge=1, le=30),
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
-    """情绪序列：按日聚合的强度分值与主导情绪标签。"""
-    history = _history_from_orch() or _history_from_chat()
+    """情绪序列：按日聚合的强度分值与主导情绪标签；只统计本人会话。"""
+    history = _history_from_chat(int(user.id))
     return {"items": _trend_items(history, days), "days": days}
 
 
@@ -159,6 +156,9 @@ async def achievements(
     from api.path_security import sanitize_id
 
     character_id = (cid or "").strip() or deps.active_character_id()
+    # 可见性守卫：他人自建角色不在本人可见名单内 → 404，不回吐其成就统计。
+    if character_id not in deps.visible_character_ids(user):
+        raise AppError(ERR_CHARACTER, "角色不存在", retryable=False)
     items = await recalculate_achievements(db, sanitize_id(character_id))
     unlocked = sum(1 for i in items if i["unlocked"])
     return {
@@ -170,6 +170,26 @@ async def achievements(
 
 
 # ── 日记 ──────────────────────────────────────────────
+
+
+def _parse_diary_key(key_str: str) -> tuple[str, str, str]:
+    """解析日记摘要 key：`(owner, character_id, date)`。
+
+    真实形态（`memory_pipeline.daily_maintenance`）：
+    `{session_id}|{character_id}|{date}`，session_id 为 `{uid}:{channel}:{hex}`；
+    旧形态兼容 `{owner}:{character}|{date}`。无法解析出数字 owner 时返回 `""`。
+    """
+    parts = key_str.split("|")
+    if len(parts) >= 3:
+        sid, character, date = parts[0], parts[1], parts[-1]
+    elif len(parts) == 2:
+        left, date = parts
+        sid, character = left.split(":", 1) if ":" in left else (left, "")
+    else:
+        return "", "", key_str
+    head = sid.split(":", 1)[0]
+    owner = head if head.isdigit() else ""
+    return owner, character, date
 
 
 def _diary_entries(user_id: int) -> list[dict[str, Any]]:
@@ -186,18 +206,11 @@ def _diary_entries(user_id: int) -> list[dict[str, Any]]:
 
     out: list[dict[str, Any]] = []
     for key, summary in summaries.items():
-        key_str = str(key)
-        if "|" in key_str:
-            left, date = key_str.rsplit("|", 1)
-            if ":" in left:
-                owner, character = left.split(":", 1)
-            else:
-                owner, character = left, ""
-        else:
-            owner, character, date = "", "", key_str
-        if owner and owner != str(user_id):
+        owner, character, date = _parse_diary_key(str(key))
+        # 严格归属：owner 必须等于当前用户；无 owner 的历史遗留条目不对任何用户可见。
+        if owner != str(user_id):
             continue
-        entry_id = hashlib.md5(key_str.encode("utf-8")).hexdigest()[:16]
+        entry_id = hashlib.md5(str(key).encode("utf-8")).hexdigest()[:16]
         out.append(
             {
                 "id": entry_id,

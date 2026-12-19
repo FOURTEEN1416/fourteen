@@ -200,6 +200,24 @@ export async function upsertLocalRow(threadId: string, row: LocalPrefRow): Promi
   }
 }
 
+/** 删除本地镜像行（sqlite + localStorage 回落）；删不掉不抛错。 */
+async function deleteLocalRow(threadId: string): Promise<void> {
+  const db = await getDb();
+  if (!db) {
+    const map = lsRead<PrefMirror>(LS_PREF_KEY);
+    delete map[threadId];
+    lsWrite(LS_PREF_KEY, map);
+    return;
+  }
+  try {
+    await db.runAsync(`DELETE FROM ${TABLE} WHERE thread_id = ?`, threadId);
+  } catch {
+    const map = lsRead<PrefMirror>(LS_PREF_KEY);
+    delete map[threadId];
+    lsWrite(LS_PREF_KEY, map);
+  }
+}
+
 // ── LWW 合并（纯函数，便于测试） ──────────────────────────────────────
 
 /**
@@ -243,6 +261,8 @@ export async function fetchServerThreads(): Promise<ServerThreadPref[]> {
 
 /** 合并远端到本地镜像，并回写 threadPrefs 供现有置顶 / 免打扰 UI 读取。 */
 export async function pullAndMergePrefs(): Promise<PrefMirror> {
+  // 启动同步先补偿上次失败的偏好删除，再做 LWW 合并。
+  await flushPendingDeletes();
   const local = await loadLocalMirror();
   const remote = await fetchServerThreads();
   const merged = mergeLWW(local, remote);
@@ -281,6 +301,44 @@ export async function pushThreadPref(threadId: string, patch: ThreadPatch): Prom
     method: 'PUT',
     body: { ...patch, updated_at: Date.now() },
   });
+}
+
+/** 上次删除失败、待补偿的线程集合（重启同步 / flush 时重试）。 */
+const pendingDeletes = new Set<string>();
+
+/**
+ * 删除服务端 + 本地的会话偏好（不清聊天记录）。
+ *
+ * - 成功：取消该线程待上行的 timer，删本地镜像行，返回 true；
+ * - 失败：不抛错不阻塞，记入待重试集合，留待下次启动同步 / {@link flushPendingDeletes}
+ *   补偿删除，返回 false。
+ */
+export async function deleteThreadPrefs(threadId: string): Promise<boolean> {
+  if (!threadId) return false;
+  clearThreadSyncTimer(threadId);
+  try {
+    await request(`${V1}/sync/threads/${encodeURIComponent(threadId)}`, { method: 'DELETE' });
+  } catch {
+    pendingDeletes.add(threadId);
+    return false;
+  }
+  await deleteLocalRow(threadId);
+  pendingDeletes.delete(threadId);
+  return true;
+}
+
+/** 补偿删除：重试上次失败、尚未删掉的会话偏好；逐个独立成败，不抛错。 */
+export async function flushPendingDeletes(): Promise<void> {
+  if (pendingDeletes.size === 0) return;
+  for (const threadId of Array.from(pendingDeletes)) {
+    try {
+      await request(`${V1}/sync/threads/${encodeURIComponent(threadId)}`, { method: 'DELETE' });
+      await deleteLocalRow(threadId);
+      pendingDeletes.delete(threadId);
+    } catch {
+      /* 保留在集合里，下次 flush 再试 */
+    }
+  }
 }
 
 // ── debounce 上行 ────────────────────────────────────────────────────

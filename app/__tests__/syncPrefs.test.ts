@@ -3,7 +3,15 @@
  * 网络层用 jest.mock 替换，不打真实接口。
  */
 
-import { mergeLWW, queueThreadSync, pushAvatar, fetchServerThreads } from '../src/lib/syncPrefs';
+import {
+  deleteThreadPrefs,
+  fetchServerThreads,
+  loadLocalMirror,
+  mergeLWW,
+  pushAvatar,
+  queueThreadSync,
+} from '../src/lib/syncPrefs';
+import { clearPref, getPrefSync, setPref } from '../src/lib/threadPrefs';
 import { request } from '../src/api/client';
 
 jest.mock('../src/api/client', () => ({
@@ -113,5 +121,44 @@ describe('远端解包', () => {
 
     mockedRequest.mockResolvedValue({ items: [{ thread_id: 't2', pinned: false, muted: true, updated_at: 2 }] });
     expect((await fetchServerThreads())[0].thread_id).toBe('t2');
+  });
+});
+
+describe('删除会话偏好', () => {
+  it('成功：DELETE 路径正确，本地镜像行移除，返回 true', async () => {
+    mockedRequest.mockResolvedValue({ deleted: true });
+
+    const ok = await deleteThreadPrefs('t1');
+
+    expect(ok).toBe(true);
+    expect(mockedRequest).toHaveBeenCalledWith('/api/app/v1/sync/threads/t1', { method: 'DELETE' });
+    const mirror = await loadLocalMirror();
+    expect(mirror['t1']).toBeUndefined();
+  });
+
+  it('失败：返回 false 不抛错，留待下次启动同步补偿', async () => {
+    mockedRequest.mockRejectedValue(new Error('offline'));
+
+    await expect(deleteThreadPrefs('t2')).resolves.toBe(false);
+    expect(mockedRequest).toHaveBeenCalledWith('/api/app/v1/sync/threads/t2', { method: 'DELETE' });
+  });
+
+  it('空线程 id 直接返回 false，不发请求', async () => {
+    const ok = await deleteThreadPrefs('');
+    expect(ok).toBe(false);
+    expect(mockedRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('threadPrefs.clearPref', () => {
+  it('清掉一条偏好后，同步读取回落到默认值', async () => {
+    await setPref('t-pref', { pinned: true, muted: true });
+    expect(getPrefSync('t-pref').pinned).toBe(true);
+
+    await clearPref('t-pref');
+
+    expect(getPrefSync('t-pref').pinned).toBe(false);
+    expect(getPrefSync('t-pref').muted).toBe(false);
+    expect(getPrefSync('t-pref').alert).toBe(true);
   });
 });

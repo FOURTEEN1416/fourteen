@@ -319,10 +319,10 @@ def forward_to_group(
     source_label: str,
 ) -> dict[str, Any] | None:
     """把原消息快照追加进目标群 transcript；房间不存在返回 None（路由 404）。"""
-    from group_runtime import room_store
+    from group_runtime import service as group_service
     from group_runtime.models import GroupEvent, new_event_id, now_ts
 
-    store_ = room_store.GroupStore()
+    store_ = group_service.get_store()
     room = store_.get_room(user_id, room_id)
     if room is None:
         return None

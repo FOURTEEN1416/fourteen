@@ -8,6 +8,7 @@ import { request } from './client';
 import {
   adaptAchievements,
   adaptDiary,
+  adaptDiaryDetail,
   adaptEmotionTrend,
   adaptPsychSnapshot,
   type BackendAchievement,
@@ -98,6 +99,14 @@ export async function getDiary(limit = 20, cursor?: string): Promise<DiaryPage> 
     { query: { limit, cursor: cursor || undefined } },
   );
   return adaptDiary(raw);
+}
+
+/** 单篇日记详情（GET /insights/diary/{entry_id}）；404 / 缺 item 返回 null，由屏内回退列表摘要。 */
+export async function getDiaryDetail(entryId: string): Promise<DiaryEntry | null> {
+  const raw = await request<{ item?: BackendDiaryEntry }>(
+    `${V1}/insights/diary/${encodeURIComponent(entryId)}`,
+  );
+  return adaptDiaryDetail(raw);
 }
 
 // ── 知识库增强：角色切换 / 来源编辑 / 抓取任务 / 检索定位 ──
@@ -198,6 +207,8 @@ export interface MemoryEntryV2 {
   editable?: boolean;
   favorite: boolean;
   character_id?: string;
+  /** 手动关联的角色 id（后端列表当前不回读，由屏内会话态维护；见 routes_memories.py:393-401）。 */
+  scope_character_ids?: string[];
 }
 
 /** 记忆列表：favorite / character_id 服务端过滤。 */
@@ -241,6 +252,20 @@ export const forwardMemory = (
   request<{ message_id: string; target_kind: 'chat' | 'group'; target_id: string }>(
     `${V1}/memories/${encodeURIComponent(memoryId)}/forward`,
     { method: 'POST', body },
+  );
+
+/** 把一条记忆手动关联到某角色（POST /memories/{id}/scope，body `{character_id}`）。 */
+export const addMemoryScope = (memoryId: string, characterId: string) =>
+  request<{ id: string; character_id: string }>(
+    `${V1}/memories/${encodeURIComponent(memoryId)}/scope`,
+    { method: 'POST', body: { character_id: characterId } },
+  );
+
+/** 解除记忆与某角色的关联（DELETE /memories/{id}/scope?character_id=…）。 */
+export const removeMemoryScope = (memoryId: string, characterId: string) =>
+  request<{ id: string; character_id: string; unbound: boolean }>(
+    `${V1}/memories/${encodeURIComponent(memoryId)}/scope`,
+    { method: 'DELETE', query: { character_id: characterId } },
   );
 
 /** 按角色清空记忆（不带 character_id 时清空当前用户全部记忆）。 */

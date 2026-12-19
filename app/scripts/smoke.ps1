@@ -65,8 +65,9 @@ function Read-SmokeEnv {
         $template = @'
 # 真机冒烟凭据（本地文件，不入库）
 # 只填【测试账号】。演示账号 demo_show 不许写在这里：截图会露出测试串。
+# SMOKE_API_BASE 留空时回退环境变量 AGF_API_BASE；生产地址不入源码，请在本文件或环境变量填写。
 
-SMOKE_API_BASE=http://139.199.199.174
+SMOKE_API_BASE=
 SMOKE_USERNAME=
 SMOKE_PASSWORD=
 '@
@@ -79,8 +80,10 @@ SMOKE_PASSWORD=
     }
     $password = $map['SMOKE_PASSWORD']
     if (-not $password) { throw '缺少 SMOKE_PASSWORD：请在 app/.smoke.env 填写测试账号密码（该文件不入库）' }
+    $apiBase = if ($map['SMOKE_API_BASE']) { $map['SMOKE_API_BASE'] } else { $env:AGF_API_BASE }
+    if (-not $apiBase) { throw '缺少 SMOKE_API_BASE：请在 app/.smoke.env 或环境变量 AGF_API_BASE 填写服务器地址（该文件不入库）' }
     return [pscustomobject]@{
-        ApiBase  = if ($map['SMOKE_API_BASE']) { $map['SMOKE_API_BASE'] } else { 'http://139.199.199.174' }
+        ApiBase  = $apiBase
         Username = if ($map['SMOKE_USERNAME']) { $map['SMOKE_USERNAME'] } else { 'smoke_bot' }
         Password = $password
     }

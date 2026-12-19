@@ -35,16 +35,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { canLeaveGroup, getGroup, leaveGroup, renameGroup, type GroupMemberInfo } from '../../api/groupApi';
 import { Card, Divider, PrimaryButton, Screen, Skeleton } from '../../components/ui';
 import { CHAT_BACKGROUNDS, resolveChatBackground } from '../../lib/chatBackground';
-import { queueThreadSync } from '../../lib/syncPrefs';
+import { deleteThreadPrefs, queueThreadSync } from '../../lib/syncPrefs';
 import { directThreadId, groupThreadId } from '../../lib/threadSessions';
-import { DEFAULT_PREF, loadPrefs, setPref, type ThreadPref } from '../../lib/threadPrefs';
+import { clearPref, DEFAULT_PREF, loadPrefs, setPref, type ThreadPref } from '../../lib/threadPrefs';
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
 
 import { PortraitAvatar } from './PortraitAvatar';
 import { requestThreadIntent } from './chatInfoBus';
-import { clearThreadMessagesOnly, exportThreadAndShare } from './chatThreadActions';
+import { clearThreadMessagesOnly, exportGroupAndShare, exportThreadAndShare } from './chatThreadActions';
 
 export interface ChatInfoScreenProps {
   kind: 'direct' | 'multi';
@@ -178,13 +178,13 @@ export default function ChatInfoScreen({
   };
 
   const doExport = async () => {
-    if (kind !== 'direct') {
-      Alert.alert('导出聊天记录', '群聊导出暂未开放，先在单聊里导出。');
-      return;
-    }
     setBusy(true);
     try {
-      await exportThreadAndShare(targetId, 'md');
+      if (kind === 'direct') {
+        await exportThreadAndShare(targetId, 'md');
+      } else {
+        await exportGroupAndShare(targetId, 'md');
+      }
     } catch (err) {
       Alert.alert('导出没成功', err instanceof Error ? err.message : '再试一次');
     } finally {
@@ -206,6 +206,11 @@ export default function ChatInfoScreen({
               setBusy(true);
               try {
                 await clearThreadMessagesOnly(targetId);
+                // 非阻塞：清掉该会话的同步偏好与本地镜像，回到默认置顶/免打扰；
+                // 服务端删除失败不阻塞，留待下次启动同步补偿。
+                void deleteThreadPrefs(threadId).catch(() => undefined);
+                await clearPref(threadId).catch(() => undefined);
+                setPrefs(DEFAULT_PREF);
                 requestThreadIntent(threadId, 'reload');
                 onBack();
               } catch (err) {
@@ -403,19 +408,15 @@ export default function ChatInfoScreen({
             onPress={openSearch}
             right={<Ionicons name="chevron-forward" size={18} color={theme.text3} />}
           />
-          {kind === 'direct' ? (
-            <>
-              <Divider />
-              <Row
-                icon="download-outline"
-                label="导出聊天记录"
-                subtitle="导出成 Markdown 再分享"
-                disabled={busy}
-                onPress={() => void doExport()}
-                right={<Ionicons name="chevron-forward" size={18} color={theme.text3} />}
-              />
-            </>
-          ) : null}
+          <Divider />
+          <Row
+            icon="download-outline"
+            label="导出聊天记录"
+            subtitle="导出成 Markdown 再分享"
+            disabled={busy}
+            onPress={() => void doExport()}
+            right={<Ionicons name="chevron-forward" size={18} color={theme.text3} />}
+          />
           <Divider />
           <Row
             icon="trash-outline"

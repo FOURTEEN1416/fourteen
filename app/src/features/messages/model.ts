@@ -74,6 +74,8 @@ export interface ChatMessage {
   localUri: string | null;
   /** 本地乐观预览：data: base64 URI（图片） */
   localBase64: string | null;
+  /** 离线队列兜底：已入队等待重发的本地态标记（仅本地，不上服务端） */
+  offline?: boolean;
 }
 
 /** 生成 App 侧消息幂等键 */
@@ -252,7 +254,10 @@ export function lineFromGroupEvent(
     sender,
     characterId: sender === 'character' ? id : '',
     name: sender === 'character' ? boot?.characters.find((c) => c.id === id)?.name || id : '',
-    bubbles: sender === 'system' ? [humanizeSystemText(boot, ev.text)] : [ev.text].filter(Boolean),
+    bubbles:
+      sender === 'system'
+        ? [humanizeSystemText(boot, ev.text)]
+        : [sanitizeReasoningText(ev.text)].filter(Boolean),
     ts: ev.ts,
     mentions: ev.mentions,
     status: 'sent',

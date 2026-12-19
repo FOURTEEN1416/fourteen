@@ -4,6 +4,7 @@
  * 分区：
  * - 基础：名字 / 关系 / 描述 / 关系标签（PATCH /profile）。
  * - 人设：性格 / 锚点 / 示例对话 / 系统提示词（见 PersonaFields）。
+ * - 人设卡：结构化卡面字段（见 PersonaCardFields，GET/PUT /persona-card）。
  * - 语气：句长 / 气泡数 / 标点 / 表情 / 语气词 / 称谓 / 回复间隔（既有风格配置）。
  * - 声音：音色目录 / 试听 / 绑定解绑（见 VoicePicker）。
  * - 数据：清空记忆、角色资产入口、删除角色。
@@ -37,6 +38,7 @@ import { useAppNavigate } from '../../navigation/appNavigate';
 import type { CharacterSummary, StyleProfile } from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
+import { PersonaCardFields } from './PersonaCardFields';
 import { PersonaFields } from './PersonaFields';
 import { VoicePicker } from './VoicePicker';
 
@@ -378,6 +380,12 @@ export default function ProfileScreen({ cid, onBack, onOpenChat }: Props) {
           <Text style={[styles.section, type.meta, { color: theme.text3 }]}>人设</Text>
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <PersonaFields cid={cid} />
+          </View>
+
+          {/* 人设卡（结构化卡面） */}
+          <Text style={[styles.section, type.meta, { color: theme.text3 }]}>人设卡</Text>
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+            <PersonaCardFields cid={cid} />
           </View>
 
           {/* 语气 */}

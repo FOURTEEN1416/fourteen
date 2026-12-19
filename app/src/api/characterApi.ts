@@ -40,7 +40,11 @@ export interface PersonaPatchBody {
   speaking_style?: Record<string, unknown>;
 }
 
-/** 角色卡（chara_card v2 风格；GET/PUT /persona-card）。 */
+/**
+ * GET /persona-card 回包（扁平结构，routes_characters.py:1057-1072 `_chara_card_to_persona_data`）：
+ * name / description / personality(str|dict) / scenario / first_mes / mes_example /
+ * creator_notes / tags / spec / spec_version。
+ */
 export interface PersonaCardPayload {
   name?: string;
   description?: string;
@@ -50,8 +54,29 @@ export interface PersonaCardPayload {
   mes_example?: string;
   creator_notes?: string;
   tags?: string[];
-  system_prompt?: string;
+  spec?: string;
+  spec_version?: string;
   [key: string]: unknown;
+}
+
+/**
+ * PUT /persona-card 提交体里的 `card`（CharaCardV2 嵌套结构，models.py:60-63）：
+ * `{ spec, spec_version, data: { CharacterData 字段 } }`；data 内只回填表单映射到的字段，
+ * 其余由后端模型默认值补齐。
+ */
+export interface PersonaCardSubmit {
+  spec: string;
+  spec_version: string;
+  data: {
+    name: string;
+    description: string;
+    personality: string;
+    scenario: string;
+    first_mes: string;
+    mes_example: string;
+    creator_notes: string;
+    tags: string[];
+  };
 }
 
 /** PATCH /profile 请求体（基础字段局部更新）。 */
@@ -155,10 +180,10 @@ export const putPersona = (cid: string, payload: PersonaPatchBody): Promise<Pers
 export const getPersonaCard = (cid: string): Promise<PersonaCardPayload> =>
   request<PersonaCardPayload>(`${V1}/characters/${encodeURIComponent(cid)}/persona-card`);
 
-/** PUT /characters/{cid}/persona-card */
+/** PUT /characters/{cid}/persona-card；body 为 `{ card: CharaCardV2 }`（嵌套 data 结构）。 */
 export const putPersonaCard = (
   cid: string,
-  card: PersonaCardPayload,
+  card: PersonaCardSubmit,
 ): Promise<{ status: string; character_id: string }> =>
   request<{ status: string; character_id: string }>(
     `${V1}/characters/${encodeURIComponent(cid)}/persona-card`,

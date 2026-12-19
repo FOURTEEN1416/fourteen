@@ -67,6 +67,10 @@ describe('设置只有一条入口路径', () => {
     expect(resolveRoute('/me/profile')?.name).toBe('MeProfile');
   });
 
+  it('/settings/app-lock → SettingsAppLock（应用锁设置页）', () => {
+    expect(resolveRoute('/settings/app-lock')?.name).toBe('SettingsAppLock');
+  });
+
   it('未知路径返回 null，不瞎跳', () => {
     expect(resolveRoute('/nope/nope')).toBeNull();
     expect(resolveRoute('')).toBeNull();

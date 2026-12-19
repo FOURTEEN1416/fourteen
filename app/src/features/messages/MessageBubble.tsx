@@ -23,6 +23,7 @@ import { playUrl, stopPlayback } from '../../api/audio';
 import type { VoiceSegment } from '../../shared/contracts';
 import type { ChatMessage } from './model';
 import { bodyText, isRecalled, stickerSource } from './model';
+import { queueStatusLabel } from './offlineSendState';
 import { ME_AVATAR } from '../../lib/meAvatar';
 import { PortraitAvatar } from './PortraitAvatar';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -168,21 +169,43 @@ export function MessageBubble({
       </View>
     ) : null;
 
-  const renderFailed = () =>
-    msg.status === 'failed' ? (
-      <View style={[styles.metaRow, { alignSelf: mine ? 'flex-end' : 'flex-start' }]}>
-        <Pressable
-          onPress={() => onRetry(msg)}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="重发"
-          style={styles.metaAction}
-        >
-          <Ionicons name="refresh" size={13} color={theme.danger} />
-          <Text style={[type.meta, { color: theme.danger, fontSize: 11 }]}>重发</Text>
-        </Pressable>
-      </View>
-    ) : null;
+  const renderStatus = () => {
+    if (msg.status === 'failed') {
+      return (
+        <View style={[styles.metaRow, { alignSelf: mine ? 'flex-end' : 'flex-start' }]}>
+          <Pressable
+            onPress={() => onRetry(msg)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="重发"
+            style={styles.metaAction}
+          >
+            <Ionicons name="refresh" size={13} color={theme.danger} />
+            <Text style={[type.meta, { color: theme.danger, fontSize: 11 }]}>重发</Text>
+          </Pressable>
+        </View>
+      );
+    }
+    // 离线队列兜底：入队等待重发的本地条目，小字提示可点按重试
+    if (msg.status === 'pending' && msg.offline) {
+      return (
+        <View style={[styles.metaRow, { alignSelf: mine ? 'flex-end' : 'flex-start' }]}>
+          <Pressable
+            onPress={() => onRetry(msg)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="重试发送"
+            style={styles.metaAction}
+          >
+            <Text style={[type.meta, { color: theme.text3, fontSize: 11 }]}>
+              {queueStatusLabel('pending')}
+            </Text>
+          </Pressable>
+        </View>
+      );
+    }
+    return null;
+  };
 
   // ── 表情包：无气泡底，120×120，长按仍可撤回 ──
   if (msg.messageType === 'sticker') {
@@ -216,7 +239,7 @@ export function MessageBubble({
             )}
           </Pressable>
           {renderMentions()}
-          {renderFailed()}
+          {renderStatus()}
         </View>
         {mine ? (
           <View style={styles.avatarCol}>
@@ -269,7 +292,7 @@ export function MessageBubble({
             </Text>
           ) : null}
           {renderMentions()}
-          {renderFailed()}
+          {renderStatus()}
         </View>
         {mine ? (
           <View style={styles.avatarCol}>
@@ -341,7 +364,7 @@ export function MessageBubble({
             </Text>
           ) : null}
           {renderMentions()}
-          {renderFailed()}
+          {renderStatus()}
         </View>
         {mine ? (
           <View style={styles.avatarCol}>
@@ -394,7 +417,7 @@ export function MessageBubble({
             </Text>
           ) : null}
           {renderMentions()}
-          {renderFailed()}
+          {renderStatus()}
         </View>
         {mine ? (
           <View style={styles.avatarCol}>
@@ -541,7 +564,7 @@ export function MessageBubble({
                   ) : null}
 
                   {renderMentions()}
-                  {renderFailed()}
+                  {renderStatus()}
                 </>
               ) : null}
             </View>

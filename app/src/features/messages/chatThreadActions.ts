@@ -11,6 +11,7 @@ import { File, Paths } from 'expo-file-system';
 import { Share } from 'react-native';
 
 import { clearThreadMessages, exportThread } from '../../api/chatManageApi';
+import { exportGroup } from '../../api/groupApi';
 
 export interface ExportOutcome {
   filename: string;
@@ -24,6 +25,19 @@ export async function exportThreadAndShare(cid: string, format: 'json' | 'md' = 
   const file = new File(Paths.cache, fileName);
   await file.write(res.content);
   await Share.share({ title: fileName, message: '聊天记录导出', url: file.uri });
+  return { filename: fileName, bytes: res.content.length };
+}
+
+/** 群聊导出并拉起系统分享；失败抛错，由调用方转成人话提示。 */
+export async function exportGroupAndShare(
+  roomId: string,
+  format: 'json' | 'md' = 'md',
+): Promise<ExportOutcome> {
+  const res = await exportGroup(roomId, format);
+  const fileName = res.filename || `group-${roomId}.${format}`;
+  const file = new File(Paths.cache, fileName);
+  await file.write(res.content);
+  await Share.share({ title: fileName, message: '群聊记录导出', url: file.uri });
   return { filename: fileName, bytes: res.content.length };
 }
 

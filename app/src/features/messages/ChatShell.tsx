@@ -20,6 +20,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { File, Paths } from 'expo-file-system';
 import {
   Alert,
+  AppState,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -57,6 +58,7 @@ import { streamRequest, type StreamHandle } from '../../api/sse';
 import { ErrorState, Screen, Skeleton } from '../../components/ui';
 import { chatBackgroundWash } from '../../lib/chatBackground';
 import { loadPrefs } from '../../lib/threadPrefs';
+import { useOfflineQueue } from '../../lib/offlineQueue';
 import {
   directThreadId,
   groupThreadId,
@@ -89,11 +91,17 @@ import {
   lineFromGroupEvent,
   messageFromApp,
   sameSender,
+  sanitizeReasoningText,
   summaryOf,
   timeBreak,
   type ChatMessage,
 } from './model';
 import { useChatStream, type ChatStreamHandle } from './useChatStream';
+import {
+  isQueueableError,
+  queueItemsForThread,
+  queuedToChatMessage,
+} from './offlineSendState';
 
 const PAGE_SIZE = 30;
 
@@ -183,6 +191,39 @@ export default function ChatShell({
   const spokeRef = useRef(false);
   const bootRef = useRef(boot);
   bootRef.current = boot;
+
+  // ── 离线发送队列：发送异常入队，回前台 / 定时按 FIFO 重发 ──
+  const { queued, enqueueSend, flush, retryFailed: retryQueueFailed, reload: reloadQueue } =
+    useOfflineQueue();
+  const queueById = useMemo(
+    () => new Map(queued.map((q) => [q.id, q] as const)),
+    [queued],
+  );
+
+  /** 发送异常入队：复用本地临时消息 id，同一条不重复入队 */
+  const enqueueOfflineFromMessage = useCallback(
+    async (m: ChatMessage) => {
+      const localId = m.clientMsgId ?? m.key;
+      if (!localId || queueById.has(localId)) return;
+      await enqueueSend({
+        id: localId,
+        threadId,
+        cid: targetId,
+        text: bodyText(m),
+        messageType: m.messageType,
+        sessionId: sessionOf(threadId),
+        replyTo: m.replyTo ?? '',
+        mediaId: m.mediaId ?? '',
+        payload: {
+          text: bodyText(m),
+          mentions: m.mentions,
+          stickerId: m.stickerId,
+          mediaId: m.mediaId,
+        },
+      });
+    },
+    [enqueueSend, queueById, threadId, targetId],
+  );
 
   const character = boot?.characters.find((c) => c.id === targetId);
   const worldNow = boot?.world?.characters?.find((c) => c.character_id === targetId);
@@ -290,10 +331,11 @@ export default function ChatShell({
       const intents = consumeThreadIntents(threadId);
       if (intents.includes('reload')) reloadRef.current();
       if (intents.includes('search')) setSearchOpen(true);
+      void reloadQueue();
       return () => {
         alive = false;
       };
-    }, [threadId]),
+    }, [threadId, reloadQueue]),
   );
 
   useEffect(() => {
@@ -422,8 +464,16 @@ export default function ChatShell({
     },
     onError: (localId, detail, retryable) => {
       clearTimers();
+      const target = messages.find((m) => m.clientMsgId === localId);
+      if (retryable && target) void enqueueOfflineFromMessage(target);
       setMessages((prev) =>
-        prev.map((m) => (m.clientMsgId === localId ? { ...m, status: 'failed' } : m)),
+        prev.map((m) =>
+          m.clientMsgId === localId
+            ? retryable
+              ? { ...m, status: 'pending', offline: true }
+              : { ...m, status: 'failed' }
+            : m,
+        ),
       );
       setTyping(false);
       setToast({ id: Date.now(), text: detail || '她走神了一下', retryable });
@@ -482,25 +532,27 @@ export default function ChatShell({
             const copy = [...prev];
             const tail = copy[idx].bubbles[copy[idx].bubbles.length - 1] ?? '';
             const bubbles = [...copy[idx].bubbles];
-            bubbles[bubbles.length - 1] = tail + ev.delta;
+            // 在累积文本上清洗（与单聊同口径），避免逐片切标签误伤正常文本
+            bubbles[bubbles.length - 1] = sanitizeReasoningText(tail + ev.delta);
             copy[idx] = { ...copy[idx], bubbles, status: 'streaming' };
             return copy;
           });
           break;
         case 'speech_end':
           setMessages((prev) =>
-            prev.map((m) =>
-              m.messageId === ev.event_id
+            prev.map((m) => {
+              const cleaned = sanitizeReasoningText(ev.text || bodyText(m));
+              return m.messageId === ev.event_id
                 ? {
                     ...m,
-                    bubbles: [ev.text || bodyText(m)],
+                    bubbles: [cleaned || bodyText(m)],
                     ts: ev.ts,
                     mentions: ev.mentions,
                     status: 'sent',
                     streaming: false,
                   }
-                : m,
-            ),
+                : m;
+            }),
           );
           break;
         case 'round_end':
@@ -521,14 +573,23 @@ export default function ChatShell({
           busyRef.current = false;
           setSending(false);
           break;
-        case 'error':
+        case 'error': {
           setStreamError(ev.detail || '这边有点卡');
+          const failedMsg = messages.find((m) => m.clientMsgId === clientMsgId);
+          if (ev.retryable && failedMsg) void enqueueOfflineFromMessage(failedMsg);
           setMessages((prev) =>
-            prev.map((m) => (m.clientMsgId === clientMsgId ? { ...m, status: 'failed' } : m)),
+            prev.map((m) =>
+              m.clientMsgId === clientMsgId
+                ? ev.retryable
+                  ? { ...m, status: 'pending', offline: true }
+                  : { ...m, status: 'failed' }
+                : m,
+            ),
           );
           busyRef.current = false;
           setSending(false);
           break;
+        }
       }
     },
     [boot],
@@ -536,12 +597,22 @@ export default function ChatShell({
 
   const startMultiStream = useCallback(
     (path: string, body: Record<string, unknown>) => {
+      const clientMsgId = String(body.client_msg_id || '');
       const handle = streamRequest({
         path,
         body,
-        onEvent: (event) => applyMultiEvent(event as GroupStreamEvent, String(body.client_msg_id || '')),
+        onEvent: (event) => applyMultiEvent(event as GroupStreamEvent, clientMsgId),
         onError: (err) => {
           setStreamError(err.message || '这边有点卡');
+          if (isQueueableError(err)) {
+            const failedMsg = messages.find((m) => m.clientMsgId === clientMsgId);
+            if (failedMsg) void enqueueOfflineFromMessage(failedMsg);
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.clientMsgId === clientMsgId ? { ...m, status: 'pending', offline: true } : m,
+              ),
+            );
+          }
           busyRef.current = false;
         },
       });
@@ -606,6 +677,54 @@ export default function ChatShell({
     },
     [stream, threadId, reply],
   );
+
+  /** 按 FIFO 重发队列里属于本会话的条目；复用既有流链路，ack 后由回执绑定服务端消息 */
+  const flushOffline = useCallback(async () => {
+    const mine = queueItemsForThread(queued, threadId);
+    if (mine.length === 0) return;
+    await flush(async (msg) => {
+      if (kind === 'multi') {
+        const mentions = Array.isArray(msg.payload?.mentions) ? msg.payload.mentions : [];
+        startMultiStream(groupStreamPath(targetId), {
+          client_msg_id: msg.id,
+          text: msg.text,
+          mentions,
+          reply_to: msg.replyTo,
+        });
+        return;
+      }
+      openDirectStream(msg.id, msg.text, {
+        messageType: msg.messageType,
+        mediaId: msg.mediaId || undefined,
+        stickerId: typeof msg.payload?.stickerId === 'string' ? msg.payload.stickerId : undefined,
+      });
+    });
+  }, [queued, flush, threadId, kind, startMultiStream, targetId, openDirectStream]);
+
+  // 回前台 / 定时（20s）按 FIFO 重发本会话离线队列；无待发条目时不空转
+  useEffect(() => {
+    const onState = (state: string) => {
+      if (state === 'active') void flushOffline();
+    };
+    const sub = AppState.addEventListener('change', onState);
+    const timer = setInterval(() => void flushOffline(), 20000);
+    return () => {
+      sub.remove();
+      clearInterval(timer);
+    };
+  }, [flushOffline]);
+
+  // 历史加载后，把仍在队列里的本会话条目还原到本地列表（重启 / 重进会话不丢）
+  useEffect(() => {
+    if (loading) return;
+    setMessages((prev) => {
+      const known = new Set(prev.map((m) => m.clientMsgId ?? m.key));
+      const fresh = queueItemsForThread(queued, threadId)
+        .filter((q) => !known.has(q.id))
+        .map((q) => queuedToChatMessage(q, me?.display_name || me?.username || '我'));
+      return fresh.length > 0 ? [...prev, ...fresh] : prev;
+    });
+  }, [queued, loading, threadId, me]);
 
   /** 表情包：本地乐观上屏，再带 sticker_id 打开流 */
   const sendSticker = useCallback(
@@ -742,8 +861,7 @@ export default function ChatShell({
   );
 
   /** 重试：媒体消息复用已上传 media_id；上传阶段失败则提示重选；文本走原链路 */
-  const retryMessage = useCallback(
-    (msg: ChatMessage) => {
+  const retryMessage = useCallback(    (msg: ChatMessage) => {
       if (msg.messageType !== 'text') {
         if (!msg.mediaId) {
           setToast({ id: Date.now(), text: '媒体上传失败，请重新选择', retryable: false });
@@ -769,6 +887,17 @@ export default function ChatShell({
     const failed = [...messages].reverse().find((m) => m.sender === 'user' && m.status === 'failed');
     if (failed) retryMessage(failed);
   }, [messages, retryMessage]);
+
+  /** 手动点按状态重试：先把 failed 重置为 pending，再 flush 重发；非队列条目走原重试链路 */
+  const handleQueuedRetry = useCallback(
+    async (msg: ChatMessage) => {
+      await retryQueueFailed();
+      const stillQueued = queueById.has(msg.clientMsgId ?? msg.key);
+      if (stillQueued) await flushOffline();
+      else retryMessage(msg);
+    },
+    [retryQueueFailed, queueById, flushOffline, retryMessage],
+  );
 
   // 多人：都没接话时推一下
   const nudge = useCallback(() => {
@@ -1232,7 +1361,7 @@ export default function ChatShell({
             prepending={prepending}
             onPrepend={() => void loadHistory(true)}
             onLongPress={handleLongPress}
-            onRetry={retryMessage}
+            onRetry={handleQueuedRetry}
             footer={kind === 'multi' ? multiFooter : undefined}
             highlightId={highlightId}
           />

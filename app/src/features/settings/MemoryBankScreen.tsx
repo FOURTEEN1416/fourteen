@@ -29,10 +29,12 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { deleteMemoryEntry, patchMemoryEntry } from '../../api/appApi';
 import {
+  addMemoryScope,
   clearMemoriesByCharacter,
   favoriteMemory,
   forwardMemory,
   getMemoriesV2,
+  removeMemoryScope,
   unfavoriteMemory,
 } from '../../api/insightApi';
 import { AppBar, EmptyState, ErrorState, Loading, Screen } from '../../components/ui';
@@ -48,8 +50,12 @@ type KindFilter = 'all' | 'fact' | 'episode';
 
 const KIND_LABEL: Record<KindFilter, string> = { all: '全部', fact: '事实', episode: '情景' };
 
-/** 本地行模型：既有字段 + 收藏态 + 角色归属（V2 端点回读）。 */
-type RowItem = MemoryBankItem & { favorite?: boolean; character_id?: string };
+/** 本地行模型：既有字段 + 收藏态 + 角色归属 + 手动关联角色。 */
+type RowItem = MemoryBankItem & {
+  favorite?: boolean;
+  character_id?: string;
+  scope_character_ids?: string[];
+};
 
 interface ForwardTarget {
   kind: 'character' | 'group';
@@ -79,6 +85,9 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
   const [editing, setEditing] = useState<RowItem | null>(null);
   const [editText, setEditText] = useState('');
   const [forwarding, setForwarding] = useState<RowItem | null>(null);
+  const [scoping, setScoping] = useState<RowItem | null>(null);
+  /** 会话内已关联角色（memoryId → characterId[]），仅存本地改动；未改动条目读列表回包的 scope_character_ids。 */
+  const [scopeMap, setScopeMap] = useState<Record<string, string[]>>({});
 
   const charOptions = useMemo<ForwardTarget[]>(
     () => (boot?.characters ?? []).map((c) => ({ kind: 'character', id: c.id, name: c.name })),
@@ -117,6 +126,7 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
           editable: m.editable,
           favorite: m.favorite,
           character_id: m.character_id,
+          scope_character_ids: m.scope_character_ids,
         }));
         setItems(mapped);
         setTotal(res.total ?? mapped.length);
@@ -236,6 +246,44 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
       }
     },
     [forwarding, busy],
+  );
+
+  const effectiveScopeIds = useCallback(
+    (m: RowItem): string[] => {
+      // 本地已操作过该条时以本地为准（否则移出后会被服务端旧快照盖回）
+      if (scopeMap[m.id] !== undefined) return scopeMap[m.id];
+      return [...new Set(m.scope_character_ids ?? [])];
+    },
+    [scopeMap],
+  );
+
+  const toggleScope = useCallback(
+    async (target: ForwardTarget) => {
+      if (!scoping || busy) return;
+      const current = effectiveScopeIds(scoping);
+      const associated = current.includes(target.id);
+      setBusy(true);
+      try {
+        if (associated) {
+          await removeMemoryScope(scoping.id, target.id);
+          setScopeMap((prev) => ({
+            ...prev,
+            [scoping.id]: current.filter((x) => x !== target.id),
+          }));
+        } else {
+          await addMemoryScope(scoping.id, target.id);
+          setScopeMap((prev) => ({ ...prev, [scoping.id]: [...current, target.id] }));
+        }
+      } catch (err) {
+        Alert.alert(
+          associated ? '没移出' : '没关联上',
+          err instanceof Error ? err.message : '再试一次',
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [scoping, busy, effectiveScopeIds],
   );
 
   const confirmClear = useCallback(() => {
@@ -410,10 +458,14 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
                     memory={m}
                     divider={idx > 0}
                     busy={busy}
+                    scopeNames={charOptions
+                      .filter((c) => effectiveScopeIds(m).includes(c.id))
+                      .map((c) => c.name)}
                     onEdit={() => openEdit(m)}
                     onDelete={() => confirmDelete(m)}
                     onFavorite={() => void toggleFavorite(m)}
                     onForward={() => setForwarding(m)}
+                    onScope={() => setScoping(m)}
                   />
                 ))}
               </View>
@@ -452,6 +504,38 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
         </View>
       </Modal>
 
+      {/* 关联角色选择：已关联打勾，再点一次移出 */}
+      <Modal visible={scoping !== null} animationType="fade" transparent onRequestClose={() => setScoping(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+            <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>关联到角色</Text>
+            {charOptions.length === 0 ? (
+              <Text style={[type.meta, { color: theme.text3 }]}>暂时没有可关联的角色</Text>
+            ) : (
+              <ScrollView style={styles.targetList}>
+                {charOptions.map((t) => {
+                  const associated = scoping ? effectiveScopeIds(scoping).includes(t.id) : false;
+                  return (
+                    <Pressable
+                      key={`s-${t.id}`}
+                      onPress={() => void toggleScope(t)}
+                      style={styles.targetRow}
+                      accessibilityRole="button"
+                    >
+                      <Ionicons name="person-outline" size={17} color={theme.text2} />
+                      <Text style={[type.body, { color: theme.text, flex: 1 }]}>{t.name}</Text>
+                      {associated ? (
+                        <Ionicons name="checkmark-circle" size={18} color={theme.accent} />
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+
       {/* 转发选择 */}
       <Modal visible={forwarding !== null} animationType="fade" transparent onRequestClose={() => setForwarding(null)}>
         <View style={styles.modalBackdrop}>
@@ -486,18 +570,22 @@ function MemoryRow({
   memory,
   divider,
   busy,
+  scopeNames,
   onEdit,
   onDelete,
   onFavorite,
   onForward,
+  onScope,
 }: {
   memory: RowItem;
   divider: boolean;
   busy: boolean;
+  scopeNames: string[];
   onEdit: () => void;
   onDelete: () => void;
   onFavorite: () => void;
   onForward: () => void;
+  onScope: () => void;
 }) {
   const { theme, type } = useTheme();
   const text = memoryDisplayText(memory);
@@ -525,6 +613,14 @@ function MemoryRow({
               来源：{memory.source}
             </Text>
           ) : null}
+          {scopeNames.length > 0 ? (
+            <View style={styles.scopeRow}>
+              <Ionicons name="person-outline" size={12} color={theme.text3} />
+              <Text style={[type.meta, { color: theme.text3 }]} numberOfLines={1}>
+                {scopeNames.join('、')}
+              </Text>
+            </View>
+          ) : null}
         </View>
         <View style={styles.actions}>
           <Pressable onPress={onFavorite} disabled={busy} accessibilityRole="button" hitSlop={space.xs}>
@@ -533,6 +629,9 @@ function MemoryRow({
               size={18}
               color={memory.favorite ? theme.her : theme.text2}
             />
+          </Pressable>
+          <Pressable onPress={onScope} disabled={busy} accessibilityRole="button" hitSlop={space.xs}>
+            <Ionicons name="people-outline" size={18} color={theme.text2} />
           </Pressable>
           <Pressable onPress={onForward} disabled={busy} accessibilityRole="button" hitSlop={space.xs}>
             <Ionicons name="paper-plane-outline" size={18} color={theme.text2} />
@@ -587,6 +686,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   actions: { flexDirection: 'column', gap: space.md, alignItems: 'center', paddingTop: space.xs },
+  scopeRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(45,43,39,0.42)', alignItems: 'center', justifyContent: 'center', padding: space.xl },
   modalCard: { width: '100%', maxWidth: 360, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },

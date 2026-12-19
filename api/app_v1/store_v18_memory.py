@@ -145,6 +145,20 @@ def scope_memory_ids(user_id: int, character_id: str) -> set[str]:
     return {str(r["memory_id"]) for r in rows}
 
 
+def scope_map(user_id: int) -> dict[str, list[str]]:
+    """当前用户「记忆 id → 已关联角色 id 列表」（按 user_id 隔离；未关联不出现在 map）。"""
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT memory_id, character_id FROM app_v18_memory_scope "
+            "WHERE user_id=? ORDER BY character_id",
+            (user_id,),
+        ).fetchall()
+    out: dict[str, list[str]] = {}
+    for r in rows:
+        out.setdefault(str(r["memory_id"]), []).append(str(r["character_id"]))
+    return out
+
+
 def unbind_scope_character(user_id: int, character_id: str) -> int:
     """清空某角色的全部关联行（记忆本体的删除由路由层完成）。返回删除行数。"""
     with _connect() as conn:

@@ -10,9 +10,16 @@
  * 页面只调这里的函数，不在 feature 里拼 URL 字符串。
  */
 
-import { request } from './client';
+import { authHeaders, getBaseUrl, request } from './client';
 
 const V1 = '/api/app/v1';
+
+/** 群聊导出结果（与单聊 /chat/{cid}/export 同形）。 */
+export interface GroupExportResult {
+  format: 'json' | 'md';
+  filename: string;
+  content: string;
+}
 
 /** 群成员（群资料 / 成员列表同形） */
 export interface GroupMemberInfo {
@@ -54,6 +61,31 @@ export const leaveGroup = (roomId: string) =>
     `${V1}/groups/${encodeURIComponent(roomId)}/members/me`,
     { method: 'DELETE' },
   );
+
+/** 解析 Content-Disposition 文件名；缺省回退 group-{roomId}.{format}。 */
+function parseFilename(header: string | null, roomId: string, format: 'json' | 'md'): string {
+  if (header) {
+    const match = /filename="?([^";]+)"?/.exec(header);
+    if (match?.[1]) return match[1];
+  }
+  return `group-${roomId}.${format}`;
+}
+
+/** 按群导出聊天记录（与单聊导出同形：流式文本 + Content-Disposition 文件名）。 */
+export async function exportGroup(
+  roomId: string,
+  format: 'json' | 'md',
+): Promise<GroupExportResult> {
+  const url = `${getBaseUrl()}${V1}/groups/${encodeURIComponent(roomId)}/export?format=${format}`;
+  const res = await fetch(url, { headers: { ...authHeaders() } });
+  const content = await res.text();
+  if (!res.ok) throw new Error(`导出失败（${res.status}）`);
+  return {
+    format,
+    filename: parseFilename(res.headers.get('Content-Disposition'), roomId, format),
+    content,
+  };
+}
 
 /**
  * 退群门槛（纯函数）：未确认 / 处理中一律拦截，确认且空闲才放行。

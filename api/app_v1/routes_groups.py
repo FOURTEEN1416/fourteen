@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from api.app_v1 import assets, deps, seeds, store
+from api.app_v1 import assets, deps, seeds, store, store_v18_chat
 from api.app_v1.contracts import (
     ERR_CHARACTER,
     ERR_INPUT,
@@ -334,6 +334,95 @@ async def group_transcript(
     if events and len(events) == limit:
         next_before_id = str(events[-1].get("id") or "") or None
     return {"events": events, "next_before_id": next_before_id}
+
+
+# ── 记录导出 ──────────────────────────────────────────────
+
+# 导出一次性拉取的事件上限（与单聊导出「取全部本人历史」口径对齐）。
+_EXPORT_LIMIT = 1000
+
+
+def _group_export_role(sender_id: str) -> str:
+    """发言人角色：user / character / system / unknown。"""
+    if sender_id == "system":
+        return "system"
+    if sender_id.startswith("user:"):
+        return "user"
+    if sender_id.startswith("character:"):
+        return "character"
+    return "unknown"
+
+
+def _group_export_speaker(ev: dict[str, Any]) -> str:
+    """发言人展示名：本人=我，角色=卡片名（卡缺失回落 id），系统=系统。"""
+    sender_id = str(ev.get("sender_id") or "")
+    if sender_id == "system":
+        return "系统"
+    if sender_id.startswith("user:"):
+        return "我"
+    if sender_id.startswith("character:"):
+        cid = sender_id.split(":", 1)[1]
+        try:
+            card = deps.character_card(cid)
+            return str(card.get("name") or cid)
+        except AppError:
+            return cid
+    return sender_id or "未知"
+
+
+def _group_export_row(ev: dict[str, Any]) -> dict[str, Any]:
+    sender_id = str(ev.get("sender_id") or "")
+    return {
+        "message_id": str(ev.get("id") or ""),
+        "sender_id": sender_id,
+        "role": _group_export_role(sender_id),
+        "speaker": _group_export_speaker(ev),
+        "text": str(ev.get("text") or ""),
+        "ts": int(ev.get("ts") or 0),
+    }
+
+
+def _render_group_markdown(rows: list[dict[str, Any]], room_name: str) -> str:
+    if not rows:
+        return ""
+    lines = [f"# 群聊记录（{room_name}）", ""]
+    for row in rows:
+        ts = store_v18_chat._format_md_ts(int(row.get("ts") or 0))  # noqa: SLF001
+        stamp = f"（{ts}）" if ts else ""
+        lines.append(f"**{row['speaker']}**{stamp}：{row['text']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/groups/{room_id}/export")
+async def export_group_transcript(
+    room_id: str,
+    format: str = Query("md", pattern="^(json|md)$"),
+    user: User = Depends(deps.current_user),
+) -> StreamingResponse:
+    """导出群聊记录（md / json）。鉴权与归属校验同 transcript：非成员或不存在 → 404。"""
+    svc = deps.group_service()
+    uid = int(user.id)
+    state = await asyncio.to_thread(_runtime_state, svc, uid, room_id)
+    if state is None:
+        raise deps.app_error(ERR_CHARACTER, retryable=False)
+
+    events = await asyncio.to_thread(svc.transcript, uid, room_id, "", _EXPORT_LIMIT)
+    rows = [_group_export_row(ev) for ev in events]
+
+    if format == "json":
+        payload = json.dumps(rows, ensure_ascii=False, indent=2)
+        media_type = "application/json; charset=utf-8"
+        filename = f"group-{room_id}.json"
+    else:
+        payload = _render_group_markdown(rows, str(state.name or room_id))
+        media_type = "text/markdown; charset=utf-8"
+        filename = f"group-{room_id}.md"
+
+    return StreamingResponse(
+        iter([payload]),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.post("/groups/{room_id}/messages/{message_id}/recall")

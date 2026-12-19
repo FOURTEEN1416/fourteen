@@ -1,10 +1,13 @@
 /**
  * 运行期服务器地址解析（J1）。
  *
- * 优先级：URL 参数 ?api= > 本地保存的覆盖值 > 构建期 env > app 配置 > 当前主机 :8000 > 内置公网地址
+ * 优先级：URL 参数 ?api= > 本地保存的覆盖值 > 构建期 env > app 配置 > 当前主机 :8000 > 本机回环兜底
  *
  * 为什么要这么排：第二门户不能因为换网/换机就重打包；
  * URL 参数只用于排障（打开 ?api=http://1.2.3.4:8000 会记住它），平时走保存值。
+ *
+ * 生产地址不入源码：构建期由 `EXPO_PUBLIC_API_BASE`（或 `EXPO_PUBLIC_API_BASE_URL`）
+ * 或 app 配置 `extra.apiBase` 注入；源码只保留非敏感的本机回环兜底 `http://127.0.0.1:8000`。
  */
 
 import Constants from 'expo-constants';
@@ -15,14 +18,9 @@ const K_API = 'agf.apiBase';
 const K_API_NATIVE = 'agf.apiBase.native';
 const IS_WEB = Platform.OS === 'web';
 
-/**
- * 安装包里带的兜底地址。
- *
- * 原生包读不到 app.json 的 extra（Expo Constants 在裸构建里可能为空），
- * 所以必须有一份编译进 JS 的地址，否则真机首次启动会掉到 127.0.0.1。
- * 换服务器不用重装：登录页「连不上？换个地址」和「我 → 她的服务器」都能改。
- */
-const DEFAULT_API_BASE = 'http://139.199.199.174';
+/** 源码内唯一兜底地址：本机回环（非敏感）。生产地址由构建期 env / app 配置注入。 */
+const LOOPBACK_API_BASE = 'http://127.0.0.1:8000';
+const DEFAULT_API_BASE = LOOPBACK_API_BASE;
 
 /** 原生侧启动时从 SecureStore 读到的覆盖值（同步解析用）。 */
 let nativeSaved: string | null = null;
@@ -65,10 +63,18 @@ function queryApi(): string | null {
 }
 
 function envApi(): string | null {
+  if (typeof process === 'undefined' || !process.env) return null;
   const fromEnv = String(
-    (typeof process !== 'undefined' && process.env && process.env.EXPO_PUBLIC_API_BASE) || '',
+    process.env.EXPO_PUBLIC_API_BASE || process.env.EXPO_PUBLIC_API_BASE_URL || '',
   ).trim();
-  return fromEnv ? trimBase(fromEnv) : null;
+  if (!fromEnv) return null;
+  try {
+    const url = new URL(fromEnv);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  } catch {
+    return null;
+  }
+  return trimBase(fromEnv);
 }
 
 function configApi(): string | null {
@@ -121,8 +127,8 @@ export async function loadApiBase(): Promise<string> {
     nativeResolved = null;
     return trimBase(nativeSaved);
   }
-  // 没有保存值：先按优先级试云端，云端通就立刻返回；都失败再并行探局域网/本机。
-  // 不让局域网探测的 2.5s 超时拖慢正常启动。
+  // 没有保存值：按优先级（构建期 env → app 配置 → 本机回环）探测，取第一个 /api/health 200。
+  // 生产地址由构建期 env 注入；源码只保留非敏感的本机回环兜底。
   const preferred = [envApi(), configApi(), DEFAULT_API_BASE].filter(
     (x): x is string => Boolean(x),
   );
@@ -132,9 +138,7 @@ export async function loadApiBase(): Promise<string> {
       return nativeResolved;
     }
   }
-  const fallbacks = ['http://192.168.43.18:8000', 'http://127.0.0.1:8000'].filter(
-    (x) => !preferred.includes(x),
-  );
+  const fallbacks = [LOOPBACK_API_BASE].filter((x) => !preferred.includes(x));
   const results = await Promise.all(fallbacks.map((c) => healthy(c)));
   const index = results.findIndex(Boolean);
   nativeResolved = index >= 0 ? trimBase(fallbacks[index]) : DEFAULT_API_BASE;

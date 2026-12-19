@@ -3,7 +3,7 @@
     "name": "唯一的你",
     "slug": "ai-girlfriend",
     "scheme": "agf",
-    "version": "1.8.0",
+    "version": "1.8.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -24,7 +24,7 @@
     },
     "android": {
       "package": "com.fourteen.aigirlfriend",
-      "versionCode": 28,
+      "versionCode": 29,
       "permissions": [
         "RECORD_AUDIO",
         "CAMERA",
@@ -58,7 +58,7 @@
       "expo-video"
     ],
     "extra": {
-      "apiBase": "http://139.199.199.174"
+      "apiBase": ""
     }
   }
 }

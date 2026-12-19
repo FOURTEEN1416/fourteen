@@ -23,7 +23,6 @@ from api.app_v1 import deps, threads
 from api.app_v1 import store_v18_memory as mem_store
 from api.app_v1.contracts import ERR_CHARACTER, ERR_INPUT
 from api.database import User
-from group_runtime import room_store
 from group_runtime.models import GroupEvent, new_event_id, now_ts
 from utils.local_time import parse_storage_ts
 from utils.session_key import owner_of  # noqa: F401 —— 与读侧同口径的归属判定
@@ -390,7 +389,9 @@ async def memories(
         items = merged[offset : offset + limit]
         total = fact_total + ep_total
 
+    scope = mem_store.scope_map(uid)
     for it in items:
+        it["scope_character_ids"] = scope.get(it["id"], [])
         it.pop("_doc_id", None)
         it.pop("_meta", None)
         it.pop("_content", None)
@@ -512,7 +513,7 @@ async def forward_memory(
         sender_id=f"user:{uid}",
         text=text[:1000],
     )
-    room_store.GroupStore().append_event(uid, evt)
+    svc.get_store().append_event(uid, evt)
     return {
         "message_id": evt.id,
         "target_kind": "group",

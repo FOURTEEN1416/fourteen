@@ -73,6 +73,7 @@ export function resolveRoute(path: string): Resolved | null {
   if (parts[0] === 'settings' && parts[1] === 'diagnostics') return { name: 'SettingsDiagnostics' };
   if (parts[0] === 'settings' && parts[1] === 'feedback') return { name: 'SettingsFeedback' };
   if (parts[0] === 'settings' && parts[1] === 'about') return { name: 'SettingsAbout' };
+  if (parts[0] === 'settings' && parts[1] === 'app-lock') return { name: 'SettingsAppLock' };
   if (parts[0] === 'notices') return { name: 'Notices' };
   if (parts[0] === 'settings') return { name: 'Settings' };
 

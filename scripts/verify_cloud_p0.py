@@ -1,4 +1,4 @@
-"""真实云端验收：在 139.199.199.174 上复现并验证四个 P0 修复。
+"""真实云端验收：在 AGF_CLOUD_BASE 指向的服务器上复现并验证四个 P0 修复。
 
 只读/写测试账号，不动其他用户数据。输出每项 PASS/FAIL 与原始片段。
 """
@@ -12,7 +12,7 @@ import uuid
 
 import httpx
 
-BASE = os.environ.get("AGF_CLOUD_BASE", "http://139.199.199.174")
+BASE = os.environ.get("AGF_CLOUD_BASE", "http://127.0.0.1:8000")
 V1 = f"{BASE}/api/app/v1"
 # 每次运行随机密码：仓库是公开的，不允许把可用凭据写进脚本。
 _ACCOUNT_PASS = f"Acc!{uuid.uuid4().hex[:14]}"

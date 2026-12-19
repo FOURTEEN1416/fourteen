@@ -7,6 +7,7 @@
 
 import type {
   Achievement,
+  DiaryEntry,
   DiaryPage,
   EmotionTrend,
   EmotionTrendPoint,
@@ -158,23 +159,32 @@ export interface BackendDiaryEntry {
   summary?: string;
 }
 
-/** 日记分页：后端 `{items,next_cursor}` → `{entries,cursor}`（date→day、summary→content）。 */
+/** 单条日记：后端 `{id,date,character_id,summary}` → `DiaryEntry`（date→day、summary→content）。 */
+export function adaptDiaryEntry(e: BackendDiaryEntry): DiaryEntry {
+  const day = String(e.date || '').trim();
+  return {
+    id: String(e.id || '').trim(),
+    day,
+    title: '',
+    content: String(e.summary || ''),
+    ts: dayToEpochSeconds(day),
+  };
+}
+
+/** 日记分页：后端 `{items,next_cursor}` → `{entries,cursor}`。 */
 export function adaptDiary(
   raw: { items?: BackendDiaryEntry[]; next_cursor?: string | null } | null | undefined,
 ): DiaryPage {
-  const entries = (raw?.items ?? [])
-    .map((e) => {
-      const day = String(e.date || '').trim();
-      return {
-        id: String(e.id || '').trim(),
-        day,
-        title: '',
-        content: String(e.summary || ''),
-        ts: dayToEpochSeconds(day),
-      };
-    })
-    .filter((e) => e.id.length > 0);
+  const entries = (raw?.items ?? []).map(adaptDiaryEntry).filter((e) => e.id.length > 0);
   return { entries, cursor: raw?.next_cursor ?? null };
+}
+
+/** 日记详情：后端 `{item}` → `DiaryEntry`；缺 item / 缺 id 返回 null。 */
+export function adaptDiaryDetail(
+  raw: { item?: BackendDiaryEntry } | null | undefined,
+): DiaryEntry | null {
+  const entry = adaptDiaryEntry(raw?.item ?? {});
+  return entry.id.length > 0 ? entry : null;
 }
 
 /** 后端心理快照（`persona_extractor.fusion.profile_summary`）。 */

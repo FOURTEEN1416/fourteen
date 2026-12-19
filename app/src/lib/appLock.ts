@@ -99,6 +99,22 @@ export async function biometricAvailable(): Promise<boolean> {
   }
 }
 
+/** 输入归一化：只保留数字，截断到 6 位（纯函数，便于测试）。 */
+export function sanitizePinInput(raw: string): string {
+  return raw.replace(/\D/g, '').slice(0, 6);
+}
+
+export type PinPairResult =
+  | { ok: true }
+  | { ok: false; reason: 'format' | 'mismatch' };
+
+/** 校验新 PIN 与确认 PIN：格式合法且两次一致。 */
+export function validatePinPair(pin: string, confirm: string): PinPairResult {
+  if (!isValidPin(pin)) return { ok: false, reason: 'format' };
+  if (pin !== confirm) return { ok: false, reason: 'mismatch' };
+  return { ok: true };
+}
+
 export type BiometricResult =
   | { status: 'success' }
   | { status: 'failed'; reason: string }

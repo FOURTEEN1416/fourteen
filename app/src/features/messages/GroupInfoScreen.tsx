@@ -1,9 +1,11 @@
 /**
- * 群信息页（1.8.0 P0-4，路径 /group/:id/info）。
+ * 群信息页（1.8.0 P0-4），文件位置 app/src/features/messages/GroupInfoScreen.tsx。
+ *
+ * 本页为消息栈内内嵌渲染，不对应独立栈路由路径。
  *
  * 能力：
  * - 群名展示与改名保存（PATCH /groups/{room_id}）；
- * - 成员列表（头像 + 名字，群主标记）；成员数；
+ * - 成员列表（头像 + 名字，群主标记）；成员数；可手动刷新成员；
  * - 退群：二次确认后 DELETE /groups/{room_id}/members/me，成功返回上一页。
  *
  * 资料接口未就位时，成员回退 bootstrap 本机列表；错误在页内说明，不崩。
@@ -11,6 +13,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
@@ -24,6 +27,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   canLeaveGroup,
   getGroup,
+  getGroupMembers,
   leaveGroup,
   renameGroup,
   type GroupMemberInfo,
@@ -52,6 +56,7 @@ export default function GroupInfoScreen({ roomId, title, onBack }: GroupInfoScre
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [refreshingMembers, setRefreshingMembers] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -100,6 +105,20 @@ export default function GroupInfoScreen({ roomId, title, onBack }: GroupInfoScre
       setError(err instanceof Error ? err.message : '改名没保存上，再试一次');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const refreshMembers = async () => {
+    if (refreshingMembers) return;
+    setRefreshingMembers(true);
+    setError(null);
+    try {
+      const res = await getGroupMembers(roomId);
+      setMembers(res.members ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '成员刷新没接上，再试一次');
+    } finally {
+      setRefreshingMembers(false);
     }
   };
 
@@ -177,9 +196,24 @@ export default function GroupInfoScreen({ roomId, title, onBack }: GroupInfoScre
             </Pressable>
           </View>
 
-          <Text style={[type.meta, { color: theme.textDim, marginVertical: space.md }]}>
-            {members.length} 位成员
-          </Text>
+          <View style={styles.memberCountRow}>
+            <Text style={[type.meta, { color: theme.textDim }]}>{members.length} 位成员</Text>
+            <Pressable
+              onPress={() => void refreshMembers()}
+              disabled={refreshingMembers}
+              accessibilityRole="button"
+              accessibilityLabel="刷新成员"
+              accessibilityState={{ disabled: refreshingMembers }}
+              style={styles.refreshBtn}
+            >
+              {refreshingMembers ? (
+                <ActivityIndicator size="small" color={theme.accent} />
+              ) : (
+                <Ionicons name="refresh-outline" size={16} color={theme.accent} />
+              )}
+              <Text style={[type.meta, { color: theme.accent, fontWeight: '600' }]}>刷新成员</Text>
+            </Pressable>
+          </View>
 
           {members.map((member) => (
             <View key={member.character_id} style={styles.memberRow}>
@@ -239,6 +273,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  memberCountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginVertical: space.md,
+  },
+  refreshBtn: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   memberRow: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -26,6 +26,11 @@ _store = room_store.GroupStore()
 _LLM_OVERRIDE: Any = None
 
 
+def get_store() -> room_store.GroupStore:
+    """进程共享的群聊存储实例（跨模块一律取它，避免各自 new 出不同库文件）。"""
+    return _store
+
+
 def set_llm_for_tests(fake: Any) -> None:
     """测试注入假 LLM；生产路径从 api.deps 解析真实 LLM。"""
     global _LLM_OVERRIDE

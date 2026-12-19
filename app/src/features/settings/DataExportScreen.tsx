@@ -11,10 +11,12 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { File, Paths } from 'expo-file-system';
 import { Ionicons } from '@expo/vector-icons';
 
 import {
@@ -24,6 +26,13 @@ import {
   type ExportChatItem,
   type ExportManifest,
 } from '../../api/accountApi';
+import {
+  accountExportFileName,
+  buildAccountExportJson,
+  buildAccountExportMarkdown,
+  collectAllChatPages,
+  type AccountExportSessions,
+} from '../../lib/exportFile';
 import { AppBar, EmptyState, ErrorState, Loading, Screen } from '../../components/ui';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
@@ -55,6 +64,8 @@ export default function DataExportScreen({ onBack }: { onBack: () => void }) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const loadManifest = useCallback(async () => {
     setLoading(true);
@@ -119,6 +130,34 @@ export default function DataExportScreen({ onBack }: { onBack: () => void }) {
     }
   }, [activeSession, cursor, hasMore, loadingMore]);
 
+  /** 拉全量清单 + 各会话全部分页，生成文件并拉起系统分享。 */
+  const doExportFile = async (format: 'md' | 'json') => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const manifest = await getExportManifest();
+      const sessions: AccountExportSessions = {};
+      for (const key of manifest.session_keys ?? []) {
+        sessions[key] = await collectAllChatPages(
+          (sessionKey, cursor) => getExportChats(sessionKey, cursor, PAGE_SIZE),
+          key,
+        );
+      }
+      const content =
+        format === 'json'
+          ? buildAccountExportJson({ manifest, sessions })
+          : buildAccountExportMarkdown({ manifest, sessions });
+      const fileName = accountExportFileName(format);
+      const file = new File(Paths.cache, fileName);
+      await file.write(content);
+      await Share.share({ title: fileName, message: '账号数据导出', url: file.uri });
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : '导出没成功，再试一次');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const totalCount = manifest?.sections.reduce((sum, s) => sum + (s.count || 0), 0) ?? 0;
 
   return (
@@ -159,6 +198,56 @@ export default function DataExportScreen({ onBack }: { onBack: () => void }) {
             ))}
             {(!manifest?.sections || manifest.sections.length === 0) ? (
               <Text style={[type.meta, { color: theme.text3, padding: space.lg }]}>暂时没有可导出的数据</Text>
+            ) : null}
+          </View>
+
+          <Text style={[styles.section, type.meta, { color: theme.text3 }]}>导出为文件</Text>
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+            <Pressable
+              onPress={() => void doExportFile('md')}
+              disabled={exporting}
+              accessibilityRole="button"
+              accessibilityLabel="导出为 Markdown 文件并分享"
+              accessibilityState={{ disabled: exporting }}
+              style={styles.fileRow}
+            >
+              <Ionicons name="document-text-outline" size={20} color={theme.text2} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[type.body, { color: theme.text }]}>Markdown 文件</Text>
+                <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]} numberOfLines={1}>
+                  清单 + 聊天记录，生成后分享
+                </Text>
+              </View>
+              {exporting ? (
+                <ActivityIndicator color={theme.accent} />
+              ) : (
+                <Ionicons name="share-outline" size={18} color={theme.text3} />
+              )}
+            </Pressable>
+            <Divider />
+            <Pressable
+              onPress={() => void doExportFile('json')}
+              disabled={exporting}
+              accessibilityRole="button"
+              accessibilityLabel="导出为 JSON 文件并分享"
+              accessibilityState={{ disabled: exporting }}
+              style={styles.fileRow}
+            >
+              <Ionicons name="code-outline" size={20} color={theme.text2} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[type.body, { color: theme.text }]}>JSON 文件</Text>
+                <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]} numberOfLines={1}>
+                  原始结构数据，便于备份与迁移
+                </Text>
+              </View>
+              {exporting ? (
+                <ActivityIndicator color={theme.accent} />
+              ) : (
+                <Ionicons name="share-outline" size={18} color={theme.text3} />
+              )}
+            </Pressable>
+            {exportError ? (
+              <Text style={[type.meta, { color: theme.danger, padding: space.lg }]}>{exportError}</Text>
             ) : null}
           </View>
 
@@ -273,6 +362,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chatRow: { paddingHorizontal: space.lg, paddingVertical: space.md },
+  fileRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: 14,
+  },
   moreBtn: {
     height: 44,
     alignItems: 'center',

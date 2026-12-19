@@ -27,7 +27,7 @@ import uuid
 
 import httpx
 
-BASE = "http://139.199.199.174"
+BASE = os.environ.get("AGF_CLOUD_BASE", "http://127.0.0.1:8000")
 V1 = f"{BASE}/api/app/v1"
 
 DEMO_USER = "demo_show"

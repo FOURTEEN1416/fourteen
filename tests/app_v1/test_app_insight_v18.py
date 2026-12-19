@@ -12,8 +12,8 @@
 from __future__ import annotations
 
 import asyncio
-import time
 import uuid
+from types import SimpleNamespace
 
 import httpx
 
@@ -104,19 +104,35 @@ async def _register(c: httpx.AsyncClient) -> tuple[dict[str, str], int]:
     return headers, int(reg.json()["user"]["id"])
 
 
-def test_emotion_trend_structure(monkeypatch) -> None:
+def test_emotion_trend_structure(monkeypatch, tmp_path) -> None:
     async def _run() -> None:
-        now = time.time()
-        emotion = _FakeEmotion(
-            [
-                {"timestamp": now - 86400, "primary_emotion": "开心", "intensity": 0.8},
-                {"timestamp": now, "primary_emotion": "开心", "intensity": 0.6},
-            ]
-        )
+        from shisi.memory.legacy.structured_memory import StructuredMemory
+        from utils.local_time import now_utc_naive
+
+        sm = StructuredMemory(str(tmp_path / "emotion.sqlite3"))
         async with await _client() as c:
-            orch = _FakeOrch(emotion, _FakeMem(_FakeDs({})), None)
+            headers, uid = await _register(c)
+            stamp = now_utc_naive().strftime("%Y-%m-%d %H:%M:%S")
+            with sm.get_connection() as conn:
+                for i, tag in enumerate(("开心", "开心")):
+                    conn.execute(
+                        "INSERT INTO chat_history(role, content, emotion_tag, "
+                        "session_id, user_key, created_at) VALUES(?,?,?,?,?,?)",
+                        (
+                            "assistant",
+                            f"reply-{i}",
+                            tag,
+                            f"{uid}:app:ses{i}",
+                            f"{uid}:app:ses{i}",
+                            stamp,
+                        ),
+                    )
+            orch = SimpleNamespace(
+                components={
+                    "memory": SimpleNamespace(structured_memory=sm, ds=_FakeDs({}))
+                }
+            )
             monkeypatch.setattr("api.deps.deps.orch", orch)
-            headers, _uid = await _register(c)
             resp = await c.get(f"{API_PREFIX}/insights/emotion/trend?days=7", headers=headers)
             assert resp.status_code == 200, resp.text
             body = resp.json()
