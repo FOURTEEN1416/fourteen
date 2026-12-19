@@ -1,14 +1,14 @@
 # 唯一的你——十四
 
-## App 1.8.0（2026-12-18 当前交付）
+## App 1.8.1（2026-12-20 当前交付）
 
-1.8.0 在 1.7.0（`7eef837`）基础上落地审计 P0×5 / P1×12 / P2×10：账号自服务、聊天记录管理、创建后人设编辑、群聊管理、音色、剧情线、世界书、知识库增强、记忆收藏转发、多模态长尾、公告通知中心、洞察成就日记、角色资产、设置进阶、多端同步、全局搜索、移动增强；单聊对话页顶栏收敛为唯一「⋯」→ 全屏「聊天信息」页；**通话记录按用户裁决整体不做**（App 与后端已物理删除，只保留 `POST /calls`、`/calls/{id}/turn`、`/calls/{id}/turn/stream`、`/calls/{id}/end` 通话主链）。
+1.8.1 在 1.8.0 基础上做**无需产品讨论的默认最优收口**：① 数据隔离 P0——情绪趋势 / 日记按 `user_id` 严格归属、成就补角色可见性守卫（`api/app_v1/routes_insight_v18.py`）；② 把 1.8.0 已写好但未接线的能力全部接上——应用锁设置入口、离线消息队列接入发送链路（断网入队 / 回网 FIFO 重发 / 失败重试）、persona-card 编辑面、记忆角色 scope 关联与回显、多端同步线程偏好删除、群聊记录导出（新增 `GET /groups/{room_id}/export`）、账号导出为文件并分享、日记详情查看、群成员刷新、启动水合 `me/settings`；③ 视觉与安全清理——朋友圈视频弹窗改浅色纸感、群聊前端补推理清洗纵深防御、生产 IP 移出公开源码改构建期 `EXPO_PUBLIC_API_BASE` 注入、删过期原型垃圾文件。冻结项（消息列表页、单聊顶栏仅「⋯」、聊天信息页结构、无通话记录、全 App 浅色）未动。
 
-- 安装包：`release/唯一的你-1.8.0.apk`（70,071,594 B，versionCode 28，ABI `arm64-v8a` + `x86_64`；2026-12-19 含 P0 契约修复重建）
-- SHA256：`F4786193944F162108914BC2A33F15E71168696677B09CCBF5CC1BE068D7F20D`
-- 云后端：`http://139.199.199.174`（真实腾讯云，nginx 80 → uvicorn 8000，systemd `ai-girlfriend.service`），health `/api/app/v1/health` → `{"ok":true,"version":"1.8.0"}`
-- 交付说明：`docs/app/2026-12-18-1.8.0-交付.md`；设计基线 / 改动纪律：`docs/app/DESIGN-BASELINE.md`、`docs/app/CHANGE-DISCIPLINE.md`
-- 1.8.0 后功能复审：`docs/app/2026-12-19-APP功能差距复审.md`；全面扫描与清理：`docs/app/2026-12-19-全面扫描与清理报告.md`
+- 安装包：`release/唯一的你-1.8.1.apk`（70,141,530 B，versionCode 29，ABI `arm64-v8a` + `x86_64`）
+- SHA256：`6DC10EA233390F25F4681E990C436F9A0030F5F135D24838F2DF172448313E50`
+- 云后端：`http://139.199.199.174`（真实腾讯云，nginx 80 → uvicorn 8000，systemd `ai-girlfriend.service`），health `/api/app/v1/health` → `{"ok":true,"version":"1.8.1"}`
+- 交付说明：`docs/app/2026-12-20-1.8.1-默认最优收口.md`；设计基线 / 改动纪律：`docs/app/DESIGN-BASELINE.md`、`docs/app/CHANGE-DISCIPLINE.md`
+- 1.8.0 交付：`docs/app/2026-12-18-1.8.0-交付.md`；1.8.0 后功能复审：`docs/app/2026-12-19-APP功能差距复审.md`；全面扫描与清理：`docs/app/2026-12-19-全面扫描与清理报告.md`
 - 当前状态与遗留：`docs/HANDOFF_REPORT.md` 顶栏；版本流水账：`LOG.md`
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 微信扫码就能聊，控制台调角色和语音。基于 LLM 的智能情感陪伴系统。
 
-> **当前状态（2026-12-19）**：App 1.8.0 / versionCode 28；后端 `api/app_v1` `VERSION = "1.8.0"`。门禁（2026-12-19 实跑）：`pytest tests/rules` 36 passed；`tests/app_v1` 分块串行 313 passed + 1 skipped；`cd app && npx tsc --noEmit` 0 错；`npx jest --ci` 21 suites / 204 passed；`ruff check api tests group_runtime` 全绿。批次详情见 `LOG.md`，当前状态见 `docs/HANDOFF_REPORT.md`。
+> **当前状态（2026-12-20）**：App 1.8.1 / versionCode 29。门禁（2026-12-20 实跑）：`pytest tests/rules` 36 passed；`tests/app_v1` 分块串行 **321 passed + 1 skipped**（详见 `LOG.md` 1.8.1 批）；`cd app && npx tsc --noEmit` 0 错；`npx jest --ci` **29 suites / 274 passed**；`ruff check api tests group_runtime` 全绿。批次详情见 `LOG.md`，当前状态见 `docs/HANDOFF_REPORT.md`。
 >
 > **历史快照（2026-12-11 代码减半 + 业务代码瘦身批）**：tracked Python 206,637 → 66,900 行；`tests/` 与大部分 `scripts/` 已归档到 tag `archive-tests-scripts-20261211`（恢复命令见 `ARCHIVE.md`）。该批测试旧口径（23 passed / 前端 291）已被上条现行口径取代。
 

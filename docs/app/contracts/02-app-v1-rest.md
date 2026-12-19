@@ -23,6 +23,7 @@
 | 14 | POST | `/groups/{room_id}/messages` | 发群消息，返回涌现流 | `group_runtime` |
 | 15 | GET | `/groups/{room_id}/stream` | 重连订阅 | `group_runtime` |
 | 16 | POST | `/groups/{room_id}/simulate` | 无人说话时让她们自己聊几句 | `group_runtime` |
+| 16b | GET | `/groups/{room_id}/export?format=md\|json` | 群聊记录导出（默认 md；`Content-Disposition: attachment; filename="group-{room_id}.md\|json"`；json 行 `message_id/sender_id/role/speaker/text/ts`；鉴权同 transcript 404、非法 format 422；1.8.1） | `group_runtime` |
 | 17 | GET | `/world/{cid}/now` | 此刻 | `world/projection` |
 | 18 | GET | `/world/{cid}/life` | 生活线 | `world/projection` |
 | 19 | GET | `/world/{cid}/relations` | 关系网 | `world/projection` |
@@ -253,7 +254,7 @@ POST /chat/shisi/messages
 - 生效路径：工具类开关过滤 `tool_gate.filter_tool_defs` / 调度入口拒绝；`module_*` 关闭时 `/modules/actions/{id}/run` 403；`storyline` 关闭时跳过剧情线注入；`proactive` 关闭时主动搭话调度跳过。当前无可按用户消费的参数，所有条目 `configurable=false`。
 
 ### 6.2 记忆库（扩展）
-- `GET /memories?kind=all&q=&category=&limit=&offset=`（默认 `kind=fact` 保持旧行为）→ `{items:[{id,kind:'fact'|'episode',text,fact,category,confidence,created_at,source,editable}], total, counts:{facts,episodes}}`。情景记忆 id 为 `episode:<episode_id>`；事实与情景均按当前用户严格隔离。
+- `GET /memories?kind=all&q=&category=&limit=&offset=`（默认 `kind=fact` 保持旧行为）→ `{items:[{id,kind:'fact'|'episode',text,fact,category,confidence,created_at,source,editable}], total, counts:{facts,episodes}}`。情景记忆 id 为 `episode:<episode_id>`；事实与情景均按当前用户严格隔离。1.8.1 起每条回填 `scope_character_ids: string[]`（已关联角色 id 列表，未关联为 `[]`，按 `(user_id, memory_id, character_id)` 隔离）。
 - `PATCH /memories/{memory_id}` body `{text?|fact?,category?,confidence?}` → `{updated,id}`；`DELETE /memories/{memory_id}` 单条删除（事实软删、情景物理删）；`DELETE /memories` 清空当前用户全部活跃事实+情景 → `{deleted:n}`；写操作需 `require_consent`。
 
 ### 6.3 知识库 + 自抓取

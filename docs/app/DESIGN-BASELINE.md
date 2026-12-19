@@ -1,8 +1,8 @@
 # 《唯一的你》App 设计基线（已验收 · 不可回退）
 
 > 本文是 App（`app/`，Expo React Native + TypeScript）**已验收、不可回退**的设计基线与改动纪律。
-> 代码锚点：main HEAD **`7d056b4`**（2026-12-19 全面扫描 + 3 处 P0 契约修复 App 侧，已 push `origin/main` 并部署生产）——`insightModel.ts` 适配后端 `items` 信封、`chatManageApi.deleteMessage` 改 `DELETE`、`memoryForwardKind` `character→chat`；`routes_portal.py` 最新版本 `1.8.0`。上一锚点 `1a5d365`（文档）。
-> commit 序列：`1f2aa8a`（1.8.0 全量）→ `ec64957`（内置角色音色 + alert/background 数据层）→ `c59c175`（单聊聊天信息页）→ `8db40d7`（消息列表页回退 + 设置页收藏入口）→ `72d2f0f`（文档）→ `994cdde`（基线同步）→ `b07170e`（应用锁回前台修复）→ `645b46d`（通话记录整体下线，已部署生产）→ `1a5d365`（下线后口径同步）→ `7d056b4`（2026-12-19 全面扫描 + P0 契约修复 + 清理留痕）。版本 `app/app.json:6` = `1.8.0`；APK 重建于 `7d056b4` 工作树（70,071,594 B / sha256 `F4786193944F162108914BC2A33F15E71168696677B09CCBF5CC1BE068D7F20D`）。
+> 代码锚点：main HEAD **`bc2d2f3` → `163778f`**（2026-12-20 App/BFF **1.8.1**「默认最优收口」：洞察隔离 P0、应用锁入口、离线队列接线、persona-card 编辑、记忆 scope、sync 线程删除、群聊导出、账号导出文件分享、群聊推理清洗、朋友圈视频弹窗浅色、生产 IP 构建期 env 注入、过期原型 `git rm`；已 push `origin/main` 并部署生产，health/portal = `1.8.1`）。上一锚点 `7d056b4`（2026-12-19 全面扫描 + P0 契约修复）。
+> commit 序列：`1f2aa8a`（1.8.0 全量）→ `ec64957`（内置角色音色 + alert/background 数据层）→ `c59c175`（单聊聊天信息页）→ `8db40d7`（消息列表页回退 + 设置页收藏入口）→ `72d2f0f`（文档）→ `994cdde`（基线同步）→ `b07170e`（应用锁回前台修复）→ `645b46d`（通话记录整体下线，已部署生产）→ `1a5d365`（下线后口径同步）→ `7d056b4`（2026-12-19 全面扫描 + P0 契约修复 + 清理留痕）→ `bc2d2f3`（1.8.1 默认最优收口，82 文件 +3725/−13141）→ `163778f`（health VERSION 1.8.1）。版本 `app/package.json` / `api/app_v1/__init__.py` = `1.8.1`；APK `release/唯一的你-1.8.1.apk`（versionCode 29，见 `docs/app/2026-12-20-1.8.1-默认最优收口.md`；1.8.0 APK 保留未覆盖）。冻结项（§1.0 消息列表页、单聊顶栏仅 ⋯、`ChatInfoScreen` 结构、无通话记录、全 App 浅色、逐条头像、推理过滤、MOSS 链）未动；1.8.1 只在 `GroupInfoScreen` 增「刷新成员 / 导出聊天记录」两行。
 > 配套纪律文件：`docs/app/CHANGE-DISCIPLINE.md`（变更流程、回归页清单、报告单格式）。
 >
 > 证据口径：下文每条 `file:line` 均已逐行读代码核对；区分「已读代码确认」与「待验证」。注释 / docstring / 文件名 / grep 命中不作为结论依据。

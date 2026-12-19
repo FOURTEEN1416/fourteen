@@ -1,5 +1,17 @@
 # Code Deletion Log
 
+## [2026-12-20] 1.8.1 默认最优收口：过期原型 / 并行草稿 tracked 文件 `git rm`（25 个）
+
+### 依据
+- 用户指令「先把无需研讨的默认最优解做到最好」＋ `docs/app/2026-12-19-全面扫描与清理报告.md` / `2026-12-19-APP功能差距复审.md` 的留观项（原 2026-12-19 条记为「留待 owner 裁决」）。
+
+### 删除对象（commit `bc2d2f3`，git 历史可回溯）
+- `docs/app/_parallel/board.md`（1）
+- `docs/app/prototype/`（3 文件）
+- `docs/app/prototype-v2/`（19 文件）
+- `docs/app/teardown/_craft/aiyu-triage.err`（1，0 字节）
+- 删前全仓 grep：仅历史规范文档文字引用原型文件，非交付证据、无代码/测试引用。
+
 ## [2026-12-19] 全面扫描后的临时文件 / 构建产物 / 过期安装包清理（非 git 跟踪物）
 
 ### 依据
