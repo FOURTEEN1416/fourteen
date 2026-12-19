@@ -2,7 +2,7 @@
 
 > 本文是 App（`app/`，Expo React Native + TypeScript）**已验收、不可回退**的设计基线与改动纪律。
 > 代码锚点：main HEAD **`645b46d`**（通话记录整体下线批次，已 push `origin/main` 并部署生产）——`CallHistoryScreen` / `CallDetailScreen` / `store_v18_calls.py` / `test_app_call_log_v18.py` 及 `calls` 路由、深链、API 类型全部移除。
-> commit 序列：`1f2aa8a`（1.8.0 全量）→ `ec64957`（内置角色音色 + alert/background 数据层）→ `c59c175`（单聊聊天信息页）→ `8db40d7`（消息列表页回退 + 设置页收藏入口）→ `72d2f0f`（文档）→ `994cdde`（基线同步）→ `b07170e`（应用锁回前台修复）→ `645b46d`（通话记录整体下线，已部署生产）。版本 `app/app.json:5` = `1.8.0`。
+> commit 序列：`1f2aa8a`（1.8.0 全量）→ `ec64957`（内置角色音色 + alert/background 数据层）→ `c59c175`（单聊聊天信息页）→ `8db40d7`（消息列表页回退 + 设置页收藏入口）→ `72d2f0f`（文档）→ `994cdde`（基线同步）→ `b07170e`（应用锁回前台修复）→ `645b46d`（通话记录整体下线，已部署生产）。版本 `app/app.json:6` = `1.8.0`。
 > 配套纪律文件：`docs/app/CHANGE-DISCIPLINE.md`（变更流程、回归页清单、报告单格式）。
 >
 > 证据口径：下文每条 `file:line` 均已逐行读代码核对；区分「已读代码确认」与「待验证」。注释 / docstring / 文件名 / grep 命中不作为结论依据。
@@ -118,7 +118,7 @@
 
 - 页面结构冻结形态见 §1.0：顶栏（左空占位 + 居中「消息」+ 右「+」）→ 一个本地搜索框 → 会话列表；**无顶栏搜索图标、无通话记录 / 收藏入口行**。
 - 「+」两项菜单：`index.tsx:277-284` `PlusMenu` 挂载；`plusMenuConfig.ts:27-46`——`buildPlusMenuItems` 按 FeatureFlags 组装「发起群聊」（`/group/new`）/「添加朋友」（`/character/new`），`group` / `create_character` 关则隐藏对应项。
-- 历史沿革：1.8.0 误加的顶栏全局搜索图标（原 `/search` 入口）与页内「通话记录 / 收藏」行已在 `8db40d7` 回退移除；全局搜索路由 `/search` 仍在 `routes.tsx:704` 注册；收藏入口留在设置页收藏分组（见 §1-f），**通话记录随用户裁决整体下线删除**（见 §1-k，不得加回）。
+- 历史沿革：1.8.0 误加的顶栏全局搜索图标（原 `/search` 入口）与页内「通话记录 / 收藏」行已在 `8db40d7` 回退移除；全局搜索路由 `/search` 仍在 `routes.tsx:686` 注册；收藏入口留在设置页收藏分组（见 §1-f），**通话记录随用户裁决整体下线删除**（见 §1-k，不得加回）。
 
 ### h. 全 App 用户可见文案无「微信」二字
 

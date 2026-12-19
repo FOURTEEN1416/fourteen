@@ -9,7 +9,7 @@
  *  - POST   /chat/{cid}/messages/{mid}/forward  {target_kind,target_id}
  *  - POST   /chat/{cid}/messages/batch           {action,ids,target_kind?,target_id?}
  *  - POST   /chat/{cid}/messages/{mid}/favorite ; DELETE /favorites/{mid} ; GET /favorites
- *  - POST   /chat/{cid}/messages/{mid}/delete   {hidden:true}
+ *  - DELETE /chat/{cid}/messages/{mid}         （单条隐藏，写 app_v18_message_hidden）
  *  - GET    /chat/{cid}/export?format=json|md
  *  - DELETE /chat/{cid}/messages                 {deleted:n}
  *  - GET    /search?q=&scopes=messages,characters,knowledge,moments&limit=
@@ -167,9 +167,10 @@ export function listFavorites(cursor?: string | null, limit = 30): Promise<Favor
 // ── 单条隐藏 / 清空记录 / 导出 ──────────────────────────────────────────
 
 export function deleteMessage(cid: string, messageId: string): Promise<{ hidden: boolean }> {
+  // 后端路由：DELETE /chat/{cid}/messages/{mid}（用户侧隐藏，写 app_v18_message_hidden）
   return request<{ hidden: boolean }>(
-    `${V1}/chat/${encodeURIComponent(cid)}/messages/${encodeURIComponent(messageId)}/delete`,
-    { method: 'POST', body: {} },
+    `${V1}/chat/${encodeURIComponent(cid)}/messages/${encodeURIComponent(messageId)}`,
+    { method: 'DELETE' },
   );
 }
 

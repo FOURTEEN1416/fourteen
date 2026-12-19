@@ -33,7 +33,7 @@ _FEATURE_MODULES: dict[str, str] = {
 }
 
 _DEFAULT_MIN_VERSION = "1.1.0"
-_LATEST_APP_VERSION = "1.1.0"
+_LATEST_APP_VERSION = "1.8.0"
 
 
 def _module_available(module_path: str) -> bool:
@@ -63,11 +63,12 @@ async def portal_config(
 ) -> dict[str, Any]:
     """服务端配置：版本门、公告、能力开关与当前服务器时间。"""
     min_version = os.environ.get("APP_MIN_VERSION", "").strip() or _DEFAULT_MIN_VERSION
+    latest_version = os.environ.get("APP_LATEST_VERSION", "").strip() or _LATEST_APP_VERSION
     notice = os.environ.get("APP_NOTICE", "").strip()
     return {
         "server_name": "她的服务器",
         "min_app_version": min_version,
-        "latest_app_version": _LATEST_APP_VERSION,
+        "latest_app_version": latest_version,
         "force_update": False,
         "notice": notice,
         "server_time": int(time.time()),

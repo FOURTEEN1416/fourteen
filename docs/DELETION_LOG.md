@@ -1,5 +1,23 @@
 # Code Deletion Log
 
+## [2026-12-19] 全面扫描后的临时文件 / 构建产物 / 过期安装包清理（非 git 跟踪物）
+
+### 依据
+- 用户指令：「再次进行全面扫描，并且清空一下临时文件和垃圾等」。约束：不删 git 跟踪文件、不动 `data/` `.env` `.venv-verify` `node_modules`、生产现行日志、交付文档与截图、`release/唯一的你-1.8.0.apk`。
+
+### 删除对象（均在 git 跟踪范围之外，不可回滚但可再生）
+- `release/`：1.3.0–1.7.0 共 12 个旧 APK（657 MB）。
+- `C:\agfb`：47 个旧日志 / 旧 `build-*.ps1`（1.12 MB）；`app\android\app\build`、`app\android\app\.cxx`、`android\build`、`android\.gradle`、`android\.kotlin` 中间产物 1281.5 MB（重建验证后再次清 1271.5 MB）。
+- 仓库缓存：`.pytest_cache`、`.ruff_cache`、`app/.expo`、`frontend/dist`、`frontend/tsconfig.tsbuildinfo`（0.99 MB）。`.pytest_cache` / `.ruff_cache` 等均在 `.gitignore`。
+- `%TEMP%`：29 个探针 / 日志文件（604 KB）+ 6 个目录（79.2 MB：`agf_anime_swap_20261215`、`agf_payment_purge_20261215`、`agf_tree_cleanup_20261215`、`agf-smoke-*`、`mumu_check`）。
+- Agent workspace：6 个过期 `_mumu_*.ps1`。
+- 生产 `/tmp`：37 个文件 + 2 个目录（`pytest-of-root`、`agf-reasoning-cleanup-20261218-192806` 内含 3 个 DB 备份 32 MB）；`du -sm /tmp` 34M → 1M；只保留 `stargate.lock`、`ai-girlfriend-scheduler.lock`、`systemd-private-*`。
+
+### 保留 / 未删
+- 生产 `/var/log/ai-girlfriend.log*`（当前 5.6M + 4 轮转 4.8M）、`/opt/ai-girlfriend` 全量（`.venv-cpu` 2.2G、`data` 383M）、58 个 `__pycache__`。
+- 本地 `MumuImageCache`、`ClipboardTemp`、`node_modules`、`data/`、`.env`、`.venv-verify`、`app/src/package*.json`、`shots`、`.sessions`、`.skills`。
+- git 跟踪文件一律未删（P2 记录的 0 字节 `docs/app/teardown/_craft/aiyu-triage.err`、`docs/app/_parallel/board.md`、`docs/app/prototype*/`、`scripts/` 7 个脚本等留待 owner 裁决）。
+
 ## [2026-12-15] 生产 + 本地测试账号清除（@example.com / @test.local / @e.com）
 
 ### 依据

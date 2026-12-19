@@ -68,7 +68,7 @@
 | 部署 | 部署开发 | `deploy/`（bat/ps1 双版本部署脚本 08-28 已删） |
 | 可观测性 | 运维开发 | `observability/` |
 | 安全 | 安全开发 | `security/` |
-| 测试 | QA | `tests/`（当前状态：v1.77 已整体归档，见 §4.3） |
+| 测试 | QA | `tests/`（现役 `tests/rules` + `tests/app_v1`，见 §4.3） |
 | 工具与脚本 | 工具开发 | `tools/` / `scripts/` / `utils/`（含 `utils/topic_state.py`：话题状态机三表 `topic_state` / `thread_plan` / `topic_meta` 的唯一 owner） |
 
 ---
@@ -104,7 +104,7 @@ Python `pyproject.toml`（`sqlalchemy` 必须带 `asyncio` extra，否则干净�
 
 ### 4.3 测试约定
 
-- **当前状态（v1.77，2026-12-11 代码减半 + 淘汰批）**：`tests/` 与 `scripts/`（仅留 2 个门禁 / 探针脚本）已归档到 tag `archive-tests-scripts-20261211`，仓库只保留 `tests/rules/` 12 例行为契约测试（并行支付窗口另有 11 例）。现役门禁：`python -m pytest tests -q`（23 passed）。恢复全量：`git checkout archive-tests-scripts-20261211 -- tests scripts`。
+- **当前状态（2026-12-19，1.8.0）**：现役测试为 `tests/rules/`（行为契约）与 `tests/app_v1/`（App BFF 回归，1.8.0 恢复并在用）。门禁：`python -m pytest tests/rules -q` 与 `tests/app_v1` 分块串行（见下「已知环境问题」），基线数字只在 `LOG.md` 对应批次登记。历史 `tests/` 与 `scripts/` 归档在 tag `archive-tests-scripts-20261211`（恢复：`git checkout archive-tests-scripts-20261211 -- tests scripts`）。
 - **基线数字不写在本文件**：各版本实测见 `LOG.md` 对应批次与 `docs/ARCHIVE-AGENTS-HISTORY.md` §C。
 - **基线口径纪律**：引用任何基线必须同时声明 ① 角色卡是否在位 / 卡数（`config/characters/` 不随 git 复现，用例数 = 2 × 卡数 + 13）；② 工作树是否含并行窗口在制品。缺一则数字不可比。
 - 反对采样验证，要求完整验证；验证报告归档 `docs/`。

@@ -5,7 +5,14 @@
  * screen 与测试共用同一套口径。
  */
 
-import type { EmotionTrendPoint, KnowledgeCharacter } from '../../api/insightApi';
+import type {
+  Achievement,
+  DiaryPage,
+  EmotionTrend,
+  EmotionTrendPoint,
+  KnowledgeCharacter,
+  PsychSnapshot,
+} from '../../api/insightApi';
 
 export type { EmotionTrendPoint, KnowledgeCharacter };
 
@@ -55,6 +62,183 @@ export function normalizeTrend(points: RawTrendPoint[]): EmotionTrendPoint[] {
     .sort((a, b) => a.day.localeCompare(b.day));
 }
 
+// ── 后端响应适配（insights v18 BFF 原始形状 → App 视图模型）──────────
+//
+// 后端回包与 App 屏读的字段名不同：后端统一 `items` 信封 + 自己的字段名
+// （`date/score/label`、`achievement_id/name/target/unlocked_at`、`date/summary`、
+// `ocean{...}/stability/snapshots/last_updated`）。适配统一收在这里，
+// 屏与 insightApi 只认 App 侧视图模型；找不到就回空 / null，不造假数据。
+
+/** 后端情绪趋势单点（`_trend_items`）。 */
+export interface BackendTrendPoint {
+  date?: string;
+  score?: number | null;
+  label?: string;
+}
+
+/** 后端情绪趋势响应：`{"items":[...],"days":n}`。 */
+export interface BackendTrendResponse {
+  items?: BackendTrendPoint[];
+  days?: number;
+}
+
+/** 把秒 / 毫秒 / ISO 字符串时间统一折算成 UTC 纪元秒；解析不了回退 0。 */
+export function toEpochSeconds(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    if (value <= 0) return 0;
+    return Math.floor(value > 1e12 ? value / 1000 : value);
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const ms = Date.parse(value);
+    if (Number.isFinite(ms)) return Math.floor(ms / 1000);
+  }
+  return 0;
+}
+
+/** "YYYY-MM-DD" → 当地零点纪元秒；非法日期回退 0。 */
+export function dayToEpochSeconds(day: string): number {
+  const text = String(day || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return 0;
+  const [y, m, d] = text.split('-').map((n) => Number(n));
+  const ms = new Date(y, m - 1, d).getTime();
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : 0;
+}
+
+/**
+ * 情绪趋势：后端 `items[{date,score,label}]` → `{trend,days}`。
+ * 后端 `score` 是 0..1 的情绪强度（非正负向），App 的 value 取 0..100 非负映射，
+ * 再走 normalizeTrend 做钳制 / 同日平均 / 按天升序。
+ */
+export function adaptEmotionTrend(raw: BackendTrendResponse | null | undefined): EmotionTrend {
+  const days = typeof raw?.days === 'number' ? raw.days : 0;
+  const points: RawTrendPoint[] = (raw?.items ?? []).map((p) => ({
+    day: p.date,
+    label: p.label,
+    value:
+      typeof p.score === 'number' && Number.isFinite(p.score)
+        ? Math.round(Math.max(0, Math.min(1, p.score)) * 100)
+        : undefined,
+  }));
+  return { trend: normalizeTrend(points), days };
+}
+
+/** 后端成就项（`achievement_engine.recalculate_achievements` 投影）。 */
+export interface BackendAchievement {
+  achievement_id?: string;
+  name?: string;
+  description?: string;
+  category?: string;
+  target?: number | null;
+  progress?: number | null;
+  unlocked?: boolean;
+  unlocked_at?: string | number | null;
+}
+
+/** 成就：后端 `items[{achievement_id,name,target,progress,unlocked_at}]` → `Achievement[]`。 */
+export function adaptAchievements(
+  raw: { items?: BackendAchievement[] } | null | undefined,
+): Achievement[] {
+  return (raw?.items ?? [])
+    .map((a) => ({
+      id: String(a.achievement_id || '').trim(),
+      title: String(a.name || '').trim(),
+      description: String(a.description || ''),
+      unlocked_at: toEpochSeconds(a.unlocked_at),
+      progress: typeof a.progress === 'number' ? a.progress : undefined,
+      threshold: typeof a.target === 'number' ? a.target : undefined,
+    }))
+    .filter((a) => a.id.length > 0);
+}
+
+/** 后端日记条目（`_diary_entries`）：`{id,date,character_id,summary}`。 */
+export interface BackendDiaryEntry {
+  id?: string;
+  date?: string;
+  character_id?: string;
+  summary?: string;
+}
+
+/** 日记分页：后端 `{items,next_cursor}` → `{entries,cursor}`（date→day、summary→content）。 */
+export function adaptDiary(
+  raw: { items?: BackendDiaryEntry[]; next_cursor?: string | null } | null | undefined,
+): DiaryPage {
+  const entries = (raw?.items ?? [])
+    .map((e) => {
+      const day = String(e.date || '').trim();
+      return {
+        id: String(e.id || '').trim(),
+        day,
+        title: '',
+        content: String(e.summary || ''),
+        ts: dayToEpochSeconds(day),
+      };
+    })
+    .filter((e) => e.id.length > 0);
+  return { entries, cursor: raw?.next_cursor ?? null };
+}
+
+/** 后端心理快照（`persona_extractor.fusion.profile_summary`）。 */
+export interface BackendPsychSnapshot {
+  status?: string;
+  scope?: string;
+  scope_count?: number;
+  stability?: number;
+  snapshots?: number;
+  ocean?: Record<string, number>;
+  last_updated?: string | number | null;
+}
+
+const OCEAN_LABELS: ReadonlyArray<readonly [string, string]> = [
+  ['openness', '开放'],
+  ['conscientiousness', '尽责'],
+  ['extraversion', '外向'],
+  ['agreeableness', '宜人'],
+  ['neuroticism', '神经质'],
+];
+
+/**
+ * 心理快照：后端 `{status, stability, snapshots, ocean{...}, last_updated}` →
+ * `{summary, traits[{key,label,value}], strengths, concerns, updated_at}`。
+ * 没有 ocean 数据（unavailable / insufficient_data / 尚无快照）返回 null，
+ * 屏上走「快照暂时读不到」空态。summary 只复述真实统计（状态 / 稳定度 / 快照次数）。
+ */
+export function adaptPsychSnapshot(
+  raw: BackendPsychSnapshot | null | undefined,
+): PsychSnapshot | null {
+  const ocean = raw?.ocean;
+  if (!ocean || typeof ocean !== 'object') return null;
+  const traits = OCEAN_LABELS.filter(([key]) => typeof ocean[key] === 'number' && Number.isFinite(ocean[key])).map(
+    ([key, label]) => ({
+      key,
+      label,
+      value: Math.round(Math.max(0, Math.min(1, ocean[key])) * 100),
+    }),
+  );
+  if (traits.length === 0) return null;
+
+  const stability =
+    typeof raw?.stability === 'number' && Number.isFinite(raw.stability)
+      ? Math.round(Math.max(0, Math.min(1, raw.stability)) * 100)
+      : null;
+  const head =
+    raw?.status === 'stable'
+      ? '画像已经比较稳定'
+      : raw?.status === 'learning'
+        ? '画像还在成型中'
+        : '画像已建立';
+  const parts = [stability != null ? `${head}（稳定度 ${stability}%）` : head];
+  if (typeof raw?.snapshots === 'number' && raw.snapshots > 0) {
+    parts.push(`累计 ${raw.snapshots} 次观察`);
+  }
+  return {
+    summary: `${parts.join('，')}。`,
+    traits,
+    strengths: [],
+    concerns: [],
+    updated_at: toEpochSeconds(raw?.last_updated),
+  };
+}
+
 /** 知识角色清单：去空 id、按 id 去重，保留名字。 */
 export function resolveKnowledgeCharacters(
   input: Array<{ id: string; name: string }>,
@@ -68,6 +252,16 @@ export function resolveKnowledgeCharacters(
     out.push({ id, name: String(item?.name || id).trim() || id });
   }
   return out;
+}
+
+// ── 记忆转发目标口径 ─────────────────────────────────────────
+
+/**
+ * 记忆转发 target_kind：屏上给用户选的是「角色 / 群」，
+ * 后端 `/memories/{id}/forward` 的 ForwardBody 只认 `chat`（单聊）/ `group`。
+ */
+export function memoryForwardKind(kind: 'character' | 'group'): 'chat' | 'group' {
+  return kind === 'group' ? 'group' : 'chat';
 }
 
 // ── 记忆清空门槛 ──────────────────────────────────────────

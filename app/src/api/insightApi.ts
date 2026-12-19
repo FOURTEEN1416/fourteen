@@ -5,6 +5,16 @@
  */
 
 import { request } from './client';
+import {
+  adaptAchievements,
+  adaptDiary,
+  adaptEmotionTrend,
+  adaptPsychSnapshot,
+  type BackendAchievement,
+  type BackendDiaryEntry,
+  type BackendPsychSnapshot,
+  type BackendTrendResponse,
+} from '../features/me/insightModel';
 
 const V1 = '/api/app/v1';
 
@@ -60,23 +70,35 @@ export interface DiaryPage {
   cursor: string | null;
 }
 
-/** 情绪趋势（days 1–30）。 */
-export const getEmotionTrend = (days = 7) =>
-  request<EmotionTrend>(`${V1}/insights/emotion/trend`, { query: { days } });
+/**
+ * 情绪趋势（days 1–30）。后端回 `{items:[{date,score,label}],days}`，
+ * 这里适配为视图模型 `{trend,days}`（date→day、score 0..1 强度→value 0..100）。
+ */
+export async function getEmotionTrend(days = 7): Promise<EmotionTrend> {
+  const raw = await request<BackendTrendResponse>(`${V1}/insights/emotion/trend`, { query: { days } });
+  return adaptEmotionTrend(raw);
+}
 
-/** 心理快照。 */
-export const getPsychSnapshot = () =>
-  request<PsychSnapshot>(`${V1}/insights/psych/snapshot`);
+/** 心理快照。后端回 `{status,stability,snapshots,ocean{...},last_updated}`，无画像时返回 null。 */
+export async function getPsychSnapshot(): Promise<PsychSnapshot | null> {
+  const raw = await request<BackendPsychSnapshot>(`${V1}/insights/psych/snapshot`);
+  return adaptPsychSnapshot(raw);
+}
 
-/** 成就墙。 */
-export const getAchievements = () =>
-  request<{ achievements: Achievement[] }>(`${V1}/insights/achievements`);
+/** 成就墙。后端回 `{items:[{achievement_id,name,description,target,progress,unlocked_at}],...}`。 */
+export async function getAchievements(): Promise<{ achievements: Achievement[] }> {
+  const raw = await request<{ items?: BackendAchievement[] }>(`${V1}/insights/achievements`);
+  return { achievements: adaptAchievements(raw) };
+}
 
-/** 日记分页列表。 */
-export const getDiary = (limit = 20, cursor?: string) =>
-  request<DiaryPage>(`${V1}/insights/diary`, {
-    query: { limit, cursor: cursor || undefined },
-  });
+/** 日记分页列表。后端回 `{items:[{id,date,character_id,summary}],next_cursor}`。 */
+export async function getDiary(limit = 20, cursor?: string): Promise<DiaryPage> {
+  const raw = await request<{ items?: BackendDiaryEntry[]; next_cursor?: string | null }>(
+    `${V1}/insights/diary`,
+    { query: { limit, cursor: cursor || undefined } },
+  );
+  return adaptDiary(raw);
+}
 
 // ── 知识库增强：角色切换 / 来源编辑 / 抓取任务 / 检索定位 ──
 
@@ -208,12 +230,15 @@ export const unfavoriteMemory = (memoryId: string) =>
     method: 'DELETE',
   });
 
-/** 转发到角色 / 群：target_kind = character | group。 */
+/**
+ * 转发到单聊 / 群：target_kind = chat | group（后端 ForwardBody 只认这两个值；
+ * 屏上的「角色」要经 insightModel.memoryForwardKind 映射成 chat）。
+ */
 export const forwardMemory = (
   memoryId: string,
-  body: { target_kind: 'character' | 'group'; target_id: string },
+  body: { target_kind: 'chat' | 'group'; target_id: string },
 ) =>
-  request<{ forwarded: boolean; memory_id: string }>(
+  request<{ message_id: string; target_kind: 'chat' | 'group'; target_id: string }>(
     `${V1}/memories/${encodeURIComponent(memoryId)}/forward`,
     { method: 'POST', body },
   );

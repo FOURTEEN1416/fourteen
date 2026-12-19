@@ -511,7 +511,7 @@ async def _migrate_schema() -> None:
 
     `Base.metadata.create_all` 只建**缺失的表**，不会给既有表补列——因此新增
     用户列必须在这里显式补，否则老库（生产 `data/users.db`）一读该列就
-    `no such column`。当前待补：`users.token_version`（W1 撤销版本）。
+    `no such column`。已补列：`users.token_version`（W1 撤销版本）。
     """
     async with _engine.begin() as conn:
         def _user_columns(sync_conn) -> set[str]:

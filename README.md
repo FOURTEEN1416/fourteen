@@ -1,21 +1,15 @@
 # 唯一的你——十四
 
-## App 1.3.0（2026-12-15 当前交付）
+## App 1.8.0（2026-12-18 当前交付）
 
-这一版修的是「聊得下去、记得住你、能自己建她」，不是换皮：单聊失忆（session 长期绑定）、朋友圈 500（种子主键按用户隔离）、自我介绍无入口（账号级画像 9 字段，单聊多人共用注入点）、群聊与单聊两套壳（合并成 `ChatShell`）、AI 真人脸（换纸感信息卡）、风格只写在 prompt（改成出屏前确定性执行）、零自动化测试（后端 15 例 P0 回归 + App jest 29 例）。
+1.8.0 在 1.7.0（`7eef837`）基础上落地审计 P0×5 / P1×12 / P2×10：账号自服务、聊天记录管理、创建后人设编辑、群聊管理、音色、剧情线、世界书、知识库增强、记忆收藏转发、多模态长尾、公告通知中心、洞察成就日记、角色资产、设置进阶、多端同步、全局搜索、移动增强；单聊对话页顶栏收敛为唯一「⋯」→ 全屏「聊天信息」页；**通话记录按用户裁决整体不做**（App 与后端已物理删除，只保留 `POST /calls`、`/calls/{id}/turn`、`/calls/{id}/turn/stream`、`/calls/{id}/end` 通话主链）。
 
-- 安装包：`release/唯一的你-1.3.0.apk`（52,234,029 B，versionCode 5，ABI `arm64-v8a` + `x86_64`）
-- SHA256：`BD614674926C9E68A859A129C8BE5DB1DD4AC290D1F0B2546800D24DF12F2F1B`
-- 云后端：`http://139.199.199.174`（真实腾讯云，nginx 80 → uvicorn 8000，systemd `ai-girlfriend.service`），本轮后端已部署，健康检查 `3.1.0 production`
-- 交付说明：`docs/app/2026-12-15-交付-1.3.0.md`
-- 逐项诊断与原子拆解（125 单元）：`docs/app/2026-12-15-逐项诊断与原子拆解.md`
-- 云端验收脚本：`scripts/verify_cloud_p0.py`（7 项，真实云端全 PASS）
-- MuMu 截图：`docs/app/screenshots/1.3.0/`（01-login … 10-create-role）
-- 真机脚本：`app/scripts/{adb,smoke,shots,ci,wait-emulator}.ps1`
-
-三个最容易踩的坑写在交付文档里：Windows 260 字符（换 SDK 自带的 cmake 3.31.6 / ninja 1.12）、junction 会把 autolinking 路径写死成真实路径（改物理短路径拷贝）、`android/app/build.gradle` 的版本号不跟 `app.json` 走（已改成 `agfVersionCode` / `agfVersionName` 属性，默认 5 / 1.3.0）。
-
-> 下面是 Web / 微信侧的旧说明，App 侧以 `docs/app/2026-12-15-交付-1.3.0.md` 为准。
+- 安装包：`release/唯一的你-1.8.0.apk`（70,071,594 B，versionCode 28，ABI `arm64-v8a` + `x86_64`；2026-12-19 含 P0 契约修复重建）
+- SHA256：`F4786193944F162108914BC2A33F15E71168696677B09CCBF5CC1BE068D7F20D`
+- 云后端：`http://139.199.199.174`（真实腾讯云，nginx 80 → uvicorn 8000，systemd `ai-girlfriend.service`），health `/api/app/v1/health` → `{"ok":true,"version":"1.8.0"}`
+- 交付说明：`docs/app/2026-12-18-1.8.0-交付.md`；设计基线 / 改动纪律：`docs/app/DESIGN-BASELINE.md`、`docs/app/CHANGE-DISCIPLINE.md`
+- 1.8.0 后功能复审：`docs/app/2026-12-19-APP功能差距复审.md`；全面扫描与清理：`docs/app/2026-12-19-全面扫描与清理报告.md`
+- 当前状态与遗留：`docs/HANDOFF_REPORT.md` 顶栏；版本流水账：`LOG.md`
 
 <p align="center">
   <img src="https://img.shields.io/badge/version-3.1.0-blue">
@@ -31,9 +25,9 @@
 
 微信扫码就能聊，控制台调角色和语音。基于 LLM 的智能情感陪伴系统。
 
-> **当前状态（2026-12-11 代码减半 + 业务代码瘦身批）**：tracked Python **206,637 → 66,900 行（-139,743 / 67.62%）**，299 文件（生产 **289 / 66,482 行**，`tests/rules` 8 / 190 行、`scripts` 2 / 228 行）。其中生产代码从 95,383 行降到 66,482 行（**-28,901 / 30.30%**）：全仓删除空行/废话注释/docstring **29,192 行**，并删除零引用 `shisi/infrastructure` 仓储包、`shisi/core` 死契约、`vault.CollectLoop` 与若干死分支。`tests/` 与大部分 `scripts/` 已归档到 tag `archive-tests-scripts-20261211`（恢复命令见 `ARCHIVE.md`），现役 `tests/rules` 12 例 + 并行支付 11 例。生产业务功能未删，生产代码 @ `d84860b`（health/ready 200、Redis `backend=redis`、openapi 165 路径 / 200 操作）。批次详情见 `LOG.md`，当前状态见 `docs/HANDOFF_REPORT.md`。
+> **当前状态（2026-12-19）**：App 1.8.0 / versionCode 28；后端 `api/app_v1` `VERSION = "1.8.0"`。门禁（2026-12-19 实跑）：`pytest tests/rules` 36 passed；`tests/app_v1` 分块串行 313 passed + 1 skipped；`cd app && npx tsc --noEmit` 0 错；`npx jest --ci` 21 suites / 204 passed；`ruff check api tests group_runtime` 全绿。批次详情见 `LOG.md`，当前状态见 `docs/HANDOFF_REPORT.md`。
 >
-> **测试口径（2026-12-11）**：现役 `pytest tests -q` **23 passed**（`tests/rules` 12 例 + 并行支付窗口 11 例）；前端 **291 passed / 42 文件** + `tsc --noEmit` 0 错误；ruff 全仓 0 错。Python 全量 5,000+ 例已随 `tests/` 归档，需恢复时执行 `git checkout archive-tests-scripts-20261211 -- tests scripts`。⚠️ **基线随 `config/characters/` 卡数浮动**（该目录被 `.gitignore` 忽略、内容不随 git 复现；历史用例数 = 2 × 卡数 + 13）。
+> **历史快照（2026-12-11 代码减半 + 业务代码瘦身批）**：tracked Python 206,637 → 66,900 行；`tests/` 与大部分 `scripts/` 已归档到 tag `archive-tests-scripts-20261211`（恢复命令见 `ARCHIVE.md`）。该批测试旧口径（23 passed / 前端 291）已被上条现行口径取代。
 
 ---
 

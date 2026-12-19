@@ -41,7 +41,7 @@ import type { MemoryBankItem } from '../../shared/contracts';
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
-import { memoryClearGate } from '../me/insightModel';
+import { memoryClearGate, memoryForwardKind } from '../me/insightModel';
 import { confidencePercent, memoryDisplayText } from './lib';
 
 type KindFilter = 'all' | 'fact' | 'episode';
@@ -223,7 +223,10 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
       if (!forwarding || busy) return;
       setBusy(true);
       try {
-        await forwardMemory(forwarding.id, { target_kind: target.kind, target_id: target.id });
+        await forwardMemory(forwarding.id, {
+          target_kind: memoryForwardKind(target.kind),
+          target_id: target.id,
+        });
         setForwarding(null);
         Alert.alert('已转发', `转给了 ${target.name}`);
       } catch (err) {
