@@ -99,6 +99,7 @@ import {
 import { useChatStream, type ChatStreamHandle } from './useChatStream';
 import {
   isQueueableError,
+  messageStatusForQueue,
   queueItemsForThread,
   queuedToChatMessage,
 } from './offlineSendState';
@@ -191,6 +192,28 @@ export default function ChatShell({
   const spokeRef = useRef(false);
   const bootRef = useRef(boot);
   bootRef.current = boot;
+
+  // 离线队列接线：刚发出、尚未落状态的本地消息（连接被秒拒时 onError 早于 React 提交）；
+  // flushingRef 标记正在由队列重发的条目（错误交给 flush 计数，不重复入队）；
+  // flushWaitersRef 把每次重发挂成「ack 才 resolve / error 才 reject」的 Promise，串行 FIFO。
+  const outgoingRef = useRef<Map<string, ChatMessage>>(new Map());
+  const flushingRef = useRef<Set<string>>(new Set());
+  const offlineFlushRunningRef = useRef(false);
+  const flushWaitersRef = useRef<Map<string, { resolve: () => void; reject: (err: Error) => void }>>(
+    new Map(),
+  );
+  const resolveFlushWaiter = useCallback((localId: string) => {
+    const waiter = flushWaitersRef.current.get(localId);
+    if (!waiter) return;
+    flushWaitersRef.current.delete(localId);
+    waiter.resolve();
+  }, []);
+  const rejectFlushWaiter = useCallback((localId: string, detail: string) => {
+    const waiter = flushWaitersRef.current.get(localId);
+    if (!waiter) return;
+    flushWaitersRef.current.delete(localId);
+    waiter.reject(new Error(detail || '发送失败'));
+  }, []);
 
   // ── 离线发送队列：发送异常入队，回前台 / 定时按 FIFO 重发 ──
   const { queued, enqueueSend, flush, retryFailed: retryQueueFailed, reload: reloadQueue } =
@@ -362,6 +385,8 @@ export default function ChatShell({
   // ── 单聊 SSE 回执 ───────────────────────────────────────
   const stream: ChatStreamHandle = useChatStream(targetId, {
     onAck: (localId, messageId, ts, sessionId) => {
+      outgoingRef.current.delete(localId);
+      resolveFlushWaiter(localId);
       setMessages((prev) =>
         prev.map((m) => (m.clientMsgId === localId ? { ...m, messageId, status: 'sent', ts } : m)),
       );
@@ -464,8 +489,12 @@ export default function ChatShell({
     },
     onError: (localId, detail, retryable) => {
       clearTimers();
-      const target = messages.find((m) => m.clientMsgId === localId);
-      if (retryable && target) void enqueueOfflineFromMessage(target);
+      // 秒拒（断网 / 连接被拒）时 onError 可能早于乐观消息提交进 messages，回退刚发出的本地快照
+      const target = messages.find((m) => m.clientMsgId === localId) ?? outgoingRef.current.get(localId);
+      const fromQueueFlush = flushingRef.current.has(localId);
+      if (retryable && target && !fromQueueFlush) void enqueueOfflineFromMessage(target);
+      outgoingRef.current.delete(localId);
+      if (fromQueueFlush) rejectFlushWaiter(localId, detail);
       setMessages((prev) =>
         prev.map((m) =>
           m.clientMsgId === localId
@@ -485,6 +514,8 @@ export default function ChatShell({
     (ev: GroupStreamEvent, clientMsgId: string) => {
       switch (ev.type) {
         case 'ack':
+          outgoingRef.current.delete(clientMsgId);
+          resolveFlushWaiter(clientMsgId);
           setMessages((prev) =>
             prev.map((m) =>
               m.clientMsgId === clientMsgId ? { ...m, messageId: ev.event_id || m.messageId, status: 'sent' } : m,
@@ -575,8 +606,12 @@ export default function ChatShell({
           break;
         case 'error': {
           setStreamError(ev.detail || '这边有点卡');
-          const failedMsg = messages.find((m) => m.clientMsgId === clientMsgId);
-          if (ev.retryable && failedMsg) void enqueueOfflineFromMessage(failedMsg);
+          const failedMsg =
+            messages.find((m) => m.clientMsgId === clientMsgId) ?? outgoingRef.current.get(clientMsgId);
+          const fromQueueFlush = flushingRef.current.has(clientMsgId);
+          if (ev.retryable && failedMsg && !fromQueueFlush) void enqueueOfflineFromMessage(failedMsg);
+          outgoingRef.current.delete(clientMsgId);
+          if (fromQueueFlush) rejectFlushWaiter(clientMsgId, ev.detail || '发送失败');
           setMessages((prev) =>
             prev.map((m) =>
               m.clientMsgId === clientMsgId
@@ -592,7 +627,7 @@ export default function ChatShell({
         }
       }
     },
-    [boot],
+    [boot, enqueueOfflineFromMessage, messages, rejectFlushWaiter, resolveFlushWaiter],
   );
 
   const startMultiStream = useCallback(
@@ -604,21 +639,25 @@ export default function ChatShell({
         onEvent: (event) => applyMultiEvent(event as GroupStreamEvent, clientMsgId),
         onError: (err) => {
           setStreamError(err.message || '这边有点卡');
+          const fromQueueFlush = flushingRef.current.has(clientMsgId);
           if (isQueueableError(err)) {
-            const failedMsg = messages.find((m) => m.clientMsgId === clientMsgId);
-            if (failedMsg) void enqueueOfflineFromMessage(failedMsg);
+            const failedMsg =
+              messages.find((m) => m.clientMsgId === clientMsgId) ?? outgoingRef.current.get(clientMsgId);
+            if (failedMsg && !fromQueueFlush) void enqueueOfflineFromMessage(failedMsg);
             setMessages((prev) =>
               prev.map((m) =>
                 m.clientMsgId === clientMsgId ? { ...m, status: 'pending', offline: true } : m,
               ),
             );
           }
+          outgoingRef.current.delete(clientMsgId);
+          if (fromQueueFlush) rejectFlushWaiter(clientMsgId, err.message || '发送失败');
           busyRef.current = false;
         },
       });
       multiStreamRef.current = handle;
     },
-    [applyMultiEvent],
+    [applyMultiEvent, enqueueOfflineFromMessage, messages, rejectFlushWaiter],
   );
 
   // ── 发送 / 重试 ───────────────────────────────────────
@@ -679,27 +718,71 @@ export default function ChatShell({
   );
 
   /** 按 FIFO 重发队列里属于本会话的条目；复用既有流链路，ack 后由回执绑定服务端消息 */
+  /**
+   * 按 FIFO 重发队列里属于本会话的条目；复用既有流链路，ack 才 resolve（队列才移除），
+   * error / 超时才 reject（队列累加 attempts，满 MAX_ATTEMPTS 标 failed）；同一时刻只跑一轮。
+   */
   const flushOffline = useCallback(async () => {
+    if (offlineFlushRunningRef.current) return;
     const mine = queueItemsForThread(queued, threadId);
     if (mine.length === 0) return;
-    await flush(async (msg) => {
-      if (kind === 'multi') {
-        const mentions = Array.isArray(msg.payload?.mentions) ? msg.payload.mentions : [];
-        startMultiStream(groupStreamPath(targetId), {
-          client_msg_id: msg.id,
-          text: msg.text,
-          mentions,
-          reply_to: msg.replyTo,
-        });
-        return;
-      }
-      openDirectStream(msg.id, msg.text, {
-        messageType: msg.messageType,
-        mediaId: msg.mediaId || undefined,
-        stickerId: typeof msg.payload?.stickerId === 'string' ? msg.payload.stickerId : undefined,
+    offlineFlushRunningRef.current = true;
+    try {
+      await flush(async (msg) => {
+        flushingRef.current.add(msg.id);
+        try {
+          await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => {
+              if (flushWaitersRef.current.delete(msg.id)) reject(new Error('发送超时'));
+            }, 20000);
+            flushWaitersRef.current.set(msg.id, {
+              resolve: () => {
+                clearTimeout(timer);
+                resolve();
+              },
+              reject: (err) => {
+                clearTimeout(timer);
+                reject(err);
+              },
+            });
+            try {
+              if (kind === 'multi') {
+                const mentions = Array.isArray(msg.payload?.mentions) ? msg.payload.mentions : [];
+                startMultiStream(groupStreamPath(targetId), {
+                  client_msg_id: msg.id,
+                  text: msg.text,
+                  mentions,
+                  reply_to: msg.replyTo,
+                });
+                return;
+              }
+              openDirectStream(msg.id, msg.text, {
+                messageType: msg.messageType,
+                mediaId: msg.mediaId || undefined,
+                stickerId: typeof msg.payload?.stickerId === 'string' ? msg.payload.stickerId : undefined,
+              });
+            } catch (err) {
+              rejectFlushWaiter(msg.id, err instanceof Error ? err.message : '发送失败');
+            }
+          });
+        } finally {
+          flushingRef.current.delete(msg.id);
+          flushWaitersRef.current.delete(msg.id);
+        }
       });
-    });
-  }, [queued, flush, threadId, kind, startMultiStream, targetId, openDirectStream]);
+    } finally {
+      offlineFlushRunningRef.current = false;
+    }
+  }, [
+    queued,
+    flush,
+    threadId,
+    kind,
+    startMultiStream,
+    targetId,
+    openDirectStream,
+    rejectFlushWaiter,
+  ]);
 
   // 回前台 / 定时（20s）按 FIFO 重发本会话离线队列；无待发条目时不空转
   useEffect(() => {
@@ -725,6 +808,25 @@ export default function ChatShell({
       return fresh.length > 0 ? [...prev, ...fresh] : prev;
     });
   }, [queued, loading, threadId, me]);
+
+  // 队列状态回流本地气泡：pending → 待发送；failed → 发送失败，点此重试（点按走 handleQueuedRetry）
+  useEffect(() => {
+    const mine = queueItemsForThread(queued, threadId);
+    if (mine.length === 0) return;
+    const byId = new Map(mine.map((q) => [q.id, q] as const));
+    setMessages((prev) => {
+      let changed = false;
+      const next = prev.map((m) => {
+        const q = byId.get(m.clientMsgId ?? m.key);
+        if (!q) return m;
+        const state = messageStatusForQueue(q.status);
+        if (m.status === state.status && m.offline === state.offline) return m;
+        changed = true;
+        return { ...m, ...state };
+      });
+      return changed ? next : prev;
+    });
+  }, [queued, threadId]);
 
   /** 表情包：本地乐观上屏，再带 sticker_id 打开流 */
   const sendSticker = useCallback(
@@ -822,8 +924,11 @@ export default function ChatShell({
         spokeRef.current = false;
         setSilenceNotice(false);
         if (!retryMsg) {
-          setMessages((prev) => [...prev, pushMine(trimmed, localId, { mentions: mentionNames })]);
+          const mineMsg = pushMine(trimmed, localId, { mentions: mentionNames });
+          outgoingRef.current.set(localId, mineMsg);
+          setMessages((prev) => [...prev, mineMsg]);
         } else {
+          outgoingRef.current.set(localId, { ...retryMsg, mentions: mentionNames, status: 'pending' });
           setMessages((prev) =>
             prev.map((m) => (m.key === retryMsg.key ? { ...m, status: 'pending' } : m)),
           );
@@ -844,8 +949,11 @@ export default function ChatShell({
       }
 
       if (!retryMsg) {
-        setMessages((prev) => [...prev, pushMine(trimmed, localId)]);
+        const mineMsg = pushMine(trimmed, localId);
+        outgoingRef.current.set(localId, mineMsg);
+        setMessages((prev) => [...prev, mineMsg]);
       } else {
+        outgoingRef.current.set(localId, { ...retryMsg, status: 'pending' });
         setMessages((prev) =>
           prev.map((m) => (m.key === retryMsg.key ? { ...m, status: 'pending' } : m)),
         );

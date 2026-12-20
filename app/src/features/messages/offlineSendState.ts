@@ -8,7 +8,7 @@
  */
 
 import type { QueueStatus, QueuedMessage } from '../../lib/offlineQueue';
-import type { MessageStatus, MessageType } from '../../shared/contracts';
+import type { MessageType } from '../../shared/contracts';
 import type { ChatMessage } from './model';
 
 /**
@@ -59,10 +59,18 @@ export function matchesQueueId(messageKey: string, queueId: string): boolean {
   return Boolean(messageKey) && messageKey === queueId;
 }
 
+/** 队列状态 → 本地气泡状态（离线队列条目一律带 offline 标记，由气泡渲染「待发送 / 发送失败，点此重试」）。 */
+export function messageStatusForQueue(status: QueueStatus): {
+  status: 'pending' | 'failed';
+  offline: true;
+} {
+  return { status: status === 'failed' ? 'failed' : 'pending', offline: true };
+}
+
 /** 从队列条目还原一条本地会话消息（重进会话 / 恢复离线待发时使用）。 */
 export function queuedToChatMessage(msg: QueuedMessage, name: string): ChatMessage {
   const mentions = Array.isArray(msg.payload?.mentions) ? msg.payload.mentions : [];
-  const status: MessageStatus = msg.status === 'failed' ? 'failed' : 'pending';
+  const queueState = messageStatusForQueue(msg.status);
   return {
     key: msg.id,
     messageId: null,
@@ -72,7 +80,8 @@ export function queuedToChatMessage(msg: QueuedMessage, name: string): ChatMessa
     name,
     bubbles: [msg.text],
     ts: Math.floor(msg.createdAt / 1000),
-    status,
+    status: queueState.status,
+    offline: queueState.offline,
     emotionTag: '',
     replyTo: msg.replyTo || null,
     replySnippet: null,

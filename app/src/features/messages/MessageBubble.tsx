@@ -170,6 +170,30 @@ export function MessageBubble({
     ) : null;
 
   const renderStatus = () => {
+    // 离线队列条目（pending / failed）优先：待发送 → 待发送；满 3 次仍失败 → 发送失败，点此重试
+    if (msg.offline && (msg.status === 'pending' || msg.status === 'failed')) {
+      const qStatus = msg.status === 'failed' ? 'failed' : 'pending';
+      return (
+        <View style={[styles.metaRow, { alignSelf: mine ? 'flex-end' : 'flex-start' }]}>
+          <Pressable
+            onPress={() => onRetry(msg)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="重试发送"
+            style={styles.metaAction}
+          >
+            <Text
+              style={[
+                type.meta,
+                { color: msg.status === 'failed' ? theme.danger : theme.text3, fontSize: 11 },
+              ]}
+            >
+              {queueStatusLabel(qStatus)}
+            </Text>
+          </Pressable>
+        </View>
+      );
+    }
     if (msg.status === 'failed') {
       return (
         <View style={[styles.metaRow, { alignSelf: mine ? 'flex-end' : 'flex-start' }]}>
@@ -182,24 +206,6 @@ export function MessageBubble({
           >
             <Ionicons name="refresh" size={13} color={theme.danger} />
             <Text style={[type.meta, { color: theme.danger, fontSize: 11 }]}>重发</Text>
-          </Pressable>
-        </View>
-      );
-    }
-    // 离线队列兜底：入队等待重发的本地条目，小字提示可点按重试
-    if (msg.status === 'pending' && msg.offline) {
-      return (
-        <View style={[styles.metaRow, { alignSelf: mine ? 'flex-end' : 'flex-start' }]}>
-          <Pressable
-            onPress={() => onRetry(msg)}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="重试发送"
-            style={styles.metaAction}
-          >
-            <Text style={[type.meta, { color: theme.text3, fontSize: 11 }]}>
-              {queueStatusLabel('pending')}
-            </Text>
           </Pressable>
         </View>
       );

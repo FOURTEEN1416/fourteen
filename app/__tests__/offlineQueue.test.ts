@@ -19,6 +19,7 @@ import {
   isQueueItemRetryable,
   isQueueableError,
   matchesQueueId,
+  messageStatusForQueue,
   queueIdForClient,
   queueItemsForThread,
   queueStatusLabel,
@@ -181,18 +182,25 @@ describe('id 映射与本地消息还原', () => {
     expect(msg.sender).toBe('user');
     expect(msg.bubbles).toEqual(['在干嘛']);
     expect(msg.status).toBe('pending');
-    expect(msg.offline).toBeUndefined();
+    expect(msg.offline).toBe(true);
     expect(msg.replyTo).toBeNull();
     expect(msg.messageType).toBe('text');
   });
 
-  it('条目 failed 时还原为 failed 本地态；mentions 从 payload 带回', () => {
+  it('条目 failed 时还原为 failed 本地态（保留 offline 标记）；mentions 从 payload 带回', () => {
     const msg = queuedToChatMessage(
       makeQueueItem({ status: 'failed', payload: { text: '在干嘛', mentions: ['小漫'] } }),
       '我',
     );
     expect(msg.status).toBe('failed');
+    expect(msg.offline).toBe(true);
     expect(msg.mentions).toEqual(['小漫']);
+  });
+
+  it('messageStatusForQueue：pending / failed 一律映射成带 offline 标记的本地气泡态', () => {
+    expect(messageStatusForQueue('pending')).toEqual({ status: 'pending', offline: true });
+    expect(messageStatusForQueue('failed')).toEqual({ status: 'failed', offline: true });
+    expect(messageStatusForQueue('sent')).toEqual({ status: 'pending', offline: true });
   });
 
   it('queueItemsForThread：只保留归属指定线程的条目', () => {
