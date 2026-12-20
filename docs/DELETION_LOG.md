@@ -1,5 +1,23 @@
 # Code Deletion Log
 
+## [2026-12-20] 1.8.2 收尾：构建中间产物 / gitignored 缓存 / 一次性脚本与非 git 文件物理清理
+
+### 依据
+- 用户指令：「整理一下开发环境，清除一下一次性产物，删除直接物理删除不要移入回收站」。全部用 `Remove-Item -LiteralPath ... -Force -Recurse`（Windows）及 `rm -f`（MuMu/生产），未调用回收站 API，删后逐项 `Test-Path` / `ls` 复核。
+
+### 删除对象（均在 git 跟踪范围之外，不可回滚但可再生）
+- `C:\agfb`：顶层 `_trash/`（`probe_fix.py`）、`apkcheck/`（3.12 MB）、`adbdev.txt`、`adbsh.err/txt`、`mmadb.err/txt`、`mmsh.err/txt`、`build182.log`、`build182_r2.log`、`appv1_182.log`、`appv1_182_rest.log`、`run_remaining_tests.ps1`；构建中间物 `app\android\.gradle`、`app\android\.kotlin`、`app\android\build`、`app\android\app\.cxx`、`app\android\app\build`（含 `app-release.apk` 中间副本，已先复制到 `release\`）——`C:\agfb` 2,528,249,961 B → 1,190,964,175 B，删 **1,337,285,786 B（1,275.34 MB）**。
+- 仓库缓存：`.pytest_cache`、`.ruff_cache`、`app\android\.gradle`、`app\android\.kotlin`（**1,346,385 B / 1.28 MB**）；检查 `__pycache__`/`*.pyc`/`app/.expo`/`frontend/dist`/`tsconfig.tsbuildinfo`/`app/android/app/build` 均不存在。
+- Agent workspace（真实路径 `D:\电脑管家迁移文件\Doubao\User Data\Profile 1\.doubao\agent_mode\workspace`）：一次性实机 helper `dev.ps1`（2,104 B）、中间废截图 `shots\v182_offline1_pending2.png`（588,924 B）——合计 591,028 B。上一轮离线前已删 `_mumu_*.ps1` 7 个、`probe_*.py` 4 个、`v181b_*.mp4`、`scan_20261219/`（45,812 B）与 10 张非交付截图（约 3.31 MB）。
+- MuMu 测试设备：`/sdcard/Movies/v181b_test.mp4`、`v181b_square.mp4`、`probe_video.mp4`（67,843 B）、`/sdcard/_shot.png`、`/sdcard/ui.xml`。
+- `release/` 旧交付包：`唯一的你-1.8.0.apk`（70,071,594 B，上轮离线前删）、`唯一的你-1.8.1.apk`（70,141,530 B，本轮删）；仅保留 `唯一的你-1.8.2.apk`（70,144,130 B）。
+- 生产 `/tmp`：上一轮已删 `c1.json`、`pc.json`；本轮复查仅剩锁文件、腾讯云监控日志与同时间创建的空目录 `541ee...`（非本项目，保留），无 pytest/探针残留。
+- `%TEMP%`：筛查 `ui.xml`/`s.png`/`v18*`/`agf*`/`mumu*`/`probe*` 等无本项目专属一次性文件；其他任务旧文件未动。
+
+### 保留 / 未删
+- `C:\agfb\app` 构建源码 + `node_modules` + `android` 工程文件（清理后 1,135.79 MB；重建命令见报告 §6.4）、`release\唯一的你-1.8.2.apk`、`shots` 全部交付截图（含 `v181b_*`、`v182_*`）、`node_modules`/`.venv-verify`/`.venv-cpu`/`data/`/`.env`/tracked/交付文档；生产 `/opt/ai-girlfriend`（含 `.venv-cpu/`、`data/`、`.env`、锁文件、`/var/log/ai-girlfriend.log`）；agent workspace `.pylibs/.sessions/.skills/.user_skills/conversation/experience/shots`。
+- 报告 `docs/app/2026-12-20-1.8.1-实机补验与开发环境清理.md` §6。
+
 ## [2026-12-20] 1.8.1 默认最优收口：过期原型 / 并行草稿 tracked 文件 `git rm`（25 个）
 
 ### 依据
