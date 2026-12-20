@@ -21,7 +21,6 @@ import pytest
 from api.app_factory import create_api_app
 from api.app_v1 import API_PREFIX
 from api.database import init_db
-from shisi.character.models import CharaCardV2, CharacterData
 
 
 async def _client() -> httpx.AsyncClient:
@@ -195,55 +194,31 @@ def test_profile_patch_updates_base_fields(
     asyncio.run(_run())
 
 
-class _FakeCharacterManager:
-    """替身 character_manager：内存 CharaCardV2，接口对齐上游 persona_card_routes。"""
-
-    def __init__(self) -> None:
-        self.cards: dict[str, CharaCardV2] = {}
-
-    def load_character(self, character_id: str) -> CharaCardV2 | None:
-        return self.cards.get(character_id)
-
-    def update_character(self, character_id: str, card: CharaCardV2) -> bool:
-        self.cards[character_id] = card
-        return True
-
-
 def test_persona_card_roundtrip(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
+    """persona-card 读写走 App 真源角色卡文件（不依赖 shisi character_manager）——1.8.1 实机修正。"""
     _seed_char_dir(monkeypatch, tmp_path)
     from api.deps import deps as core_deps
 
-    fake_mgr = _FakeCharacterManager()
+    class _NoManager:
+        character_manager = None
 
     async def _run() -> None:
         async with await _client() as c:
-            # create_api_app 会把 shisi_reg 重置为真实装配值，替身必须在其后挂回。
-            monkeypatch.setattr(
-                core_deps, "shisi_reg", type("R", (), {"character_manager": fake_mgr})()
-            )
+            # create_api_app 会把 shisi_reg 重置为真实装配值；这里故意不给 character_manager，
+            # 证明 persona-card 不再依赖它（实机 37c1fb39 曾因 char_mgr 无此卡回 404）。
+            monkeypatch.setattr(core_deps, "shisi_reg", _NoManager())
             headers = await _consented(c)
             cid = await _create_card(c, headers)
-            fake_mgr.cards[cid] = CharaCardV2(
-                data=CharacterData(
-                    name="测试小满",
-                    description="原型描述",
-                    personality="温柔",
-                    scenario="雨天的咖啡馆",
-                    first_mes="你来啦",
-                    mes_example="今天想吃什么",
-                    creator_notes="备注",
-                    tags=["温柔"],
-                )
-            )
 
             got = await c.get(f"{API_PREFIX}/characters/{cid}/persona-card", headers=headers)
             assert got.status_code == 200, got.text
             first = got.json()
             assert first["name"] == "测试小满"
-            assert first["description"] == "原型描述"
-            assert first["scenario"] == "雨天的咖啡馆"
+            assert first["description"] == "巷口咖啡店的女孩"
+            assert first["spec"] == "chara_card_v2"
+            assert first["personality"]  # 草稿性格折叠为文本
 
             put = await c.put(
                 f"{API_PREFIX}/characters/{cid}/persona-card",
@@ -254,7 +229,7 @@ def test_persona_card_roundtrip(
                         "data": {
                             "name": "测试小满",
                             "description": "改成新描述",
-                            "personality": "温柔慢热",
+                            "personality": first["personality"],
                             "scenario": "深夜书店",
                             "first_mes": "欢迎光临",
                             "mes_example": "要看哪本",
@@ -265,12 +240,70 @@ def test_persona_card_roundtrip(
                 },
             )
             assert put.status_code == 200, put.text
+
             again = await c.get(f"{API_PREFIX}/characters/{cid}/persona-card", headers=headers)
             assert again.status_code == 200, again.text
             body = again.json()
             assert body["description"] == "改成新描述"
             assert body["scenario"] == "深夜书店"
+            assert body["first_mes"] == "欢迎光临"
+            assert body["mes_example"] == "要看哪本"
+            assert body["creator_notes"] == "新备注"
             assert body["tags"] == ["慢热"]
+
+            # 写回的是真源角色卡文件：/characters/{cid} 同步可见
+            detail = await c.get(f"{API_PREFIX}/characters/{cid}", headers=headers)
+            assert detail.status_code == 200, detail.text
+            assert detail.json()["card"]["description"] == "改成新描述"
+
+            # 性格未改时不被字符串覆盖（保留草稿里的原值形态）
+            raw_personality = detail.json()["card"]["personality"]
+            put2 = await c.put(
+                f"{API_PREFIX}/characters/{cid}/persona-card",
+                headers=headers,
+                json={
+                    "card": {
+                        "spec": "chara_card_v2",
+                        "data": {
+                            "name": "测试小满",
+                            "description": "只改描述",
+                            "personality": body["personality"],
+                            "scenario": "深夜书店",
+                            "first_mes": "欢迎光临",
+                            "mes_example": "要看哪本",
+                            "creator_notes": "新备注",
+                            "tags": ["慢热"],
+                        },
+                    }
+                },
+            )
+            assert put2.status_code == 200, put2.text
+            detail2 = await c.get(f"{API_PREFIX}/characters/{cid}", headers=headers)
+            assert detail2.json()["card"]["personality"] == raw_personality
+
+            # 改了性格文本则落新值
+            put3 = await c.put(
+                f"{API_PREFIX}/characters/{cid}/persona-card",
+                headers=headers,
+                json={
+                    "card": {
+                        "spec": "chara_card_v2",
+                        "data": {
+                            "name": "测试小满",
+                            "description": "只改描述",
+                            "personality": "改成新性格",
+                            "scenario": "深夜书店",
+                            "first_mes": "欢迎光临",
+                            "mes_example": "要看哪本",
+                            "creator_notes": "新备注",
+                            "tags": ["慢热"],
+                        },
+                    }
+                },
+            )
+            assert put3.status_code == 200, put3.text
+            after = await c.get(f"{API_PREFIX}/characters/{cid}/persona-card", headers=headers)
+            assert after.json()["personality"] == "改成新性格"
 
     import asyncio
 

@@ -24,7 +24,6 @@ from api.app_v1.contracts import (
     ERR_CHARACTER,
     ERR_INPUT,
     ERR_INTERNAL,
-    ERR_OFFLINE,
     CharacterDraftBody,
     CharacterPreviewBody,
     StyleProfileBody,
@@ -1054,39 +1053,55 @@ async def put_persona(
     return _persona_view(_load_card(cid))
 
 
+def _persona_personality_text(value: Any) -> str:
+    """App 角色卡 personality 可为 dict / list / str；CharaCardV2.personality 为 str，按 App 同口径折叠。"""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, (list, tuple)):
+        return "、".join(str(x).strip() for x in value if str(x).strip())
+    if isinstance(value, dict):
+        if not value:
+            return ""
+        if "性格" in value:
+            return str(value.get("性格") or "").strip()
+        parts: list[str] = []
+        for k, v in value.items():
+            parts.append(str(k) if isinstance(v, (int, float)) else f"{k}: {v}")
+        return "、".join(parts)
+    return str(value)
+
+
+def _app_card_to_persona_card(card: dict[str, Any], cid: str) -> Any:
+    """App 真源角色卡（config/characters 文件 / 内置默认卡）→ CharaCardV2（persona-card 读写同一真源）。"""
+    from shisi.character.models import CharaCardV2
+
+    return CharaCardV2.model_validate(
+        {
+            "data": {
+                "name": str(card.get("name") or "").strip() or cid,
+                "description": str(card.get("description") or ""),
+                "personality": _persona_personality_text(card.get("personality")),
+                "scenario": str(card.get("scenario") or ""),
+                "first_mes": str(card.get("first_mes") or ""),
+                "mes_example": str(card.get("mes_example") or ""),
+                "creator_notes": str(card.get("creator_notes") or ""),
+                "tags": [str(t) for t in (card.get("tags") or [])],
+            }
+        }
+    )
+
+
 @router.get("/characters/{cid}/persona-card")
 async def get_persona_card(cid: str, user: User = Depends(deps.current_user)) -> dict[str, Any]:
-    """代理 shisi 人设卡服务（CharaCardV2 结构）；服务未装配按 503 信封返回。"""
+    """App 角色卡投影为人设卡（CharaCardV2 扁平回包）；真源与 /characters/{cid} 同为 _load_card。"""
     if not _is_visible(cid, user):
         raise deps.app_error(ERR_CHARACTER, retryable=False)
     from api.routers import persona_card_routes as _pcr
 
-    if is_builtin(cid):
-        # 内置角色不在角色卡库（load_character 恒 None），按默认卡投影成只读人设卡。
-        from shisi.character.models import CharaCardV2
-
-        raw = _load_card(cid)
-        builtin = CharaCardV2.model_validate(
-            {
-                "data": {
-                    "name": str(raw.get("name") or "十四"),
-                    "description": str(raw.get("description") or ""),
-                    "tags": [str(t) for t in (raw.get("tags") or [])],
-                }
-            }
-        )
-        return _pcr._chara_card_to_persona_data(builtin)
-
-    from api.deps import deps as core_deps
-
-    char_mgr = getattr(core_deps.shisi_reg, "character_manager", None)
-    if char_mgr is None:
-        raise deps.app_error(ERR_OFFLINE, "角色管理器未初始化", retryable=True, retry_after_sec=5)
-    card = char_mgr.load_character(cid)
-    if card is None:
-        raise deps.app_error(ERR_CHARACTER, retryable=False)
-
-    return _pcr._chara_card_to_persona_data(card)
+    raw = _load_card(cid)
+    return _pcr._chara_card_to_persona_data(_app_card_to_persona_card(raw, cid))
 
 
 class PersonaCardBody(BaseModel):
@@ -1099,53 +1114,38 @@ async def put_persona_card(
     body: PersonaCardBody,
     user: User = Depends(deps.require_consent),
 ) -> dict[str, Any]:
-    """代理写 shisi 人设卡（双重校验），并同步真源角色卡文件。"""
-    _writable_card(cid, user)
-    from api.deps import deps as core_deps
-
-    char_mgr = getattr(core_deps.shisi_reg, "character_manager", None)
-    if char_mgr is None:
-        raise deps.app_error(ERR_OFFLINE, "角色管理器未初始化", retryable=True, retry_after_sec=5)
+    """人设卡写回 App 真源角色卡文件（CharaCardV2 校验 + 安全校验，与 /persona 同出口）。"""
+    raw = _writable_card(cid, user)
     from shisi.character.models import CharaCardV2
 
     try:
         card = CharaCardV2.model_validate(body.card)
     except ValidationError:
         raise deps.app_error(ERR_INPUT, "角色卡数据无效", retryable=False) from None
-    from shisi.character.validator import ValidationError as ShisiValidationError
+    from shisi.character.validator import validate_card
 
-    try:
-        ok = char_mgr.update_character(cid, card)
-    except ShisiValidationError as exc:
+    errors = validate_card(card)
+    if errors:
         raise deps.app_error(
-            ERR_INPUT, "角色卡未通过安全校验: " + "；".join(exc.errors), retryable=False
-        ) from exc
-    if not ok:
-        raise deps.app_error(ERR_CHARACTER, retryable=False)
+            ERR_INPUT, "角色卡未通过安全校验: " + "；".join(errors), retryable=False
+        )
 
-    from api.routers.character_routes import _invalidate_knowledge_index, _load_character, _save_character
-
-    file_data = _load_character(cid) or {"id": cid}
-    merged: dict[str, Any] = {
-        **file_data,
-        "name": card.data.name,
-        "description": card.data.description,
-        "scenario": card.data.scenario,
-        "first_mes": card.data.first_mes,
-        "mes_example": card.data.mes_example,
-        "creator_notes": card.data.creator_notes,
-        "tags": card.data.tags,
-    }
-    if isinstance(card.data.personality, (str, dict)):
-        merged["personality"] = card.data.personality
-    if not _save_character(cid, merged):
-        raise deps.app_error(ERR_INTERNAL, "角色卡已写入运行态，但真源文件写入失败", retryable=True)
-    with contextlib.suppress(Exception):
-        from api.deps import deps as core_deps
-
-        if core_deps.orch and hasattr(core_deps.orch, "invalidate_character_persona_cache"):
-            core_deps.orch.invalidate_character_persona_cache(cid)
-    _invalidate_knowledge_index(cid)
+    data = dict(raw)
+    data.update(
+        {
+            "name": card.data.name,
+            "description": card.data.description,
+            "scenario": card.data.scenario,
+            "first_mes": card.data.first_mes,
+            "mes_example": card.data.mes_example,
+            "creator_notes": card.data.creator_notes,
+            "tags": card.data.tags,
+        }
+    )
+    # 性格未改（折叠文本相同）时保留原 dict 权重，避免只改别的字段把性格字典冲成字符串。
+    if card.data.personality != _persona_personality_text(raw.get("personality")):
+        data["personality"] = card.data.personality
+    _persist_card(cid, data)
     return {"status": "updated", "character_id": cid}
 
 
