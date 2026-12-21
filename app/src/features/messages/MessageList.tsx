@@ -54,6 +54,12 @@ interface MessageListProps {
   footer?: React.ReactNode;
   /** 命中高亮的消息服务端 ID（定位后由壳层置位，2s 后清除）。 */
   highlightId?: string | null;
+  /** 多选态：是否处于批量选择模式。 */
+  selectMode?: boolean;
+  /** 已选消息 id（messageId 优先，回落 key）。 */
+  selectedIds?: string[];
+  /** 多选态点按气泡切换选中。 */
+  onToggleSelect?: (id: string) => void;
 }
 
 export const MessageList = forwardRef<MessageListHandle, MessageListProps>(function MessageList(
@@ -68,6 +74,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     onRetry,
     footer,
     highlightId = null,
+    selectMode = false,
+    selectedIds = [],
+    onToggleSelect,
   },
   ref,
 ) {
@@ -195,6 +204,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       );
     }
     const highlighted = highlightId != null && item.msg.messageId === highlightId;
+    const rowId = item.msg.messageId ?? item.msg.key;
+    const selected = selectMode && selectedIds.includes(rowId);
     return (
       <View style={highlighted ? [styles.highlightRow, { backgroundColor: theme.accentSoft, borderColor: theme.accent }] : undefined}>
         <MessageBubble
@@ -203,6 +214,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           showAvatar={item.showAvatar}
           showName={item.showName}
           tail={!item.inGroup}
+          selected={selected}
+          onToggleSelect={onToggleSelect ? () => onToggleSelect(rowId) : undefined}
           onLongPress={onLongPress}
           onRetry={onRetry}
         />

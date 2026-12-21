@@ -80,9 +80,9 @@ export function ChatBubble({ side, text, ts, showName, status, onRetry }: ChatBu
         <View style={[styles.bubble, bubbleStyle]}>
           {status === 'typing' ? (
             <View style={styles.typingRow}>
-              <View style={styles.dot} />
-              <View style={styles.dot} />
-              <View style={styles.dot} />
+              <View style={[styles.dot, { backgroundColor: theme.text3 }]} />
+              <View style={[styles.dot, { backgroundColor: theme.text3 }]} />
+              <View style={[styles.dot, { backgroundColor: theme.text3 }]} />
               <Text style={[type.meta, { color: textStyle, marginLeft: space.sm }]}>引路人正在想…</Text>
             </View>
           ) : (
@@ -112,7 +112,7 @@ const styles = StyleSheet.create({
   time: { fontSize: 11, opacity: 0.8 },
   meAvatar: { width: 40, height: 40, borderRadius: radius.avatar },
   typingRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 2 },
-  dot: { width: 5, height: 5, borderRadius: 3, marginRight: 3, backgroundColor: '#9A8F7C' },
+  dot: { width: 5, height: 5, borderRadius: 3, marginRight: 3 },
   systemRow: { alignItems: 'center', paddingHorizontal: space.xxl, paddingVertical: space.sm, gap: space.sm },
   retry: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 44, minWidth: 44, justifyContent: 'center' },
 });

@@ -126,7 +126,7 @@ export default function DiaryScreen({ onBack }: { onBack: () => void }) {
       )}
 
       <Modal visible={fallback !== null} animationType="fade" transparent onRequestClose={() => setFallback(null)}>
-        <Pressable style={styles.backdrop} onPress={() => setFallback(null)}>
+        <Pressable style={[styles.backdrop, { backgroundColor: theme.overlay }]} onPress={() => setFallback(null)}>
           <View style={[styles.sheet, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <View style={styles.head}>
               <Text style={[type.body, { color: theme.text, fontWeight: '600', flex: 1 }]} numberOfLines={1}>
@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
   item: { gap: space.xs },
   itemHead: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   more: { height: 44, alignItems: 'center', justifyContent: 'center' },
-  backdrop: { flex: 1, backgroundColor: 'rgba(45,43,39,0.42)', justifyContent: 'center', padding: space.xl },
+  backdrop: { flex: 1, justifyContent: 'center', padding: space.xl },
   sheet: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.xs },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   detailSpinner: { marginTop: space.lg },

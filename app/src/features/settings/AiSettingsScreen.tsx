@@ -293,13 +293,13 @@ function Field({
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 60 },
+  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
   card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   label: { marginBottom: space.sm },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.sm },
   chip: {
     paddingHorizontal: space.md,
-    height: 30,
+    height: 32,
     borderRadius: radius.button,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
@@ -311,18 +311,19 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 15,
+    minHeight: 44,
+    fontSize: 16,
   },
   actions: { gap: space.sm, paddingVertical: space.md },
   primaryBtn: {
-    height: 42,
+    height: 44,
     borderRadius: radius.button,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
   },
   outlineBtn: {
-    height: 42,
+    height: 44,
     borderRadius: radius.button,
     flexDirection: 'row',
     alignItems: 'center',

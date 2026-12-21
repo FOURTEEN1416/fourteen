@@ -137,7 +137,7 @@ const styles = StyleSheet.create({
   },
   headerSide: { width: 44, height: 44 },
   headerTitle: { flex: 1, textAlign: 'center' },
-  body: { paddingBottom: 40 },
+  body: { paddingBottom: 80 },
   group: {
     width: '100%',
     marginBottom: 8,

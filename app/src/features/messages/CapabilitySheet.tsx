@@ -25,6 +25,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { getModules, runModule, type AppModule, type ModuleRunResult } from '../../api/appApi';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
+import { useSheetBottomPad } from '../../lib/useSheetInset';
 
 const SUPPORTED = new Set(['call', 'note']);
 
@@ -49,6 +50,7 @@ export function CapabilitySheet({
   const [note, setNote] = useState('');
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
+  const bottomPad = useSheetBottomPad();
 
   useEffect(() => {
     if (!visible) return;
@@ -101,13 +103,19 @@ export function CapabilitySheet({
     <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
       <Pressable style={[styles.backdrop, { backgroundColor: theme.overlay }]} onPress={onClose}>
         <Pressable
-          style={[styles.sheet, { backgroundColor: theme.surface, borderColor: theme.line }]}
+          style={[styles.sheet, { backgroundColor: theme.surface, borderColor: theme.line, paddingBottom: bottomPad }]}
           onPress={() => undefined}
         >
           {step === 'note' ? (
             <>
               <View style={styles.head}>
-                <Pressable onPress={() => setStep('list')} hitSlop={space.sm} style={styles.back}>
+                <Pressable
+                  onPress={() => setStep('list')}
+                  hitSlop={space.sm}
+                  style={styles.back}
+                  accessibilityRole="button"
+                  accessibilityLabel="返回"
+                >
                   <Ionicons name="chevron-back" size={18} color={theme.text2} />
                 </Pressable>
                 <Text style={[type.title, { color: theme.text, fontSize: 18 }]}>记一笔</Text>
@@ -135,7 +143,12 @@ export function CapabilitySheet({
               {runError ? (
                 <Text style={[type.meta, { color: theme.danger, marginTop: 8 }]}>{runError}</Text>
               ) : null}
-              <Pressable onPress={() => void submitNote()} disabled={!note.trim() || running}>
+              <Pressable
+                onPress={() => void submitNote()}
+                disabled={!note.trim() || running}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !note.trim() || running }}
+              >
                 <View
                   style={[
                     styles.primary,
@@ -146,9 +159,9 @@ export function CapabilitySheet({
                   ]}
                 >
                   {running ? (
-                    <ActivityIndicator color="#FFFBF4" size="small" />
+                    <ActivityIndicator color={theme.onHer} size="small" />
                   ) : (
-                    <Text style={styles.primaryText}>让她记住</Text>
+                    <Text style={[styles.primaryText, { color: theme.onHer }]}>让她记住</Text>
                   )}
                 </View>
               </Pressable>
@@ -174,6 +187,8 @@ export function CapabilitySheet({
                     <Pressable
                       key={module.id}
                       onPress={() => pick(module)}
+                      accessibilityRole="button"
+                      accessibilityLabel={module.id === 'call' ? '打个电话' : '记一笔'}
                       style={({ pressed }) => [
                         styles.row,
                         {
@@ -228,7 +243,6 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: space.xl,
     paddingTop: space.lg,
-    paddingBottom: space.huge,
     maxHeight: '72%',
   },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
@@ -253,7 +267,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: space.lg,
   },
-  primaryText: { color: '#FFFBF4', fontSize: 15, fontWeight: '600' },
+  primaryText: { fontSize: 15, fontWeight: '600' },
   center: { paddingVertical: space.xl, alignItems: 'center' },
   row: {
     flexDirection: 'row',

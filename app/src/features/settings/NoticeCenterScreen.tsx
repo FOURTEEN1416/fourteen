@@ -339,32 +339,39 @@ export default function NoticeCenterScreen({ onBack }: { onBack: () => void }) {
                 onValueChange={(v) => void patchPrefs({ dnd_enabled: v })}
                 disabled={savingPrefs}
                 accessibilityLabel="免打扰开关"
+                trackColor={{ true: theme.accent, false: theme.line }}
+                thumbColor={theme.surface}
               />
             </View>
             <Divider />
             <View style={styles.timeRow}>
-              <Text style={[type.meta, { color: theme.text2, flex: 1 }]}>开始时间</Text>
-              <TextInput
-                value={prefs?.dnd_start ?? ''}
-                onChangeText={(v) => setPrefs((prev) => (prev ? { ...prev, dnd_start: v } : prev))}
-                onBlur={() => void patchPrefs({ dnd_start: prefs?.dnd_start ?? '' })}
-                placeholder="22:00"
-                placeholderTextColor={theme.text3}
-                autoCapitalize="none"
-                style={[styles.timeInput, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
-                accessibilityLabel="免打扰开始时间"
-              />
-              <Text style={[type.meta, { color: theme.text2, paddingHorizontal: space.sm }]}>至</Text>
-              <TextInput
-                value={prefs?.dnd_end ?? ''}
-                onChangeText={(v) => setPrefs((prev) => (prev ? { ...prev, dnd_end: v } : prev))}
-                onBlur={() => void patchPrefs({ dnd_end: prefs?.dnd_end ?? '' })}
-                placeholder="08:00"
-                placeholderTextColor={theme.text3}
-                autoCapitalize="none"
-                style={[styles.timeInput, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
-                accessibilityLabel="免打扰结束时间"
-              />
+              <View style={styles.timeGroup}>
+                <Text style={[type.meta, { color: theme.text2 }]}>开始时间</Text>
+                <TextInput
+                  value={prefs?.dnd_start ?? ''}
+                  onChangeText={(v) => setPrefs((prev) => (prev ? { ...prev, dnd_start: v } : prev))}
+                  onBlur={() => void patchPrefs({ dnd_start: prefs?.dnd_start ?? '' })}
+                  placeholder="22:00"
+                  placeholderTextColor={theme.text3}
+                  autoCapitalize="none"
+                  style={[styles.timeInput, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
+                  accessibilityLabel="免打扰开始时间"
+                />
+              </View>
+              <Text style={[type.meta, { color: theme.text2, flexShrink: 0 }]}>至</Text>
+              <View style={styles.timeGroup}>
+                <Text style={[type.meta, { color: theme.text2 }]}>结束时间</Text>
+                <TextInput
+                  value={prefs?.dnd_end ?? ''}
+                  onChangeText={(v) => setPrefs((prev) => (prev ? { ...prev, dnd_end: v } : prev))}
+                  onBlur={() => void patchPrefs({ dnd_end: prefs?.dnd_end ?? '' })}
+                  placeholder="08:00"
+                  placeholderTextColor={theme.text3}
+                  autoCapitalize="none"
+                  style={[styles.timeInput, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
+                  accessibilityLabel="免打扰结束时间"
+                />
+              </View>
             </View>
             <Divider />
             <View style={styles.switchRow}>
@@ -379,6 +386,8 @@ export default function NoticeCenterScreen({ onBack }: { onBack: () => void }) {
                 onValueChange={(v) => void patchPrefs({ badge_enabled: v })}
                 disabled={savingPrefs}
                 accessibilityLabel="角标提醒开关"
+                trackColor={{ true: theme.accent, false: theme.line }}
+                thumbColor={theme.surface}
               />
             </View>
           </View>
@@ -394,11 +403,11 @@ function Divider() {
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 60 },
+  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
   tabs: { flexDirection: 'row', gap: space.sm, marginBottom: space.md },
   tab: {
     paddingHorizontal: space.md,
-    height: 30,
+    height: 32,
     borderRadius: radius.button,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
@@ -424,18 +433,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     gap: space.sm,
   },
+  timeGroup: { flex: 1, gap: space.xs, alignItems: 'stretch' },
   timeInput: {
     borderRadius: radius.input ?? 8,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 10,
     paddingVertical: 8,
-    fontSize: 14,
-    width: 88,
+    fontSize: 16,
+    minHeight: 44,
     textAlign: 'center',
   },
   moreBtn: { height: 44, alignItems: 'center', justifyContent: 'center', marginTop: space.md },
   outlineBtn: {
-    height: 42,
+    height: 44,
     borderRadius: radius.button,
     flexDirection: 'row',
     alignItems: 'center',

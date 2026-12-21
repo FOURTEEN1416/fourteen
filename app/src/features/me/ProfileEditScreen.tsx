@@ -277,7 +277,7 @@ function Divider() {
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 40 },
+  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
   groupTitle: { letterSpacing: 0.4, marginBottom: 2 },
   card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   fieldRow: { paddingHorizontal: space.lg, paddingVertical: 12, gap: 8 },
@@ -286,9 +286,9 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 15,
+    fontSize: 16,
   },
-  inputSingle: { height: 42, textAlignVertical: 'center' },
+  inputSingle: { height: 44, textAlignVertical: 'center' },
   inputMulti: { minHeight: 72, textAlignVertical: 'top' },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
   saveBar: {
@@ -307,5 +307,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  saveText: { color: '#2D2B27', fontSize: 15, fontWeight: '600' },
+  saveText: { fontSize: 15, fontWeight: '600' },
 });

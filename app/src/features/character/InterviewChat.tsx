@@ -428,7 +428,7 @@ const styles = StyleSheet.create({
   },
   input: { fontSize: 16, padding: 0 },
   send: {
-    height: 36,
+    height: 44,
     minWidth: 54,
     borderRadius: 4,
     borderWidth: 1,
@@ -437,7 +437,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 2,
   },
-  sendText: { fontSize: 15, fontWeight: '600' },
+  sendText: { fontSize: 16, fontWeight: '600' },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.md, marginTop: space.sm },
   chip: {
     paddingHorizontal: space.md,

@@ -6,11 +6,13 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
+import { ApiError } from '../../api/client';
 import { getAchievements, type Achievement } from '../../api/insightApi';
-import { AppBar, Card, EmptyState, ErrorState, Screen } from '../../components/ui';
+import { AppBar, Card, EmptyState, ErrorState, Loading, Screen } from '../../components/ui';
+import { activeCharacterId } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
 
@@ -25,15 +27,23 @@ export default function AchievementsScreen({ onBack }: { onBack: () => void }) {
   const [items, setItems] = useState<Achievement[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** 后端回 ERR_CHARACTER 且本机没有可选角色 id：按「未选择角色」空态承接，不算加载失败。 */
+  const [noCharacter, setNoCharacter] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setNoCharacter(false);
+    const cid = activeCharacterId();
     try {
-      const res = await getAchievements();
+      const res = await getAchievements(cid || undefined);
       setItems(res.achievements ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '成就暂时读不到');
+      if (err instanceof ApiError && err.code === 'ERR_CHARACTER' && !cid) {
+        setNoCharacter(true);
+      } else {
+        setError(err instanceof Error ? err.message : '成就暂时读不到');
+      }
     } finally {
       setLoading(false);
     }
@@ -50,9 +60,11 @@ export default function AchievementsScreen({ onBack }: { onBack: () => void }) {
     <Screen padded={false}>
       <AppBar title="成就墙" onBack={onBack} />
       {loading ? (
-        <ActivityIndicator style={styles.center} color={theme.accent} />
+        <Loading />
       ) : error ? (
         <ErrorState message={error} onRetry={load} />
+      ) : noCharacter ? (
+        <EmptyState title="还没有绑定角色" description="选好角色后，再来看看成就" />
       ) : items.length === 0 ? (
         <EmptyState title="还没有成就" description="多聊多相处，一起攒下第一个" />
       ) : (
@@ -121,7 +133,6 @@ export default function AchievementsScreen({ onBack }: { onBack: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80, gap: space.sm },
   section: { marginTop: space.md, marginBottom: space.xs, letterSpacing: 0.4 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },

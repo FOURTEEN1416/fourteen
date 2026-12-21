@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from utils.session_key import split_owner
+from utils.session_key import owner_of, split_owner
 
 logger = logging.getLogger("llm_proactive")
 DEFAULT_WEB_CONFIG: dict[str, Any] = {
@@ -549,6 +549,18 @@ def build_proactive_context(
                     "自然使用，不要逐条念出）\n"
                     + "\n".join(f"- {f}" for f in _mem_facts)
                 )
+    # 世界账本状态（心情/精力/需求/地点/行动/事由）：与单聊 `# 她此刻的状态` 同口径；
+    # 取数失败或无角色/无用户 → 不加段，不阻断主动决策。
+    if session_key:
+        with contextlib.suppress(Exception):
+            from world import service as _world_svc
+
+            _w_uid = owner_of(str(session_key))
+            _w_cid = str(character_id or "").strip()
+            if _w_uid is not None and _w_cid:
+                _w_block = str(_world_svc.prompt_block(int(_w_uid), _w_cid) or "").strip()
+                if _w_block:
+                    parts.append("【她此刻的状态】\n" + _w_block[:400])
     if next_plan:
         _plan_topic = str(next_plan.get("topic") or "").strip()
         _plan_intent = str(next_plan.get("intent") or "").strip()

@@ -166,6 +166,9 @@ app/dist-cloud/
 app/route-home-*.png
 docs/app/screenshots/
 
+# 性能基准 / 研究中间产物（scripts/bench_v190.py 默认输出，不入公开仓库）
+workspace/
+
 # 竞品拆解原始产物（第三方 APK 提取物，不入公开仓库）
 docs/app/teardown/aiyu-*/
 

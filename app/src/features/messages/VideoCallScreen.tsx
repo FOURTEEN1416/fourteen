@@ -37,6 +37,8 @@ export default function VideoCallScreen({ cid, title, onBack, onSwitchAudio }: V
   const { theme, type } = useTheme();
   const [facing, setFacing] = useState<CameraType>('front');
   const [permission, requestPermission] = useCameraPermissions();
+  // 相机是否出帧：未授权 / 未 ready / 出错时小窗给明确占位，不留灰块。
+  const [cameraReady, setCameraReady] = useState(false);
   const breath = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -63,7 +65,7 @@ export default function VideoCallScreen({ cid, title, onBack, onSwitchAudio }: V
     return () => loopAnim.stop();
   }, [breath]);
 
-  const cameraAvailable = Boolean(permission?.granted);
+  const cameraAvailable = Boolean(permission?.granted) && cameraReady;
 
   const statusText = loop.muted && loop.phase !== 'ended' && loop.phase !== 'error'
     ? '已静音'
@@ -87,14 +89,23 @@ export default function VideoCallScreen({ cid, title, onBack, onSwitchAudio }: V
         {/* 本机摄像头小窗 */}
         <View style={styles.localCamWrap}>
           {cameraAvailable ? (
-            <CameraView facing={facing} mirror={facing === 'front'} style={styles.localCam} />
+            <CameraView
+              facing={facing}
+              mirror={facing === 'front'}
+              onCameraReady={() => setCameraReady(true)}
+              style={styles.localCam}
+            />
           ) : (
             <View
-              style={[styles.localCam, styles.localCamFallback, { backgroundColor: theme.surface2 }]}
+              style={[
+                styles.localCam,
+                styles.localCamFallback,
+                { backgroundColor: theme.surface2, borderColor: theme.line, borderWidth: StyleSheet.hairlineWidth },
+              ]}
             >
               <Ionicons name="camera-outline" size={22} color={theme.text3} />
               <Text style={[styles.localCamText, type.meta, { color: theme.text3 }]} numberOfLines={2}>
-                本机画面不可用
+                本机画面未就绪
               </Text>
             </View>
           )}
@@ -228,7 +239,7 @@ export default function VideoCallScreen({ cid, title, onBack, onSwitchAudio }: V
             accessibilityLabel="挂断"
             style={[styles.hangup, { backgroundColor: theme.danger }]}
           >
-            <Ionicons name="call" size={28} color="#FFFDF9" />
+            <Ionicons name="call" size={28} color={theme.onDanger} />
           </Pressable>
         </View>
       </Pressable>

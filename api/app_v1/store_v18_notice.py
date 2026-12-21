@@ -19,6 +19,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
+from api.app_v1 import _db
 from utils.project_paths import project_path
 
 _DB_LOCK = threading.Lock()
@@ -85,14 +86,8 @@ def _ensure() -> None:
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
     _ensure()
-    conn = sqlite3.connect(db_path(), timeout=10.0)
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.execute("PRAGMA journal_mode=WAL")
+    with _db.pooled(db_path()) as conn:
         yield conn
-        conn.commit()
-    finally:
-        conn.close()
 
 
 # ── 公告已读回执 ────────────────────────────────────────

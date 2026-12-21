@@ -109,7 +109,7 @@ const styles = StyleSheet.create({
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   chip: {
     paddingHorizontal: space.md,
-    height: 30,
+    height: 32,
     borderRadius: radius.button,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',

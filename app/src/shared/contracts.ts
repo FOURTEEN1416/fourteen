@@ -660,6 +660,10 @@ export interface AppModule {
   permissions: ModulePermission[];
   instructions: Array<{ pattern: string; description: string }>;
   execute?: "client" | "server";
+  server_action?: string;
+  engine?: string;
+  runtime?: "server" | "client";
+  server_executable?: boolean;
 }
 
 export interface AppModuleList {

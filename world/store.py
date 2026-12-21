@@ -10,11 +10,27 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 from utils.project_paths import project_path
+
+# 线程本地连接池：旧实现每次操作都新建连接 + 重跑 schema DDL + 重复设 WAL/外键
+# pragma。微基准（workspace/v190/_micro_conn.py）显示新建连接 + pragma 约 2ms，
+# 复用连接查询约 0.1ms。schema 只在首条连接上跑一次。
+_local = threading.local()
+_schema_guard: set[str] = set()
+_guard_lock = threading.Lock()
+
+
+def _pool() -> dict[str, sqlite3.Connection]:
+    pool = getattr(_local, "_pool", None)
+    if pool is None:
+        pool = {}
+        _local._pool = pool
+    return pool
 
 # ── 表结构（照 05-world.md §1）─────────────────────────────────────
 
@@ -102,22 +118,31 @@ def db_path() -> Path:
 
 
 def connect() -> sqlite3.Connection:
-    """打开（必要时建表）连接，WAL 模式，Row 工厂。"""
+    """取当前线程复用的连接；建表 / pragma 只在首条连接上跑一次。"""
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=5.0, isolation_level=None)
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA foreign_keys=ON;")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(_SCHEMA)
+    key = str(path.resolve())
+    conn = _pool().get(key)
+    if conn is None:
+        conn = sqlite3.connect(str(path), timeout=5.0, isolation_level=None,
+                              check_same_thread=False)
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        conn.row_factory = sqlite3.Row
+        _pool()[key] = conn
+    with _guard_lock:
+        if key not in _schema_guard:
+            conn.executescript(_SCHEMA)
+            _schema_guard.add(key)
     return conn
 
 
 @contextmanager
 def connection() -> Iterator[sqlite3.Connection]:
-    """连接上下文：退出即关闭，不持有全局单例。"""
+    """连接上下文：复用线程本地连接，退出不关闭（autocommit，无显式提交）。"""
     conn = connect()
     try:
         yield conn
-    finally:
-        conn.close()
+    except Exception:
+        # autocommit 下回滚语义有限；失败后不关闭连接，交由 sqlite 下次语句重试
+        raise

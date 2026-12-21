@@ -24,7 +24,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
 
-from api.app_v1 import store, store_v17
+from api.app_v1 import _db, store, store_v17
 from utils.local_time import parse_storage_ts
 from utils.session_key import owner_of
 
@@ -79,14 +79,8 @@ def _ensure() -> None:
 @contextmanager
 def _connect() -> Any:
     _ensure()
-    conn = sqlite3.connect(store.db_path(), timeout=10.0)
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.execute("PRAGMA journal_mode=WAL")
+    with _db.pooled(store.db_path()) as conn:
         yield conn
-        conn.commit()
-    finally:
-        conn.close()
 
 
 # ── 内核结构化记忆连接 ──────────────────────────────────

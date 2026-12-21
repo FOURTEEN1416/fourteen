@@ -86,9 +86,12 @@ export async function getPsychSnapshot(): Promise<PsychSnapshot | null> {
   return adaptPsychSnapshot(raw);
 }
 
-/** 成就墙。后端回 `{items:[{achievement_id,name,description,target,progress,unlocked_at}],...}`。 */
-export async function getAchievements(): Promise<{ achievements: Achievement[] }> {
-  const raw = await request<{ items?: BackendAchievement[] }>(`${V1}/insights/achievements`);
+/** 成就墙。后端回 `{items:[{achievement_id,name,description,target,progress,unlocked_at}],...}`。
+ *  `characterId` 为当前激活/可见角色 id；缺省由后端取 active_character_id，不在可见名单时回 ERR_CHARACTER。 */
+export async function getAchievements(characterId?: string): Promise<{ achievements: Achievement[] }> {
+  const raw = await request<{ items?: BackendAchievement[] }>(`${V1}/insights/achievements`, {
+    query: { character_id: characterId || undefined },
+  });
   return { achievements: adaptAchievements(raw) };
 }
 

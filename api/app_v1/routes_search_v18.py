@@ -96,17 +96,24 @@ async def global_search(
     wanted = [s.strip() for s in scopes.split(",") if s.strip()] or list(ALL_SCOPES)
     wanted = [s for s in wanted if s in ALL_SCOPES]
 
+    runners = {
+        "messages": lambda: asyncio.to_thread(
+            store_v18_chat.search_all_messages, int(user.id), query, limit
+        ),
+        "characters": lambda: asyncio.to_thread(_search_characters, user, query, limit),
+        "knowledge": lambda: asyncio.to_thread(_search_knowledge, user, query, limit),
+        "moments": lambda: asyncio.to_thread(
+            store_v18_chat.search_moments, int(user.id), query, limit
+        ),
+    }
+    # 四类检索彼此独立，并发 gather 替代旧的串行 to_thread，总耗时取最慢一组
+    # 而非四组之和；单组异常按空列表兜底，不阻断其余。
+    tasks = {scope: asyncio.ensure_future(runners[scope]()) for scope in wanted}
+    gathered = await asyncio.gather(*tasks.values(), return_exceptions=True)
     groups: list[dict[str, Any]] = []
-    if "messages" in wanted:
-        items = await asyncio.to_thread(store_v18_chat.search_all_messages, int(user.id), query, limit)
-        groups.append({"scope": "messages", "items": items})
-    if "characters" in wanted:
-        items = await asyncio.to_thread(_search_characters, user, query, limit)
-        groups.append({"scope": "characters", "items": items})
-    if "knowledge" in wanted:
-        items = await asyncio.to_thread(_search_knowledge, user, query, limit)
-        groups.append({"scope": "knowledge", "items": items})
-    if "moments" in wanted:
-        items = await asyncio.to_thread(store_v18_chat.search_moments, int(user.id), query, limit)
-        groups.append({"scope": "moments", "items": items})
+    for scope, res in zip(tasks.keys(), gathered, strict=True):
+        if isinstance(res, Exception):
+            logger.debug("搜索 scope=%s 失败", scope, exc_info=res)
+            res = []
+        groups.append({"scope": scope, "items": res})
     return {"groups": groups}

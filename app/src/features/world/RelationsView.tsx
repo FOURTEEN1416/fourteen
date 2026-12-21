@@ -320,7 +320,7 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
       )}
 
       <Modal visible={editOpen} animationType="fade" transparent onRequestClose={() => setEditOpen(false)}>
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
           <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>编辑关系</Text>
             <TextInput
@@ -396,7 +396,7 @@ const styles = StyleSheet.create({
   relHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
   tagChip: { paddingHorizontal: space.sm, height: 24, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(45,43,39,0.42)', alignItems: 'center', justifyContent: 'center', padding: space.xl },
+  modalBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
   modalCard: { width: '100%', maxWidth: 360, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
   modalInput: { borderRadius: radius.input, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, minHeight: 80, textAlignVertical: 'top' },
   modalInputSingle: { borderRadius: radius.input, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },

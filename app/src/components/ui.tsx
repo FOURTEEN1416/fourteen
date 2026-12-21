@@ -18,22 +18,29 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
+  TextInput,
   View,
+  type TextInputProps,
   type ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 import { useTheme } from '../theme/ThemeProvider';
-import { avatarColor, radius, rowH, serifFamily, space, touch } from '../theme/tokens';
+import { avatarColor, FONT_SCALE_CAP, radius, rowH, serifFamily, space, touch } from '../theme/tokens';
 import { useApp } from '../store/appStore';
+import { useSystemReduceMotion } from '../lib/a11y';
+import { light as hapticLight } from '../lib/haptics';
 import { Avatar as PhotoAvatar } from './Avatar';
 import { PaperBackdrop } from './PaperBackdrop';
 
-/** 动效开关：用户在设置里关掉「减少动效」后，所有动画降级为静态。 */
+/** 动效开关：应用内「减少动效」或系统「减少动态效果」任一开启，动画降级为静态。 */
 function useReduceMotion(): boolean {
-  return useApp((s) => s.settings.reduce_motion);
+  const appReduce = useApp((s) => s.settings.reduce_motion);
+  const systemReduce = useSystemReduceMotion();
+  return Boolean(appReduce) || systemReduce;
 }
 
 // ---------------------------------------------------------------------------
@@ -144,7 +151,13 @@ export function AppBar({ title, subtitle, right, actions, onBack, style }: AppBa
       ]}
     >
       {onBack ? (
-        <Pressable onPress={onBack} hitSlop={space.sm} style={styles.appbarSide} accessibilityRole="button">
+        <Pressable
+          onPress={onBack}
+          hitSlop={space.sm}
+          style={styles.appbarSide}
+          accessibilityRole="button"
+          accessibilityLabel="返回"
+        >
           <Ionicons name="chevron-back" size={25} color={theme.text} />
         </Pressable>
       ) : (
@@ -155,6 +168,7 @@ export function AppBar({ title, subtitle, right, actions, onBack, style }: AppBa
         <Text
           style={[type.nav, { color: theme.text, fontFamily: serifFamily, fontSize: 18, letterSpacing: 1.2 }]}
           numberOfLines={1}
+          maxFontSizeMultiplier={FONT_SCALE_CAP}
         >
           {title}
         </Text>
@@ -304,6 +318,7 @@ export function Chip({ text, active = false, onPress }: ChipProps) {
           type.meta,
           { color: active ? theme.accent : theme.text2, fontWeight: active ? '600' : '400' },
         ]}
+        maxFontSizeMultiplier={FONT_SCALE_CAP}
       >
         {text}
       </Text>
@@ -369,13 +384,18 @@ export function ListRow({
       {leading ? <View style={{ marginRight: space.md }}>{leading}</View> : null}
 
       <View style={{ flex: 1 }}>
-        <Text style={[type.body, { color: theme.text }]} numberOfLines={1}>
+        <Text
+          style={[type.body, { color: theme.text }]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={FONT_SCALE_CAP}
+        >
           {title}
         </Text>
         {subtitle ? (
           <Text
             style={[type.meta, { color: theme.text3, marginTop: space.xs }]}
             numberOfLines={1}
+            maxFontSizeMultiplier={FONT_SCALE_CAP}
           >
             {subtitle}
           </Text>
@@ -690,7 +710,10 @@ export function PrimaryButton({ label, onPress, disabled, style }: PrimaryButton
             style,
           ]}
         >
-          <Text style={[type.body, { color: off ? theme.text3 : theme.text, fontWeight: '600' }]}>
+          <Text
+            style={[type.body, { color: off ? theme.text3 : theme.text, fontWeight: '600' }]}
+            maxFontSizeMultiplier={FONT_SCALE_CAP}
+          >
             {label}
           </Text>
         </View>
@@ -728,6 +751,100 @@ export function Divider({ inset = false, leadingInset, style }: DividerProps) {
 }
 
 // ---------------------------------------------------------------------------
+// Toggle：主题化开关。track 开=accent / 关=line，thumb=近白；switch 角色 + 选中态 + 禁用态。
+// 替代各页裸 RN Switch；旧签名保持兼容。
+// ---------------------------------------------------------------------------
+
+export interface ToggleProps {
+  value: boolean;
+  onChange: (value: boolean) => void;
+  disabled?: boolean;
+  /** 读屏标签（不传时用 label）。 */
+  accessibilityLabel?: string;
+  label?: string;
+}
+
+export function Toggle({ value, onChange, disabled, accessibilityLabel, label }: ToggleProps) {
+  const { theme } = useTheme();
+  return (
+    <Switch
+      value={value}
+      onValueChange={(next) => {
+        void hapticLight();
+        onChange(next);
+      }}
+      disabled={disabled}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value, disabled: Boolean(disabled) }}
+      accessibilityLabel={accessibilityLabel ?? label}
+      trackColor={{ false: theme.line, true: theme.accent }}
+      thumbColor={theme.switchThumb}
+      ios_backgroundColor={theme.line}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// TextField：基础输入框。surface2 底 + 发丝边 + 8 圆角；字号上限防大字体裁切。
+// 未包 KAV（页面自行处理键盘避让）；样式可被 style 覆盖。
+// ---------------------------------------------------------------------------
+
+export interface TextFieldProps {
+  value?: string;
+  onChangeText?: (text: string) => void;
+  placeholder?: string;
+  placeholderTextColor?: string;
+  multiline?: boolean;
+  editable?: boolean;
+  secureTextEntry?: boolean;
+  autoCorrect?: boolean;
+  maxLength?: number;
+  onSubmitEditing?: () => void;
+  returnKeyType?: TextInputProps['returnKeyType'];
+  style?: ViewStyle;
+  hint?: string;
+}
+
+export function TextField({
+  value,
+  onChangeText,
+  placeholder,
+  placeholderTextColor,
+  multiline,
+  editable,
+  secureTextEntry,
+  autoCorrect,
+  maxLength,
+  onSubmitEditing,
+  returnKeyType,
+  style,
+  hint,
+}: TextFieldProps) {
+  const { theme } = useTheme();
+  return (
+    <TextInput
+      value={value}
+      onChangeText={onChangeText}
+      placeholder={placeholder}
+      placeholderTextColor={placeholderTextColor ?? theme.text3}
+      multiline={multiline}
+      editable={editable}
+      secureTextEntry={secureTextEntry}
+      autoCorrect={autoCorrect}
+      maxLength={maxLength}
+      onSubmitEditing={onSubmitEditing}
+      returnKeyType={returnKeyType}
+      maxFontSizeMultiplier={FONT_SCALE_CAP}
+      style={[
+        styles.textField,
+        { backgroundColor: theme.surface2, borderColor: theme.line, color: theme.text },
+        style,
+      ]}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Badge：未读角标。11/600 白字，accent 底，最小 18 圆。
 // ---------------------------------------------------------------------------
 
@@ -755,7 +872,7 @@ export function Badge({ count, max = 99, hidden = false, style }: BadgeProps) {
         style,
       ]}
     >
-      <Text style={[type.badge, { color: '#FFFDF9', fontWeight: '600' }]}>
+      <Text style={[type.badge, { color: theme.onDanger, fontWeight: '600' }]}>
         {label}
       </Text>
     </View>
@@ -889,6 +1006,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: space.xl,
+  },
+
+  textField: {
+    minHeight: touch.min,
+    borderRadius: radius.input,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: space.md,
+    paddingVertical: 10,
+    fontSize: 15,
   },
 
   divider: { height: StyleSheet.hairlineWidth },

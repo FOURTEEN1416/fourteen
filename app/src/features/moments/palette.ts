@@ -1,10 +1,9 @@
 /**
- * 朋友圈 · 纸间皮肤（1.4.4 内页换皮，2026-12-16）。
+ * 朋友圈 · 纸间皮肤（1.4.4 内页换皮，2026-12-16；2026-12-21 并入主题 token）。
  *
- * 结构与分布仍照微信朋友圈（封面 + 头像 + 昵称正文 + 赞评块 + 发表页），
- * 视觉改登录页同一套「纸间 Paper Atelier」：
- * 纸底 #F6F1E7、墨 #2D2B27、青石墨链接 #46606F、燕麦赞评块 #F3EEE4、发丝线 #E5DFD2；
- * 全 App 不提供深色主题，色板固定为浅色。
+ * 结构与分布照微信朋友圈（封面 + 头像 + 昵称正文 + 赞评块 + 发表页）；
+ * 色值全部从 `theme.*` 语义 token 映射，随 daylight / paper 主题走，不再保留
+ * 与主题平行的本地 LIGHT 色板。封面图上的白字与图片罩属图片例外，单独保留。
  */
 
 import type { Theme } from '../../theme/tokens';
@@ -30,29 +29,30 @@ export interface MomentPalette {
   placeholder: string;
 }
 
-const LIGHT: MomentPalette = {
-  page: '#F6F1E7',
-  text: '#2D2B27',
-  sub: '#6F6B63',
-  link: '#46606F',
-  block: '#F3EEE4',
-  divider: '#E5DFD2',
-  green: '#46606F',
-  greenDisabled: 'rgba(70,96,111,0.38)',
-  inputBg: '#F3EEE4',
-  inputBorder: '#E5DFD2',
-  popupBg: '#FFFDF9',
-  popupText: '#2D2B27',
-  icon: '#2D2B27',
-  coverName: '#FFFFFF',
-  coverOverlay: 'rgba(0,0,0,0.32)',
-  meAvatarBg: '#DDE8ED',
-  meAvatarText: '#46606F',
-  placeholder: '#6F6B63',
-};
-
-export function momentPalette(_theme: Theme): MomentPalette {
-  return LIGHT;
+/** 把主题 token 映射到朋友圈视图所需的语义槽位；daylight 取值与旧 LIGHT 对齐。 */
+export function momentPalette(theme: Theme): MomentPalette {
+  return {
+    page: theme.chatBgTint,
+    text: theme.text,
+    sub: theme.text3,
+    link: theme.accent,
+    block: theme.surface2,
+    divider: theme.line,
+    green: theme.accent,
+    greenDisabled: theme.text3,
+    inputBg: theme.surface2,
+    inputBorder: theme.line,
+    popupBg: theme.surface,
+    popupText: theme.text,
+    icon: theme.text,
+    // 封面图上的昵称白字：压在照片上的反白文字，不随纸面主题翻转。
+    coverName: '#FFFFFF',
+    // 封面图压暗罩：图片可读性例外，保持低透黑罩。
+    coverOverlay: 'rgba(0,0,0,0.32)',
+    meAvatarBg: theme.brandSoft,
+    meAvatarText: theme.brand,
+    placeholder: theme.text3,
+  };
 }
 
 /** 可见范围枚举（后端 MomentBody 暂无字段，仅本机选择，不落服务器）。 */

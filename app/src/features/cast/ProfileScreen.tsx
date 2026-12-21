@@ -601,16 +601,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
     paddingVertical: 12,
   },
-  tallInput: { flex: 1, fontSize: 15, lineHeight: 21, paddingVertical: 0, textAlignVertical: 'top' },
+  tallInput: { flex: 1, fontSize: 16, lineHeight: 23, paddingVertical: 0, textAlignVertical: 'top' },
   divider: { height: StyleSheet.hairlineWidth, marginVertical: space.xs },
   fieldRow: { gap: space.xs },
   fieldLabel: { marginBottom: space.xs },
   fieldInput: {
-    height: 42,
+    height: 44,
     borderRadius: radius.input,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: space.md,
-    fontSize: 14,
+    fontSize: 16,
   },
   saveBtn: {
     height: 44,
@@ -619,7 +619,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: space.md,
   },
-  saveBtnText: { color: '#2D2B27', fontSize: 15, fontWeight: '600' },
+  saveBtnText: { fontSize: 15, fontWeight: '600' },
   dataRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: space.xs },
   dataRowLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   toast: {

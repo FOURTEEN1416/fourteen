@@ -9,17 +9,17 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { getNow } from '../../api/appApi';
 import { ApiError, request } from '../../api/client';
 import type { AppPresence, CharacterPhotoKey, WorldNow } from '../../shared/contracts';
 import { ErrorState, PrimaryButton, Skeleton } from '../../components/ui';
-import { Avatar } from '../../components/Avatar';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
 import { characterImage } from '../../lib/characterImage';
+
+import { Pseudo3DCharacterCard } from './Pseudo3DCharacterCard';
 
 const V1 = '/api/app/v1';
 
@@ -142,34 +142,23 @@ export default function NowView({ cid, name, refreshKey = 0, onOpenChat }: Props
   }
 
   const { presence } = state;
-  // 只认无脸场景图（life-*）；真人脸素材一律不出镜，退回信息卡。
+  // 只认无脸场景图（life-*）；真人脸素材一律不出镜，退回立绘 / 信息卡兜底。
   const photoSource =
     presence.photoKey && presence.photoKey.startsWith('life-')
       ? characterImage(cid, presence.photoKey)
       : null;
-  const initialChar = name.trim() ? name.trim().slice(0, 1) : '她';
   const subLine = presence.place && !presence.sentence.includes(presence.place) ? presence.place : '';
 
   return (
     <View style={styles.wrap}>
       <View style={styles.hero}>
-        {photoSource ? (
-          <Image source={photoSource} style={styles.heroImage} resizeMode="cover" />
-        ) : (
-          <View style={[styles.heroFallback, { backgroundColor: theme.her }]}>
-            <Text style={[type.title, { color: theme.surface, fontSize: 40 }]}>{initialChar}</Text>
-          </View>
-        )}
-        <LinearGradient
-          style={StyleSheet.absoluteFill}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0, y: 1 }}
-          colors={['transparent', theme.overlay]}
+        <Pseudo3DCharacterCard
+          cid={cid}
+          name={name}
+          sceneSource={photoSource}
+          caption={`${name} · 刚刚`}
+          onOpen={onOpenChat}
         />
-        <View style={styles.heroLabel}>
-          <Avatar id={cid} name={name} size={24} />
-          <Text style={[type.meta, { color: theme.surface }]}>{`${name} · 刚刚`}</Text>
-        </View>
       </View>
 
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
@@ -203,21 +192,7 @@ const styles = StyleSheet.create({
   wrap: { gap: space.md },
   heroBlock: { aspectRatio: 4 / 3, width: '100%' },
   skeletonLines: { gap: space.sm, paddingHorizontal: space.lg },
-  hero: { width: '100%', aspectRatio: 4 / 3, overflow: 'hidden' },
-  heroImage: { width: '100%', height: '100%' },
-  heroFallback: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
-  heroLabel: {
-    position: 'absolute',
-    left: space.lg,
-    bottom: space.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingRight: 10,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(20,15,10,0.28)',
-  },
+  hero: { width: '100%', overflow: 'hidden' },
   card: {
     borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,

@@ -2,7 +2,7 @@
  * 微信朋友圈式单条动态（2026-12-15 视觉重做）。
  *
  * 结构对齐微信朋友圈：
- * 方形头像 + 昵称（#576B95）+ 正文（长文折叠「全文」）+ 单图 + 地点 +
+ * 方形头像 + 昵称（链接色）+ 正文（长文折叠「全文」）+ 单图 + 地点 +
  * 时间/删除 + 右侧「···」按钮（弹出浅色纸签 赞 | 评论 气泡）+ 灰底赞评块
  * （「♡ 名单」与「名字：评论」内联排版）+ 底部评论输入条（发送 / 让她回一句）。
  *
@@ -38,7 +38,7 @@ import { ME_AVATAR } from '../../lib/meAvatar';
 import { characterImage } from '../../lib/characterImage';
 import type { AppMoment, AppMomentComment, CharacterPhotoKey } from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
-import { cover, serifFamily } from '../../theme/tokens';
+import { cover, serifFamily, shadow } from '../../theme/tokens';
 import { momentPalette, wechatTime } from './palette';
 
 interface Props {
@@ -54,7 +54,7 @@ interface Props {
 const POPUP_W = 148;
 const POPUP_H = 40;
 
-export default function MomentItem({
+function MomentItem({
   moment,
   cid,
   authorName,
@@ -366,6 +366,7 @@ export default function MomentItem({
           <View
             style={[
               styles.popup,
+              shadow('pressed'),
               {
                 backgroundColor: P.popupBg,
                 borderColor: P.divider,
@@ -393,7 +394,7 @@ export default function MomentItem({
                 {moment.liked ? '取消' : '赞'}
               </Text>
             </Pressable>
-            <View style={styles.popupDivider} />
+            <View style={[styles.popupDivider, { backgroundColor: P.divider }]} />
             <Pressable
               style={styles.popupBtn}
               onPress={() => {
@@ -542,7 +543,6 @@ const styles = StyleSheet.create({
     height: 150,
     borderRadius: 3,
     marginTop: 8,
-    backgroundColor: '#E8E1D4',
   },
   videoThumbWrap: { overflow: 'hidden' },
   videoThumb: { flex: 1, alignItems: 'center', justifyContent: 'center' },
@@ -608,11 +608,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     overflow: 'hidden',
-    elevation: 8,
-    shadowColor: '#000000',
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
   },
   popupBtn: {
     flex: 1,
@@ -622,7 +617,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
   },
-  popupDivider: { width: StyleSheet.hairlineWidth, height: 22, backgroundColor: 'rgba(45,43,39,0.18)' },
+  popupDivider: { width: StyleSheet.hairlineWidth, height: 22 },
   popupText: { fontSize: 14.5, fontWeight: '500' },
 
   commentModal: { flex: 1, justifyContent: 'flex-end' },
@@ -644,28 +639,30 @@ const styles = StyleSheet.create({
   },
   commentInput: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 44,
     maxHeight: 96,
-    borderRadius: 4,
+    borderRadius: 8,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 10,
     paddingVertical: 7,
-    fontSize: 15,
+    fontSize: 16,
     lineHeight: 21,
   },
   aiBtn: {
     width: 32,
-    height: 36,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sendBtn: {
-    height: 36,
+    height: 44,
     paddingHorizontal: 13,
-    borderRadius: 4,
+    borderRadius: 8,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sendText: { color: '#46606F', fontSize: 14.5, fontWeight: '600' },
+  sendText: { fontSize: 14.5, fontWeight: '600' },
 });
+
+export default React.memo(MomentItem);

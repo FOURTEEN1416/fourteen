@@ -174,6 +174,9 @@ def test_logs_redact_sensitive() -> None:
             assert "secret123" not in joined
             assert "13800138000" not in joined
             assert "sk-****" in joined
+            redacted = next(x for x in items if "sk-****" in x["msg"])
+            assert redacted["time"] != redacted["msg"]
+            assert len(redacted["time"]) == 19 and redacted["time"][4] == "-"
 
     asyncio.run(_run())
 

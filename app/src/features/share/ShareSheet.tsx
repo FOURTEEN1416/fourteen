@@ -21,6 +21,7 @@ import {
 import { success, warn } from '../../lib/haptics';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
+import { useSheetBottomPad } from '../../lib/useSheetInset';
 
 export interface ShareSheetProps {
   visible: boolean;
@@ -31,6 +32,7 @@ export interface ShareSheetProps {
 export function ShareSheet({ visible, character, onClose }: ShareSheetProps) {
   const { theme, type } = useTheme();
   const [feedback, setFeedback] = useState('');
+  const bottomPad = useSheetBottomPad();
 
   const handleShare = useCallback(async () => {
     if (!character) return;
@@ -74,8 +76,8 @@ export function ShareSheet({ visible, character, onClose }: ShareSheetProps) {
 
   return (
     <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <View style={[styles.sheet, { backgroundColor: theme.surface, borderTopColor: theme.hair }]}>
+      <Pressable style={[styles.backdrop, { backgroundColor: theme.overlay }]} onPress={onClose}>
+        <View style={[styles.sheet, { backgroundColor: theme.surface, borderTopColor: theme.hair, paddingBottom: bottomPad }]}>
           <Text
             style={[type.meta, { color: theme.textDim, paddingVertical: space.sm, textAlign: 'center' }]}
             numberOfLines={1}
@@ -130,12 +132,11 @@ export function ShareSheet({ visible, character, onClose }: ShareSheetProps) {
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.35)' },
+  backdrop: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     borderTopWidth: 0.5,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
-    paddingBottom: space.lg,
     paddingHorizontal: space.md,
   },
   action: { paddingVertical: space.md, borderTopWidth: 0.5 },

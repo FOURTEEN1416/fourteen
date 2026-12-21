@@ -25,7 +25,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -33,7 +32,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 
 import { canLeaveGroup, getGroup, leaveGroup, renameGroup, type GroupMemberInfo } from '../../api/groupApi';
-import { Card, Divider, PrimaryButton, Screen, Skeleton } from '../../components/ui';
+import { Card, Divider, PrimaryButton, Screen, Skeleton, Toggle } from '../../components/ui';
 import { CHAT_BACKGROUNDS, resolveChatBackground } from '../../lib/chatBackground';
 import { deleteThreadPrefs, queueThreadSync } from '../../lib/syncPrefs';
 import { directThreadId, groupThreadId } from '../../lib/threadSessions';
@@ -664,9 +663,9 @@ function ToggleRow({
           {hint}
         </Text>
       </View>
-      <Switch
+      <Toggle
         value={value}
-        onValueChange={onChange}
+        onChange={onChange}
         disabled={disabled}
         accessibilityLabel={`${label}开关`}
       />

@@ -17,6 +17,7 @@ from orchestrator._init_mixin import _InitPhasesMixin
 from orchestrator._stream_mixin import _StreamPipelineMixin
 from orchestrator.session_locks import SessionLockManager
 from orchestrator.voice_detector import detect_voice_request as _detect_voice_request
+from orchestrator.world_context import world_state_block
 from tools.base_tool import ToolResult
 from utils.health_check import _is_healthy
 from utils.inbound_context import current_message_id
@@ -1438,6 +1439,11 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             reply_mode=turn_reply_mode,
             character_card=_card_for_prompt,
         )
+        _world_state = world_state_block(user_id, character_id)
+        if _world_state:
+            system_prompt = (
+                f"{system_prompt}\n\n# 她此刻的状态\n{_world_state}"
+            )
         if persona_enhancement:
             system_prompt = f"{system_prompt}\n\n{persona_enhancement}"
         affinity_level = self._get_affinity_level(emotion_state)
@@ -1590,6 +1596,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         reply_id: str = "",
         memory_fact_sources: list | None = None,
         knowledge_snippets: list | None = None,
+        user_id: int | None = None,
     ) -> str:
         emotion_tag = emotion_state.primary_emotion.value if emotion_state else ""
         import uuid as _uuid
@@ -1680,14 +1687,32 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                         )
                     except RuntimeError as e:
                         logger.debug("topic judge 池已关闭: %s", e)
+            def _safe_world_apply() -> None:
+                if user_id is None or not str(character_id or "").strip():
+                    return
+                try:
+                    from world import service as ws
+
+                    ws.apply_user_message(
+                        int(user_id),
+                        str(character_id),
+                        user_msg_clean,
+                        turn_id=ax_turn_id,
+                    )
+                except Exception as e:  # noqa: BLE001 —— 世界回写失败不阻断回复
+                    logger.debug("世界账本回写跳过（忽略）: %s", e)
             try:
                 from contextvars import copy_context
                 self._get_background_executor().submit(
                     copy_context().run, _safe_topic_then_after_chat, **mem_kwargs
                 )
+                self._get_background_executor().submit(
+                    copy_context().run, _safe_world_apply
+                )
             except RuntimeError as e:
                 logger.warning("后处理线程池已关闭，改为同步执行: %s", e)
                 _safe_topic_then_after_chat(**mem_kwargs)
+                _safe_world_apply()
         ase = self.components.get("ase")
         if ase is not None and session_id:
             try:
@@ -2172,6 +2197,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                     reply_id=str(ctx.get("ax_reply_id") or ""),
                     memory_fact_sources=ctx.get("memory_fact_sources"),
                     knowledge_snippets=ctx.get("knowledge_snippets"),
+                    user_id=user_id,
                 )
                 history_finished = True
                 process_time = time.perf_counter() - start_time

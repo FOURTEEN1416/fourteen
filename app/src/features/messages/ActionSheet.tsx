@@ -8,6 +8,8 @@ import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
+import { useSheetBottomPad } from '../../lib/useSheetInset';
+import { light as hapticLight } from '../../lib/haptics';
 
 export interface SheetAction {
   label: string;
@@ -27,10 +29,16 @@ export function ActionSheet({
   onClose: () => void;
 }) {
   const { theme, type } = useTheme();
+  const bottomPad = useSheetBottomPad();
   return (
     <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <View style={[styles.sheet, { backgroundColor: theme.surface, borderTopColor: theme.hair }]}>
+      <Pressable style={[styles.backdrop, { backgroundColor: theme.overlay }]} onPress={onClose}>
+        <View
+          style={[
+            styles.sheet,
+            { backgroundColor: theme.surface, borderTopColor: theme.hair, paddingBottom: bottomPad },
+          ]}
+        >
           {title ? (
             <Text
               style={[type.meta, { color: theme.textDim, paddingVertical: space.sm, textAlign: 'center' }]}
@@ -43,11 +51,15 @@ export function ActionSheet({
             <Pressable
               key={action.label}
               onPress={() => {
+                void hapticLight();
                 onClose();
                 action.onPress();
               }}
               style={[styles.action, { borderTopColor: theme.hair }]}
               hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel={action.label}
+              accessibilityState={{ disabled: false }}
             >
               <Text
                 style={[
@@ -66,12 +78,11 @@ export function ActionSheet({
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.35)' },
+  backdrop: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     borderTopWidth: 0.5,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
-    paddingBottom: space.lg,
     paddingHorizontal: space.md,
   },
   action: { paddingVertical: space.md, borderTopWidth: 0.5 },

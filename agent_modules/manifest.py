@@ -89,6 +89,20 @@ class ModuleManifest(BaseModel):
     # 服务端可执行动作名（note / reminder / call）；为空表示仅客户端执行。
     server_action: str | None = None
 
+    @property
+    def server_executable(self) -> bool:
+        """服务端运行时能否执行：仅 native 由后端跑；其余引擎由客户端/外部环境执行。"""
+        return self.engine == "native"
+
+    @property
+    def runtime(self) -> str:
+        """执行侧标注：``server``=服务端可执行；``client``=客户端/外部环境执行，服务端不可执行。
+
+        quickjs/hybrid/html 目前只保留字段与校验，执行由客户端完成（见 manifest 说明）；
+        该字段供前端区分「可服务端运行」与「需客户端环境」，不改变现有引擎枚举。
+        """
+        return "server" if self.engine == "native" else "client"
+
     def public_dict(self) -> dict[str, Any]:
         """投影成 App 契约 DTO（AppModule）。"""
         return {
@@ -103,6 +117,9 @@ class ModuleManifest(BaseModel):
             ],
             "execute": self.execute,
             "server_action": self.server_action or "",
+            "engine": self.engine,
+            "runtime": self.runtime,
+            "server_executable": self.server_executable,
         }
 
 

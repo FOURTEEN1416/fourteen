@@ -116,7 +116,7 @@ function RowField({
   const { theme, type } = useTheme();
   return (
     <View style={styles.rowField}>
-      <Text style={[type.body, { color: theme.text3, fontSize: 15, width: 64 }]}>{label}</Text>
+      <Text style={[type.body, { color: theme.text3, fontSize: 16, width: 64 }]}>{label}</Text>
       <TextInput
         value={value}
         onChangeText={onChange}
@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingVertical: 12,
   },
-  tallInput: { flex: 1, fontSize: 15, lineHeight: 21, paddingVertical: 0, textAlignVertical: 'top' },
+  tallInput: { flex: 1, fontSize: 16, lineHeight: 23, paddingVertical: 0, textAlignVertical: 'top' },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
   actions: { gap: space.sm, paddingHorizontal: space.lg },
   cancel: { alignItems: 'center', justifyContent: 'center', paddingVertical: space.md },

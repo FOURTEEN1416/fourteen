@@ -139,6 +139,7 @@ export function PersonaFields({ cid, onSaved }: PersonaFieldsProps) {
         onAdd={() => appendList('anchors')}
         onRemove={(i) => dropList('anchors', i)}
         placeholder="别熬夜"
+        tall
       />
 
       <ListEditor
@@ -244,7 +245,10 @@ function ListEditor({
       </View>
 
       {items.map((item, index) => (
-        <View key={`${index}-${item}`} style={styles.listRow}>
+        <View
+          key={`${index}-${item}`}
+          style={[styles.listRow, { alignItems: tall ? 'flex-start' : 'center' }]}
+        >
           <TextInput
             value={item}
             onChangeText={(v) => onChange(index, v)}
@@ -254,7 +258,7 @@ function ListEditor({
             autoCapitalize="none"
             style={[
               styles.listInput,
-              { color: theme.text, borderColor: theme.line, minHeight: tall ? 56 : 42 },
+              { color: theme.text, borderColor: theme.line, minHeight: tall ? 56 : 44 },
             ]}
           />
           <Pressable
@@ -279,7 +283,7 @@ const styles = StyleSheet.create({
   body: { gap: space.md },
   center: { paddingVertical: space.lg, alignItems: 'center' },
   tallRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingVertical: space.xs },
-  tallInput: { flex: 1, fontSize: 15, lineHeight: 21, textAlignVertical: 'top', paddingVertical: 0 },
+  tallInput: { flex: 1, fontSize: 16, lineHeight: 23, textAlignVertical: 'top', paddingVertical: 0, minHeight: 56 },
   listBlock: { gap: space.sm, paddingVertical: space.xs },
   listLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
@@ -288,8 +292,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.input,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: space.md,
-    fontSize: 15,
-    lineHeight: 21,
+    fontSize: 16,
+    lineHeight: 23,
     textAlignVertical: 'top',
   },
   saveBtn: {
@@ -299,5 +303,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: space.sm,
   },
-  saveBtnText: { fontSize: 15, fontWeight: '600' },
+  saveBtnText: { fontSize: 16, fontWeight: '600' },
 });

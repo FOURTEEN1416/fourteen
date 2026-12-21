@@ -18,7 +18,7 @@ import time
 from contextlib import contextmanager
 from typing import Any
 
-from api.app_v1 import store
+from api.app_v1 import _db, store
 
 _DB_LOCK = threading.Lock()
 _DB_INIT: set[str] = set()
@@ -72,14 +72,8 @@ def _ensure() -> None:
 @contextmanager
 def _connect() -> Any:
     _ensure()
-    conn = sqlite3.connect(store.db_path(), timeout=10.0)
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.execute("PRAGMA journal_mode=WAL")
+    with _db.pooled(store.db_path()) as conn:
         yield conn
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def _thread_dict(row: sqlite3.Row) -> dict[str, Any]:

@@ -32,6 +32,7 @@ import { space } from '../../theme/tokens';
 import NowView from './NowView';
 import LifeView from './LifeView';
 import RelationsView from './RelationsView';
+import { PetPanel } from '../pet/PetPanel';
 
 export default function WorldScreen({ onBack }: { onBack?: () => void }) {
   const boot = useApp((s) => s.boot);
@@ -39,6 +40,7 @@ export default function WorldScreen({ onBack }: { onBack?: () => void }) {
   const { theme, type } = useTheme();
   const [refreshKey, setRefreshKey] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [petOpen, setPetOpen] = useState(false);
 
   const cid = boot?.active_character_id || boot?.characters?.[0]?.id || '';
 
@@ -145,8 +147,17 @@ export default function WorldScreen({ onBack }: { onBack?: () => void }) {
             chevron
             onPress={() => go('/world/bible', () => undefined)}
           />
+          <ListRow
+            icon={<Ionicons name="gift-outline" size={20} color={theme.accent} />}
+            title="桌面宠物"
+            subtitle="让她以小形象留在页面旁边"
+            chevron
+            onPress={() => setPetOpen(true)}
+          />
         </View>
       </ScrollView>
+
+      <PetPanel visible={petOpen} onClose={() => setPetOpen(false)} cid={cid} name={name} />
     </Screen>
   );
 }

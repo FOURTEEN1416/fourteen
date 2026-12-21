@@ -333,7 +333,7 @@ function Divider() {
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 60 },
+  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
   section: { marginTop: space.lg, marginBottom: space.sm, paddingHorizontal: space.xs, letterSpacing: 0.2 },
   card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: {

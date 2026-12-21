@@ -140,7 +140,12 @@ export default function CallScreen({ cid, title, onBack }: CallScreenProps) {
                 {loop.error.message}
               </Text>
               {loop.error.retryable ? (
-                <Pressable onPress={() => void loop.retry()} hitSlop={8} accessibilityRole="button">
+                <Pressable
+                  onPress={() => void loop.retry()}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="重试通话"
+                >
                   <Text style={[styles.errorRetry, type.meta, { color: theme.her, fontWeight: '600' }]}>重试</Text>
                 </Pressable>
               ) : null}
@@ -193,7 +198,7 @@ export default function CallScreen({ cid, title, onBack }: CallScreenProps) {
               accessibilityLabel="挂断"
               style={[styles.hangup, { backgroundColor: theme.danger }]}
             >
-              <Ionicons name="call" size={28} color="#FFFDF9" />
+              <Ionicons name="call" size={28} color={theme.onDanger} />
             </Pressable>
 
             <Pressable

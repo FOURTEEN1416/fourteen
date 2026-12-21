@@ -4,6 +4,7 @@ import logging
 import os
 import sys
 import threading
+import time
 import uuid
 from collections import deque
 from contextvars import ContextVar
@@ -41,7 +42,9 @@ class RingBufferHandler(logging.Handler):
         self._lock = threading.Lock()
     def emit(self, record: logging.LogRecord) -> None:
         entry = {
-            "time": self.format(record),
+            # 真实记录时间（此前误用 self.format(record) 默认只输出 message，
+            # 导致前端拿到的 time 与 msg 完全相同、无法显示“最近时间”）。
+            "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(record.created)),
             "level": record.levelname.lower(),
             "module": record.name,
             "msg": record.getMessage(),

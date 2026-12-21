@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { TargetKind } from '../../api/chatManageApi';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
+import { useSheetBottomPad } from '../../lib/useSheetInset';
 import { PortraitAvatar } from './PortraitAvatar';
 
 export interface ForwardTarget {
@@ -39,6 +40,7 @@ interface ForwardSheetProps {
 export function ForwardSheet({ visible, targets, onClose, onSelect }: ForwardSheetProps) {
   const { theme, type } = useTheme();
   const [filter, setFilter] = useState('');
+  const bottomPad = useSheetBottomPad();
 
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -50,8 +52,8 @@ export function ForwardSheet({ visible, targets, onClose, onSelect }: ForwardShe
 
   return (
     <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <View style={[styles.sheet, { backgroundColor: theme.surface, borderTopColor: theme.hair }]}>
+      <Pressable style={[styles.backdrop, { backgroundColor: theme.overlay }]} onPress={onClose}>
+        <View style={[styles.sheet, { backgroundColor: theme.surface, borderTopColor: theme.hair, paddingBottom: bottomPad }]}>
           <Text style={[type.nav, { color: theme.text, textAlign: 'center', paddingVertical: space.md }]}>
             转发到
           </Text>
@@ -74,19 +76,22 @@ export function ForwardSheet({ visible, targets, onClose, onSelect }: ForwardShe
                 key={`${target.kind}:${target.id}`}
                 onPress={() => onSelect(target)}
                 accessibilityRole="button"
+                accessibilityLabel={`转发到 ${target.title}`}
                 style={styles.row}
               >
-                {target.stack && target.stack.length > 0 ? (
-                  <View style={styles.stack}>
-                    {target.stack.slice(0, 2).map((id, i) => (
-                      <View key={id} style={[i > 0 ? { marginLeft: -10 } : null]}>
-                        <PortraitAvatar cid={id} name={target.title} size={38} />
-                      </View>
-                    ))}
-                  </View>
-                ) : (
-                  <PortraitAvatar cid={target.id} name={target.title} size={42} />
-                )}
+                <View style={styles.avatarSlot}>
+                  {target.stack && target.stack.length > 0 ? (
+                    <View style={styles.stack}>
+                      {target.stack.slice(0, 2).map((id, i) => (
+                        <View key={id} style={[i > 0 ? { marginLeft: -10 } : null]}>
+                          <PortraitAvatar cid={id} name={target.title} size={38} />
+                        </View>
+                      ))}
+                    </View>
+                  ) : (
+                    <PortraitAvatar cid={target.id} name={target.title} size={42} />
+                  )}
+                </View>
                 <View style={styles.body}>
                   <Text style={[type.body, { color: theme.text }]} numberOfLines={1}>
                     {target.title}
@@ -113,12 +118,11 @@ export function ForwardSheet({ visible, targets, onClose, onSelect }: ForwardShe
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.35)' },
+  backdrop: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     borderTopWidth: 0.5,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
-    paddingBottom: space.lg,
     maxHeight: '72%',
   },
   searchBox: {
@@ -140,6 +144,7 @@ const styles = StyleSheet.create({
     gap: space.md,
     paddingVertical: space.md,
   },
+  avatarSlot: { width: 64, alignItems: 'center', justifyContent: 'center' },
   stack: { flexDirection: 'row', alignItems: 'center' },
   body: { flex: 1, minWidth: 0 },
 });

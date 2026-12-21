@@ -591,6 +591,7 @@ class MemoryPipeline:
                 query,
                 top_k=top_k,
                 user_key=uk,
+                character_id=str(character_id or ""),
             )
             merged_facts, provenance = self._merge_fact_recalls(
                 structured=semantic_results.get("structured", []),
@@ -956,6 +957,7 @@ class MemoryPipeline:
                     user_key=_uk,
                     topics=topics_list,
                     source_last_id=int(source_rows[-1]["id"]) if source_rows else None,
+                    character_id=str(character_id or ""),
                 ):
                     count += 1
                 else:
@@ -965,7 +967,10 @@ class MemoryPipeline:
             return -1
         if count > 0:
             try:
-                facts = self.semantic.get_facts(limit=20, user_key=_user_key_from_session(session_id))
+                facts = self.semantic.get_facts(
+                    limit=20, user_key=_user_key_from_session(session_id),
+                    character_id=str(character_id or ""),
+                )
                 episodes = self.episodic.search(
                     "", top_k=3, session_id=session_id, character_id=character_id
                 )

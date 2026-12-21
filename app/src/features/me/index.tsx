@@ -54,7 +54,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { radius, serifFamily, space } from '../../theme/tokens';
 import type { AppMemory, StatusCenter, UserProfile } from '../../shared/contracts';
 
-const APP_VERSION = Constants.expoConfig?.version ?? '1.3.1';
+const APP_VERSION = Constants.expoConfig?.version ?? '—';
 
 const MEMORY_CATEGORIES = ['', '偏好', '习惯', '关系', '经历', '约定'] as const;
 
@@ -725,9 +725,9 @@ export default function MeScreen() {
             <Pressable onPress={() => void saveEdit()} disabled={editSaving}>
               <View style={[styles.connBtn, { backgroundColor: theme.her, opacity: editSaving ? 0.6 : 1 }]}>
                 {editSaving ? (
-                  <ActivityIndicator color="#FFFBF4" size="small" />
+                  <ActivityIndicator color={theme.onHer} size="small" />
                 ) : (
-                  <Text style={{ color: '#FFFBF4', fontSize: 15, fontWeight: '600' }}>保存</Text>
+                  <Text style={{ color: theme.onHer, fontSize: 15, fontWeight: '600' }}>保存</Text>
                 )}
               </View>
             </Pressable>
@@ -776,9 +776,9 @@ export default function MeScreen() {
             <Pressable onPress={() => void testConnection()} disabled={connBusy}>
               <View style={[styles.connBtn, { backgroundColor: theme.her, opacity: connBusy ? 0.6 : 1 }]}>
                 {connBusy ? (
-                  <ActivityIndicator color="#FFFBF4" size="small" />
+                  <ActivityIndicator color={theme.onHer} size="small" />
                 ) : (
-                  <Text style={{ color: '#FFFBF4', fontSize: 15, fontWeight: '600' }}>连过去</Text>
+                  <Text style={{ color: theme.onHer, fontSize: 15, fontWeight: '600' }}>连过去</Text>
                 )}
               </View>
             </Pressable>
@@ -852,7 +852,6 @@ function Row({
 }
 
 const styles = StyleSheet.create({
-  header: { paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: space.md },
   profile: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -862,14 +861,6 @@ const styles = StyleSheet.create({
   },
   meAvatar: { width: 64, height: 64, borderRadius: 6 },
   aboutAvatar: { width: 46, height: 46, borderRadius: 4 },
-  meTile: {
-    width: 56,
-    height: 56,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   section: {
     marginTop: 18,
     marginBottom: 6,
@@ -881,37 +872,13 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     overflow: 'hidden',
   },
-  groupTitle: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.xs, letterSpacing: 0.4 },
-  fieldRow: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.xs },
-  fieldLabel: { marginBottom: space.xs },
-  fieldInput: {
-    borderRadius: radius.input,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    fontSize: 14,
-  },
-  saveRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-  },
-  saveBtn: {
-    height: 40,
-    paddingHorizontal: space.lg,
-    borderRadius: radius.button,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, padding: space.lg },
   miniChart: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, paddingHorizontal: space.lg, paddingTop: space.md, height: 44 },
   miniCol: { flex: 1, alignItems: 'center' },
   miniBar: { width: '70%', borderRadius: radius.sm },
   chip: {
     paddingHorizontal: space.md,
-    height: 30,
+    height: 32,
     borderRadius: radius.button,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
@@ -954,7 +921,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.input,
     borderWidth: StyleSheet.hairlineWidth,
     padding: space.md,
-    fontSize: 14,
+    fontSize: 16,
     marginTop: space.md,
     textAlignVertical: 'top',
   },
@@ -967,11 +934,11 @@ const styles = StyleSheet.create({
   editChips: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   editConfInput: {
     width: 80,
-    height: 40,
+    height: 44,
     borderRadius: radius.input,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: space.md,
-    fontSize: 14,
+    fontSize: 16,
     textAlign: 'center',
   },
   connBackdrop: { flex: 1, justifyContent: 'center', paddingHorizontal: space.xl },

@@ -552,7 +552,7 @@ export default function StorylineEditorScreen({ cid, onBack }: Props) {
 
       {/* 章节编辑弹层 */}
       <Modal visible={chapterModal !== null} animationType="fade" transparent onRequestClose={() => setChapterModal(null)}>
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
           <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
               {chapterModal?.id ? '编辑章节' : '新建章节'}
@@ -597,7 +597,7 @@ export default function StorylineEditorScreen({ cid, onBack }: Props) {
 
       {/* 节点编辑弹层 */}
       <Modal visible={nodeModal !== null} animationType="fade" transparent onRequestClose={() => setNodeModal(null)}>
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
           <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
               {nodeModal?.id ? '编辑节点' : '新建节点'}
@@ -662,7 +662,7 @@ export default function StorylineEditorScreen({ cid, onBack }: Props) {
 
       {/* 走向编辑弹层 */}
       <Modal visible={branchModal !== null} animationType="fade" transparent onRequestClose={() => setBranchModal(null)}>
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
           <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
               {branchModal?.id ? '编辑走向' : '新建走向'}
@@ -766,7 +766,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: space.sm,
   },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(45,43,39,0.42)', alignItems: 'center', justifyContent: 'center', padding: space.xl },
+  modalBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
   modalCard: { width: '100%', maxWidth: 360, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
   input: { borderRadius: radius.input, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   inputMulti: { borderRadius: radius.input, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, minHeight: 80, textAlignVertical: 'top' },

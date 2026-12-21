@@ -55,12 +55,14 @@ class SemanticMemory:
             return receipt
     def _structured_write_receipt(self, fact, category, confidence, source,
                                   user_key, topics, kwargs) -> dict:
+        cid = str(kwargs.get("character_id") or "")
         producer = getattr(self._sm, "add_fact_receipt", None)
         if callable(producer):
             return dict(producer(
                 fact, category=category, confidence=confidence, source=source,
                 user_key=user_key, topics=topics,
                 source_last_id=kwargs.get("source_last_id"),
+                character_id=cid,
             ))
         if self._accepts_user_key(self._sm.add_fact):
             try:
@@ -68,6 +70,7 @@ class SemanticMemory:
                     fact, category, confidence, source,
                     user_key=user_key, topics=topics,
                     source_last_id=kwargs.get("source_last_id"),
+                    character_id=cid,
                 )
             except TypeError:
                 fact_id = self._sm.add_fact(fact, category, confidence, source, user_key=user_key)
@@ -130,7 +133,8 @@ class SemanticMemory:
         meta = row.get("metadata") or {}
         return str(meta.get("user_key") or row.get("user_key") or "")
     def search(self, query: str, top_k: int = 5,
-               user_key: str | None = None) -> dict[str, list]:
+               user_key: str | None = None,
+               character_id: str = "") -> dict[str, list]:
         results: dict[str, list] = {"vector": [], "structured": [], "exact": []}
         try:
             raw_vec: list = []
@@ -173,18 +177,23 @@ class SemanticMemory:
                 ]
             checker = getattr(self._sm, "has_active_fact", None)
             if checker is not None and user_key is not None:
-                raw_vec = [r for r in raw_vec if checker(str(r.get("content") or ""), str(user_key))]
+                raw_vec = [
+                    r for r in raw_vec
+                    if checker(str(r.get("content") or ""), str(user_key), str(character_id or ""))
+                ]
             results["vector"] = raw_vec[:top_k]
         except Exception as e:  # noqa: BLE001
             logger.warning("Vector fact search failed: %s", e)
         try:
             if user_key is not None:
                 if self._accepts_user_key(self._sm.search_facts):
-                    structured = self._sm.search_facts(query, user_key=user_key) or []
+                    structured = self._sm.search_facts(
+                        query, user_key=user_key, character_id=str(character_id or "")
+                    ) or []
                 else:
                     structured = []
             else:
-                structured = self._sm.search_facts(query) or []
+                structured = self._sm.search_facts(query, character_id=str(character_id or "")) or []
             results["structured"] = structured
             results["exact"] = structured
         except Exception as e:  # noqa: BLE001
@@ -193,15 +202,16 @@ class SemanticMemory:
     def get_facts(self, category: str | None = None,
                   min_confidence: float = 0.0, limit: int = 50,
                   user_key: str | None = None, **kwargs) -> list[dict]:
+        cid = str(kwargs.get("character_id") or "")
         try:
             if user_key is not None and self._accepts_user_key(self._sm.get_facts):
                 raw = self._sm.get_facts(
-                    category, min_confidence, limit, user_key=user_key
+                    category, min_confidence, limit, user_key=user_key, character_id=cid
                 ) or []
             elif category is not None:
-                raw = self._sm.get_facts(category, min_confidence=min_confidence, limit=limit) or []
+                raw = self._sm.get_facts(category, min_confidence=min_confidence, limit=limit, character_id=cid) or []
             else:
-                raw = self._sm.get_facts(category, limit=limit) or []
+                raw = self._sm.get_facts(category, limit=limit, character_id=cid) or []
             out = []
             for r in raw:
                 out.append({

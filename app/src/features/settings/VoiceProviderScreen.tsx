@@ -131,18 +131,23 @@ export default function VoiceProviderScreen({ onBack }: { onBack: () => void }) 
               </View>
 
               <View style={[styles.status, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
-                <View>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>服务状态</Text>
                   <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
                     当前引擎：{status?.current_engine ?? '未设置'}
                   </Text>
                 </View>
-                <View
-                  style={[
-                    styles.dot,
-                    { backgroundColor: status?.enabled ? theme.success : theme.text3 },
-                  ]}
-                />
+                <View style={styles.dotRow}>
+                  <View
+                    style={[
+                      styles.dot,
+                      { backgroundColor: status?.enabled ? theme.success : theme.text3 },
+                    ]}
+                  />
+                  <Text style={[type.meta, { color: status?.enabled ? theme.success : theme.text3 }]}>
+                    {status?.enabled ? '运行中' : '已停用'}
+                  </Text>
+                </View>
               </View>
 
               <Pressable
@@ -169,13 +174,13 @@ export default function VoiceProviderScreen({ onBack }: { onBack: () => void }) 
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 60 },
+  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
   card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   label: { marginBottom: space.sm },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.sm },
   chip: {
     paddingHorizontal: space.md,
-    height: 30,
+    height: 32,
     borderRadius: radius.button,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
@@ -187,7 +192,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 15,
+    fontSize: 16,
   },
   status: {
     flexDirection: 'row',
@@ -198,9 +203,10 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     marginVertical: space.md,
   },
+  dotRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   dot: { width: 10, height: 10, borderRadius: 5 },
   primaryBtn: {
-    height: 42,
+    height: 44,
     borderRadius: radius.button,
     alignItems: 'center',
     justifyContent: 'center',

@@ -32,7 +32,7 @@ import {
   type CharacterTemplate,
   type TrainingStatus,
 } from '../../api/characterApi';
-import { AppBar, Screen } from '../../components/ui';
+import { AppBar, Screen, SectionLabel } from '../../components/ui';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space, touch } from '../../theme/tokens';
 import {
@@ -433,14 +433,8 @@ export function AssetsScreen({ cid, onBack, onCreated }: AssetsScreenProps) {
   );
 }
 
-function SectionLabel({ text }: { text: string }) {
-  const { theme, type } = useTheme();
-  return <Text style={[styles.section, type.meta, { color: theme.text3 }]}>{text}</Text>;
-}
-
 const styles = StyleSheet.create({
   body: { paddingHorizontal: space.lg, paddingBottom: space.huge, gap: space.sm },
-  section: { marginTop: space.xl, marginBottom: space.sm, letterSpacing: 0.6 },
   card: {
     borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,
@@ -458,5 +452,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: space.md,
   },
-  actionBtnText: { fontSize: 15, fontWeight: '600' },
+  actionBtnText: { fontSize: 16, fontWeight: '600' },
 });

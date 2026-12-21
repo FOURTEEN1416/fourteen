@@ -459,7 +459,7 @@ function Divider() {
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 60 },
+  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
   card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   actionCard: { marginTop: space.md, gap: space.sm },
   statusRow: {

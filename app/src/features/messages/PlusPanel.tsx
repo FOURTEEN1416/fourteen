@@ -30,6 +30,9 @@ import { readAsStringAsync, EncodingType } from 'expo-file-system/legacy';
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { motion, radius, space } from '../../theme/tokens';
+import { useSheetBottomPad } from '../../lib/useSheetInset';
+import { useSystemReduceMotion } from '../../lib/a11y';
+import { light as hapticLight } from '../../lib/haptics';
 
 const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 const VIDEO_MAX_BYTES = 12 * 1024 * 1024;
@@ -79,7 +82,8 @@ export function PlusPanel({
   onMediaError,
 }: PlusPanelProps) {
   const { theme, type } = useTheme();
-  const reduceMotion = useApp((s) => s.settings.reduce_motion);
+  const reduceMotion = useApp((s) => s.settings.reduce_motion) || useSystemReduceMotion();
+  const bottomPad = useSheetBottomPad();
   const slide = useRef(new Animated.Value(SLIDE_OFFSET)).current;
 
   useEffect(() => {
@@ -251,7 +255,7 @@ export function PlusPanel({
         <Animated.View
           style={[
             styles.panel,
-            { backgroundColor: theme.surface, borderTopColor: theme.line },
+            { backgroundColor: theme.surface, borderTopColor: theme.line, paddingBottom: bottomPad },
             { transform: [{ translateY: slide }] },
           ]}
         >
@@ -259,7 +263,10 @@ export function PlusPanel({
             {items.map((item) => (
               <Pressable
                 key={item.key}
-                onPress={item.onPress}
+                onPress={() => {
+                  void hapticLight();
+                  item.onPress();
+                }}
                 accessibilityRole="button"
                 accessibilityLabel={item.label}
                 style={({ pressed }) => [
@@ -290,7 +297,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
     paddingTop: space.md,
-    paddingBottom: space.lg,
     paddingHorizontal: space.sm,
   },
   grid: {

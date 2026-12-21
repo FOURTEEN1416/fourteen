@@ -113,7 +113,7 @@ export default function AboutScreen({ onBack }: { onBack: () => void }) {
                 {info?.build ? ` · 构建 ${info.build}` : ''}
               </Text>
             </View>
-            <View style={styles.divider} />
+            <View style={[styles.divider, { backgroundColor: theme.line }]} />
             <Row label="服务器时间" value={formatTime(info?.server_time)} />
             <Row label="健康详情" value="见下方" />
             <View style={styles.healthBlock}>
@@ -122,9 +122,11 @@ export default function AboutScreen({ onBack }: { onBack: () => void }) {
                 const stat = healthText(health?.[row.key]);
                 return (
                   <View key={row.key} style={styles.healthRow}>
-                    {idx > 0 ? <View style={styles.healthDivider} /> : null}
-                    <Text style={[type.body, { color: theme.text2 }]}>{row.label}</Text>
-                    <Text style={[type.body, { color: stat.ok ? theme.success : theme.danger, fontWeight: '600' }]}>
+                    {idx > 0 ? <View style={[styles.healthDivider, { backgroundColor: theme.line }]} /> : null}
+                    <Text style={[type.body, { color: theme.text2, flex: 1, minWidth: 0 }]}>{row.label}</Text>
+                    <Text
+                      style={[type.body, { color: stat.ok ? theme.success : theme.danger, fontWeight: '600', flexShrink: 0 }]}
+                    >
                       {stat.label}
                     </Text>
                   </View>
@@ -159,14 +161,14 @@ function Row({ label, value }: { label: string; value: string }) {
   const { theme, type } = useTheme();
   return (
     <View style={styles.row}>
-      <Text style={[type.meta, { color: theme.text2 }]}>{label}</Text>
-      <Text style={[type.body, { color: theme.text }]}>{value}</Text>
+      <Text style={[type.meta, { color: theme.text2, flex: 1, minWidth: 0 }]}>{label}</Text>
+      <Text style={[type.body, { color: theme.text, flexShrink: 0 }]}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 60 },
+  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
   card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   brandRow: {
     flexDirection: 'row',
@@ -175,7 +177,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingVertical: space.lg,
   },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: '#E5E2DA' },
+  divider: { height: StyleSheet.hairlineWidth },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -185,9 +187,9 @@ const styles = StyleSheet.create({
   },
   healthBlock: { paddingHorizontal: space.lg, paddingVertical: space.sm },
   healthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 40 },
-  healthDivider: { height: StyleSheet.hairlineWidth, backgroundColor: '#EDEAE2', marginVertical: 6 },
+  healthDivider: { height: StyleSheet.hairlineWidth, marginVertical: 6 },
   checkBtn: {
-    height: 42,
+    height: 44,
     borderRadius: radius.button,
     alignItems: 'center',
     justifyContent: 'center',

@@ -4,7 +4,7 @@
  * 还原微信朋友圈的关键结构：
  * - 顶部大封面（生活场景图）+ 右下角方形头像与昵称；左上返回、右上相机发表；
  *   下滑后顶栏渐变为白底 + 「朋友圈」标题。
- * - 动态全宽白底列表（无卡片、无外边距），方形头像 + #576B95 昵称 + 正文 +
+ * - 动态全宽白底列表（无卡片、无外边距），方形头像 + 链接色昵称 + 正文 +
  *   单图 + 地点 + 时间/删除 + 「···」按钮 + 灰底赞评块（赞名单 / 内联评论）。
  * - 点「···」弹出微信式深色「赞 | 评论」气泡；评论在底部输入条发送（微信绿按钮），
  *   旁边保留「让她回一句」（AI 回复）。
@@ -278,16 +278,19 @@ export default function MomentsScreen() {
     }
   };
 
-  const renderItem = ({ item }: { item: AppMoment }) => (
-    <MomentItem
-      moment={item}
-      cid={cid}
-      authorName={item.author_kind === 'user' ? myName : herName}
-      myName={myName}
-      isMe={item.author_kind === 'user'}
-      onLike={onLike}
-      onDelete={onDelete}
-    />
+  const renderItem = useCallback(
+    ({ item }: { item: AppMoment }) => (
+      <MomentItem
+        moment={item}
+        cid={cid}
+        authorName={item.author_kind === 'user' ? myName : herName}
+        myName={myName}
+        isMe={item.author_kind === 'user'}
+        onLike={onLike}
+        onDelete={onDelete}
+      />
+    ),
+    [cid, myName, herName, onLike, onDelete],
   );
 
   const coverSource =
@@ -309,7 +312,7 @@ export default function MomentsScreen() {
             {herName}
           </Text>
         </View>
-        <View style={styles.coverAvatar}>
+        <View style={[styles.coverAvatar, { backgroundColor: theme.surface }]}>
           <Avatar id={cid} name={herName} size={62} radius={4} slot="moment-cover" />
         </View>
       </View>
@@ -368,6 +371,10 @@ export default function MomentsScreen() {
         ListEmptyComponent={listEmpty}
         ListFooterComponent={footer}
         showsVerticalScrollIndicator={false}
+        initialNumToRender={8}
+        maxToRenderPerBatch={6}
+        windowSize={5}
+        removeClippedSubviews
         contentContainerStyle={styles.listContent}
         refreshControl={
           <RefreshControl
@@ -445,7 +452,7 @@ export default function MomentsScreen() {
                 },
               ]}
             >
-              <Text style={styles.publishText}>{posting ? '发表中…' : '发表'}</Text>
+              <Text style={[styles.publishText, { color: theme.accent }]}>{posting ? '发表中…' : '发表'}</Text>
             </Pressable>
           </View>
           <KeyboardAvoidingView
@@ -597,7 +604,7 @@ export default function MomentsScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  listContent: { paddingBottom: 48 },
+  listContent: { paddingBottom: 80 },
 
   coverHeader: { height: COVER_H, width: '100%', position: 'relative' },
   coverWrap: { height: COVER_H, width: '100%', overflow: 'hidden' },
@@ -620,7 +627,6 @@ const styles = StyleSheet.create({
     bottom: -26,
     padding: 2,
     borderRadius: 6,
-    backgroundColor: '#FFFDF9',
   },
 
   topBar: {
@@ -636,8 +642,8 @@ const styles = StyleSheet.create({
     zIndex: 20,
   },
   topBtn: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -678,13 +684,13 @@ const styles = StyleSheet.create({
   cancelText: { fontSize: 15.5 },
   publishBtn: {
     paddingHorizontal: 14,
-    height: 30,
+    height: 32,
     borderRadius: 4,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  publishText: { color: '#46606F', fontSize: 14.5, fontWeight: '600' },
+  publishText: { fontSize: 14.5, fontWeight: '600' },
   composeBody: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 48 },
   composeInput: {
     minHeight: 110,

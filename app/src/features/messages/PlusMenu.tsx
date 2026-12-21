@@ -20,6 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { motion, radius, shadow, space } from '../../theme/tokens';
+import { useSystemReduceMotion } from '../../lib/a11y';
 import type { PlusMenuItem } from './plusMenuConfig';
 
 export interface PlusMenuProps {
@@ -37,7 +38,7 @@ const ENTER_OFFSET = 10;
 
 export function PlusMenu({ visible, items, onClose, onSelect }: PlusMenuProps) {
   const { theme, type } = useTheme();
-  const reduceMotion = useApp((s) => s.settings.reduce_motion);
+  const reduceMotion = useApp((s) => s.settings.reduce_motion) || useSystemReduceMotion();
   const fade = useRef(new Animated.Value(0)).current;
   const slide = useRef(new Animated.Value(ENTER_OFFSET)).current;
 

@@ -369,6 +369,9 @@ export interface AppModule {
   permissions?: string[];
   execute?: 'client' | 'server' | string;
   server_action?: string;
+  engine?: string;
+  runtime?: 'server' | 'client' | string;
+  server_executable?: boolean;
 }
 
 export interface ModuleRunResult {

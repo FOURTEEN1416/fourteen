@@ -80,18 +80,33 @@ def _resolve_sm(memory: Any) -> Any:
     return getattr(memory, "structured_memory", None) or getattr(memory, "_sm", None)
 
 
-def _recent_facts(sm: Any, user_id: int | str, limit: int) -> list[str]:
-    """读取当前用户最近 N 条 active 事实，只取 fact 字段。"""
+def _recent_facts(sm: Any, user_id: int | str, limit: int,
+                  character_id: str = "") -> list[str]:
+    """读取当前用户最近 N 条 active 事实，只取 fact 字段。
+
+    带 character_id 时按角色过滤；``character_id = ''`` 的存量旧事实兼容可见。
+    """
     prefix = f"{int(user_id)}:"
+    cid = str(character_id or "").strip()
     facts: list[str] = []
     with sm.get_connection() as conn:
-        rows = conn.execute(
-            "SELECT fact FROM user_facts "
-            "WHERE status = 'active' "
-            "AND (user_key = '' OR substr(user_key, 1, ?) = ?) "
-            "ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT ?",
-            (len(prefix), prefix, int(limit)),
-        ).fetchall()
+        if cid:
+            rows = conn.execute(
+                "SELECT fact FROM user_facts "
+                "WHERE status = 'active' "
+                "AND (user_key = '' OR substr(user_key, 1, ?) = ?) "
+                "AND (character_id = ? OR character_id = '') "
+                "ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT ?",
+                (len(prefix), prefix, cid, int(limit)),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT fact FROM user_facts "
+                "WHERE status = 'active' "
+                "AND (user_key = '' OR substr(user_key, 1, ?) = ?) "
+                "ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT ?",
+                (len(prefix), prefix, int(limit)),
+            ).fetchall()
     for row in rows:
         fact = str(row["fact"] or "").strip()
         if fact:
@@ -108,9 +123,7 @@ def build_memory_block(
 ) -> str:
     """最近 N 条事实记忆摘要；无记忆时返回空串（不写「无」）。
 
-    产出一行：``【你们上次聊到】…；…；…``
-
-    ``character_id`` 预留：事实表无角色列，当前不参与库内过滤。
+    按 character_id 过滤事实；``character_id = ''`` 的存量旧事实兼容可见。
     """
     if user_id is None:
         return ""
@@ -118,7 +131,7 @@ def build_memory_block(
     if sm is None:
         return ""
     try:
-        facts = _recent_facts(sm, user_id, limit)
+        facts = _recent_facts(sm, user_id, limit, str(character_id or ""))
     except Exception:
         logger.debug("读取最近记忆失败（降级为空块）", exc_info=True)
         return ""

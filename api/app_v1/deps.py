@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import logging
+import time
 import uuid
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, TypeVar
 
 from fastapi import Depends, HTTPException, Request
@@ -28,6 +30,13 @@ from api.database import User, get_db
 logger = logging.getLogger("api.app_v1.deps")
 
 T = TypeVar("T")
+
+# ── 角色卡 / 可见列表缓存（v190 性能优化）──────────────────────────────────
+# 运行期角色卡基本不变：卡按「文件 mtime+size」失效，未变直接复用解析结果；
+# 可见列表按 owner 隔离，TTL 10s。缓存对象按只读口径使用，调用方不得改写。
+_CARD_CACHE: dict[str, tuple[int, int, Any]] = {}
+_VISIBLE_CACHE: dict[str, tuple[float, list[str]]] = {}
+_VISIBLE_TTL_SEC = 10.0
 
 
 def app_error(code: str, detail: str = "", **kwargs: Any) -> AppError:
@@ -164,9 +173,24 @@ def character_card(character_id: str) -> dict[str, Any]:
         return _builtin_default_card()
     from api.routers.character_routes import _load_character
 
+    cached = _CARD_CACHE.get(character_id)
+    stat_key: tuple[int, int] | None = None
+    try:
+        from api.routers.character_routes import _character_path
+
+        path: Path = _character_path(character_id)
+        if path.exists():
+            st = path.stat()
+            stat_key = (st.st_mtime_ns, st.st_size)
+            if cached and stat_key and cached[0] == stat_key[0] and cached[1] == stat_key[1]:
+                return cached[2]
+    except Exception:  # noqa: BLE001 —— 路径解析失败回落兜底加载
+        stat_key = None
     data = _load_character(character_id)
     if data is None:
         raise app_error(ERR_CHARACTER, retryable=False)
+    if stat_key is not None:
+        _CARD_CACHE[character_id] = (stat_key[0], stat_key[1], data)
     return data
 
 
@@ -207,11 +231,16 @@ def visible_character_ids(user: User) -> list[str]:
     if forced:
         return list(dict.fromkeys(forced))
 
+    cached = _VISIBLE_CACHE.get(owner)
+    if cached and time.monotonic() - cached[0] < _VISIBLE_TTL_SEC:
+        return list(cached[1])
+
     # 内置「十四」恒可见：没有角色卡时 App 也不能开成空世界
     out: list[str] = [BUILTIN_CHARACTER_ID]
     try:
         files = sorted(_get_characters_dir().glob("*.json"))
     except OSError:
+        _VISIBLE_CACHE[owner] = (time.monotonic(), out)
         return out
     for f in files:
         try:
@@ -227,7 +256,9 @@ def visible_character_ids(user: User) -> list[str]:
         if raw_owner not in {owner, "system"}:
             continue
         out.append(cid)
-    return list(dict.fromkeys(out))
+    ids = list(dict.fromkeys(out))
+    _VISIBLE_CACHE[owner] = (time.monotonic(), ids)
+    return ids
 
 
 

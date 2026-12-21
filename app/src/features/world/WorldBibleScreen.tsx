@@ -168,7 +168,7 @@ export default function WorldBibleScreen({ cid, onBack }: Props) {
       ) : error ? (
         <ErrorState message={error} onRetry={() => void load()} />
       ) : sorted.length === 0 ? (
-        <EmptyState title="世界书还空着" description="把她的背景、关系、规矩写进来，回答时会引用" />
+        <EmptyState title="世界书还空着" description="把她的背景、关系与规矩写进来" />
       ) : (
         <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
           {sorted.map((entry) => (
@@ -207,7 +207,7 @@ export default function WorldBibleScreen({ cid, onBack }: Props) {
       )}
 
       <Modal visible={modal !== null} animationType="fade" transparent onRequestClose={() => setModal(null)}>
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
           <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
               {modal?.id ? '编辑设定' : '新建设定'}
@@ -268,7 +268,7 @@ const styles = StyleSheet.create({
   headActions: { flexDirection: 'column', gap: space.sm, alignItems: 'center', paddingTop: space.xs },
   keyRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.xs },
   keyChip: { paddingHorizontal: space.sm, height: 24, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(45,43,39,0.42)', alignItems: 'center', justifyContent: 'center', padding: space.xl },
+  modalBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
   modalCard: { width: '100%', maxWidth: 360, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
   input: { borderRadius: radius.input, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   inputMulti: { borderRadius: radius.input, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, minHeight: 96, textAlignVertical: 'top' },

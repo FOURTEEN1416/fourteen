@@ -155,10 +155,20 @@ async def achievements(
     from api.achievement_engine import recalculate_achievements
     from api.path_security import sanitize_id
 
-    character_id = (cid or "").strip() or deps.active_character_id()
-    # 可见性守卫：他人自建角色不在本人可见名单内 → 404，不回吐其成就统计。
-    if character_id not in deps.visible_character_ids(user):
-        raise AppError(ERR_CHARACTER, "角色不存在", retryable=False)
+    visible = deps.visible_character_ids(user)
+    # 显式传了角色 id：沿用可见性守卫，非法角色仍抛 ERR_CHARACTER（404 口径不变）。
+    # 未传时只回退当前激活角色；激活为空或不在可见名单 → 空态，不抛错。
+    explicit = (cid or "").strip()
+    if explicit:
+        if explicit not in visible:
+            raise AppError(ERR_CHARACTER, "角色不存在", retryable=False)
+        character_id = explicit
+    else:
+        active = str(deps.active_character_id() or "")
+        if active and active in visible:
+            character_id = active
+        else:
+            return {"character_id": "", "items": [], "unlocked_count": 0, "total": 0}
     items = await recalculate_achievements(db, sanitize_id(character_id))
     unlocked = sum(1 for i in items if i["unlocked"])
     return {

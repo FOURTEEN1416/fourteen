@@ -513,7 +513,7 @@ export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) 
 
       {/* 来源编辑弹层 */}
       <Modal visible={editSource !== null} animationType="fade" transparent onRequestClose={() => setEditSource(null)}>
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
           <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>编辑来源</Text>
             <TextInput
@@ -607,7 +607,7 @@ function Divider() {
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 60 },
+  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
   card: { marginTop: space.lg, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
   cardTitle: { letterSpacing: 0.4 },
   sectionTitle: { marginTop: space.xl, marginBottom: space.sm, marginLeft: space.xs },
@@ -625,26 +625,27 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 15,
+    minHeight: 44,
+    fontSize: 16,
   },
   inputMulti: {
     borderRadius: radius.input ?? 8,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 15,
+    fontSize: 16,
     minHeight: 96,
     textAlignVertical: 'top',
   },
   actionBtn: {
-    height: 42,
+    height: 44,
     borderRadius: radius.button,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   crawlActions: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  cancelBtn: { height: 42, paddingHorizontal: space.md, alignItems: 'center', justifyContent: 'center' },
+  cancelBtn: { height: 44, paddingHorizontal: space.md, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', gap: space.md, paddingVertical: 12 },
   rowActions: { flexDirection: 'column', gap: space.md, alignItems: 'center', paddingTop: space.xs },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
@@ -661,11 +662,11 @@ const styles = StyleSheet.create({
   chunkBox: { marginTop: space.sm, gap: space.sm, padding: space.md, borderRadius: radius.sm },
   chunkItem: { gap: 2 },
   divider: { height: StyleSheet.hairlineWidth },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(45,43,39,0.42)', alignItems: 'center', justifyContent: 'center', padding: space.xl },
+  modalBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
   modalCard: { width: '100%', maxWidth: 360, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
   modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.md },
   modalBtn: {
-    height: 40,
+    height: 44,
     paddingHorizontal: space.lg,
     borderRadius: radius.button,
     borderWidth: 1,

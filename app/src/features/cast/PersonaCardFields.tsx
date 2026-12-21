@@ -298,7 +298,7 @@ function ListEditor({
             placeholder={placeholder}
             placeholderTextColor={theme.text3}
             autoCapitalize="none"
-            style={[styles.listInput, { color: theme.text, borderColor: theme.line, minHeight: 42 }]}
+            style={[styles.listInput, { color: theme.text, borderColor: theme.line, minHeight: 44 }]}
           />
           <Pressable
             onPress={() => onRemove(index)}
@@ -330,7 +330,7 @@ const styles = StyleSheet.create({
   },
   rowInput: { flex: 1, fontSize: 16, paddingVertical: 4, textAlign: 'right' },
   tallRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingVertical: space.xs },
-  tallInput: { flex: 1, fontSize: 15, lineHeight: 21, textAlignVertical: 'top', paddingVertical: 0 },
+  tallInput: { flex: 1, fontSize: 16, lineHeight: 23, textAlignVertical: 'top', paddingVertical: 0 },
   listBlock: { gap: space.sm, paddingVertical: space.xs },
   listLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
@@ -339,8 +339,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.input,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: space.md,
-    fontSize: 15,
-    lineHeight: 21,
+    fontSize: 16,
+    lineHeight: 23,
     textAlignVertical: 'top',
   },
   saveBtn: {
@@ -350,5 +350,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: space.sm,
   },
-  saveBtnText: { fontSize: 15, fontWeight: '600' },
+  saveBtnText: { fontSize: 16, fontWeight: '600' },
 });

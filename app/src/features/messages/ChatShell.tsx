@@ -1472,6 +1472,9 @@ export default function ChatShell({
             onRetry={handleQueuedRetry}
             footer={kind === 'multi' ? multiFooter : undefined}
             highlightId={highlightId}
+            selectMode={selectMode}
+            selectedIds={selectedIds}
+            onToggleSelect={toggleSelect}
           />
         )}
 

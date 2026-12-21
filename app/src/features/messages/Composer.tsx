@@ -26,7 +26,7 @@ import {
 import { readAsStringAsync, EncodingType } from 'expo-file-system/legacy';
 
 import { useTheme } from '../../theme/ThemeProvider';
-import { cover, radius, rowH, space, touch } from '../../theme/tokens';
+import { cover, FONT_SCALE_CAP, radius, space, touch } from '../../theme/tokens';
 import { success as hapticSuccess } from '../../lib/haptics';
 import { clearThreadSyncTimer, fetchServerThreads, queueThreadSync } from '../../lib/syncPrefs';
 import { AtPicker, mentionTag, type AtMember } from './AtPicker';
@@ -289,7 +289,7 @@ export function Composer({
       {recording ? (
         <View style={styles.row}>
           <View style={[styles.recBar, { borderColor: theme.line, backgroundColor: theme.surface2 }]}>
-            <View style={styles.recDot} />
+            <View style={[styles.recDot, { backgroundColor: theme.danger }]} />
             <Text style={[type.meta, styles.recTime, { color: theme.text }]}>{seconds}″</Text>
             <Pressable
               onPress={() => void stopRecording(false)}
@@ -365,6 +365,7 @@ export function Composer({
               multiline
               numberOfLines={1}
               textAlignVertical="center"
+              maxFontSizeMultiplier={FONT_SCALE_CAP}
               style={[
                 styles.input,
                 { color: theme.text, lineHeight: LINE_HEIGHT },
@@ -469,7 +470,6 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#E5484D',
   },
   recTime: { fontSize: 15, fontWeight: '600', minWidth: 34 },
   recAction: {
@@ -480,7 +480,7 @@ const styles = StyleSheet.create({
   },
   inputWrap: {
     flex: 1,
-    borderRadius: 4,
+    borderRadius: radius.input,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 10,
     paddingVertical: INPUT_VERTICAL_PAD,
@@ -488,14 +488,13 @@ const styles = StyleSheet.create({
   },
   input: { fontSize: 16, padding: 0 },
   send: {
-    height: 36,
+    height: touch.min,
     minWidth: 54,
-    borderRadius: 4,
+    borderRadius: radius.input,
     borderWidth: 1,
     paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 2,
   },
   sendText: { fontSize: 15, fontWeight: '600' },
 });

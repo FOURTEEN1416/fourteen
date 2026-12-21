@@ -29,6 +29,7 @@ import { getStickers } from '../../api/appApi';
 import type { StickerItem } from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
+import { useSheetBottomPad } from '../../lib/useSheetInset';
 import { stickerSource } from './model';
 import {
   addCustomSticker,
@@ -110,6 +111,7 @@ export function EmojiPanel({ visible, onClose, onPick }: EmojiPanelProps) {
   const [customs, setCustoms] = useState<CustomSticker[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const bottomPad = useSheetBottomPad();
 
   useEffect(() => {
     if (!visible) return;
@@ -180,7 +182,7 @@ export function EmojiPanel({ visible, onClose, onPick }: EmojiPanelProps) {
         <View
           style={[
             styles.panel,
-            { backgroundColor: theme.surface, borderTopColor: theme.line },
+            { backgroundColor: theme.surface, borderTopColor: theme.line, paddingBottom: bottomPad },
           ]}
         >
           <Text style={[type.title, { color: theme.text, fontSize: 16, marginBottom: space.sm }]}>
@@ -278,7 +280,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
     paddingTop: space.md,
-    paddingBottom: space.lg,
     paddingHorizontal: space.sm,
   },
   grid: {

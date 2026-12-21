@@ -90,8 +90,12 @@ export default function InsightsScreen({ onBack }: { onBack: () => void }) {
               </Text>
             ) : (
               <View style={styles.chartWrap}>
+                <View style={[styles.baseline, { backgroundColor: theme.line }]} />
                 {trend.map((point) => (
                   <View key={point.day} style={styles.barCol}>
+                    <Text style={[type.meta, { color: point.value >= 0 ? theme.accent : theme.danger, fontSize: 10 }]} numberOfLines={1}>
+                      {point.value}
+                    </Text>
                     <View
                       style={[
                         styles.bar,
@@ -178,15 +182,16 @@ const styles = StyleSheet.create({
   dayRow: { flexDirection: 'row', gap: space.sm },
   dayChip: {
     paddingHorizontal: space.md,
-    height: 30,
+    height: 32,
     borderRadius: radius.button,
     borderWidth: StyleSheet.hairlineWidth,
     textAlign: 'center',
-    lineHeight: 30,
+    lineHeight: 32,
   },
-  chartWrap: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginTop: space.md },
-  barCol: { flex: 1, alignItems: 'center', gap: 6 },
-  bar: { width: '70%', borderRadius: radius.sm },
+  chartWrap: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginTop: space.md, height: CHART_H },
+  baseline: { position: 'absolute', left: 0, right: 0, bottom: 0, height: StyleSheet.hairlineWidth },
+  barCol: { flex: 1, alignItems: 'center', gap: 4, },
+  bar: { width: '70%', borderRadius: radius.sm, minHeight: 4 },
   traitRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.xs },
   traitTrack: { height: 6, borderRadius: radius.pill, overflow: 'hidden' },
   traitFill: { height: '100%', borderRadius: radius.pill },

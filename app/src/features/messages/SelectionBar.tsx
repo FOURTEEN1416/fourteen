@@ -9,6 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space, touch } from '../../theme/tokens';
+import { light as hapticLight } from '../../lib/haptics';
 
 interface SelectionBarProps {
   count: number;
@@ -23,7 +24,15 @@ export function SelectionBar({ count, onForward, onDelete, onFavorite, onCancel 
 
   return (
     <View style={[styles.bar, { backgroundColor: theme.surfaceRaised, borderBottomColor: theme.hair }]}>
-      <Pressable onPress={onCancel} hitSlop={8} accessibilityRole="button" accessibilityLabel="退出多选">
+      <Pressable
+        onPress={() => {
+          void hapticLight();
+          onCancel();
+        }}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="退出多选"
+      >
         <Ionicons name="close" size={22} color={theme.text} />
       </Pressable>
 
@@ -31,7 +40,10 @@ export function SelectionBar({ count, onForward, onDelete, onFavorite, onCancel 
 
       <View style={styles.actions}>
         <Pressable
-          onPress={onForward}
+          onPress={() => {
+            void hapticLight();
+            onForward();
+          }}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="批量转发"
@@ -42,7 +54,10 @@ export function SelectionBar({ count, onForward, onDelete, onFavorite, onCancel 
         </Pressable>
 
         <Pressable
-          onPress={onFavorite}
+          onPress={() => {
+            void hapticLight();
+            onFavorite();
+          }}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="批量收藏"
@@ -53,7 +68,10 @@ export function SelectionBar({ count, onForward, onDelete, onFavorite, onCancel 
         </Pressable>
 
         <Pressable
-          onPress={onDelete}
+          onPress={() => {
+            void hapticLight();
+            onDelete();
+          }}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="批量删除"

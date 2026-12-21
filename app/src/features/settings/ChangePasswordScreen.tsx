@@ -17,6 +17,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 
 import { changePassword } from '../../api/accountApi';
 import { AppBar, Screen } from '../../components/ui';
@@ -136,37 +137,56 @@ function Field({
   labelText: string;
 }) {
   const { theme, type } = useTheme();
+  const [show, setShow] = useState(false);
+  const hidden = secure && !show;
   return (
     <View style={styles.fieldRow}>
       <Text style={[type.meta, { color: theme.text2, marginBottom: space.xs }]}>{label}</Text>
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={theme.text3}
-        secureTextEntry={secure}
-        autoCapitalize="none"
-        style={[styles.input, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
-        accessibilityLabel={labelText}
-      />
+      <View style={[styles.inputRow, { borderColor: theme.line, backgroundColor: theme.surface2 }]}>
+        <TextInput
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor={theme.text3}
+          secureTextEntry={hidden}
+          autoCapitalize="none"
+          style={[styles.input, { color: theme.text }]}
+          accessibilityLabel={labelText}
+        />
+        <Pressable
+          onPress={() => setShow((v) => !v)}
+          accessibilityRole="button"
+          accessibilityLabel={hidden ? '显示密码' : '隐藏密码'}
+          hitSlop={space.sm}
+        >
+          <Ionicons name={hidden ? 'eye-outline' : 'eye-off-outline'} size={18} color={theme.text3} />
+        </Pressable>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 60 },
+  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
   card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   fieldRow: { paddingVertical: space.sm, paddingHorizontal: space.lg },
-  input: {
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    minHeight: 44,
     borderRadius: radius.input ?? 8,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 12,
+  },
+  input: {
+    flex: 1,
     paddingVertical: 10,
-    fontSize: 15,
+    fontSize: 16,
   },
   footer: { paddingHorizontal: space.lg, paddingVertical: space.md },
   primaryBtn: {
-    height: 42,
+    height: 44,
     borderRadius: radius.button,
     alignItems: 'center',
     justifyContent: 'center',

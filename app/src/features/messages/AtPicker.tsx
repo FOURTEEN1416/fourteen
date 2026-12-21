@@ -23,6 +23,7 @@ import {
 import { PortraitAvatar } from './PortraitAvatar';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
+import { useSheetBottomPad } from '../../lib/useSheetInset';
 
 /** 被提到的成员（character_id 与群成员口径一致） */
 export interface AtMember {
@@ -57,6 +58,7 @@ export interface AtPickerProps {
 export function AtPicker({ visible, members, onPick, onClose }: AtPickerProps) {
   const { theme, type } = useTheme();
   const [query, setQuery] = useState('');
+  const bottomPad = useSheetBottomPad();
 
   // 每次打开重置搜索词，避免上一次输入残留。
   useEffect(() => {
@@ -71,7 +73,7 @@ export function AtPicker({ visible, members, onPick, onClose }: AtPickerProps) {
         <View
           style={[
             styles.panel,
-            { backgroundColor: theme.surface, borderTopColor: theme.line },
+            { backgroundColor: theme.surface, borderTopColor: theme.line, paddingBottom: bottomPad },
           ]}
         >
           <TextInput
@@ -124,7 +126,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
     paddingTop: space.md,
-    paddingBottom: space.lg,
     paddingHorizontal: space.md,
     maxHeight: '70%',
   },

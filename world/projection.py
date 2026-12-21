@@ -6,6 +6,8 @@ DTO 字段逐字对齐 02-app-v1-rest.md §2.6–2.10。
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -15,6 +17,32 @@ from world.models import RelationEdge, WorldEvent
 
 _BEIJING = timezone(timedelta(hours=8))
 _TS_FMT = "%Y-%m-%d %H:%M:%S"
+
+# 投影快照短 TTL 缓存（v190 性能优化）：App 打开世界页会连续拉 now/life/关系网，
+# 旧实现每次都重连库 + 多表重读。缓存按 (视图, 用户, 角色) 存快照，TTL 2s；
+# 世界写入（事件追加 / 离线结算 / 用户消息）由服务层调 invalidate_world 清对应
+# 角色缓存。语义边界：TTL 内读到的世界状态最多滞后 2s（now 时间戳同理），
+# 对只读视图可接受；写后即清，不会读到旧状态。
+_PROJ_CACHE: dict[str, tuple[float, Any]] = {}
+_PROJ_TTL_SEC = 2.0
+
+
+def invalidate_world(user_id: int, character_id: str) -> None:
+    """世界写入后清空该 (用户, 角色) 的投影缓存。"""
+    for key in list(_PROJ_CACHE):
+        parts = key.split("|")
+        if len(parts) >= 3 and parts[1] == str(user_id) and parts[2] == str(character_id):
+            _PROJ_CACHE.pop(key, None)
+
+
+def _cached(view: str, user_id: int, character_id: str, producer: Callable[[], Any]) -> Any:
+    key = f"{view}|{user_id}|{character_id}"
+    hit = _PROJ_CACHE.get(key)
+    if hit and time.monotonic() - hit[0] < _PROJ_TTL_SEC:
+        return hit[1]
+    payload = producer()
+    _PROJ_CACHE[key] = (time.monotonic(), payload)
+    return payload
 
 
 def _session_key(user_id: int, character_id: str) -> str:
@@ -58,7 +86,11 @@ def _plan_for(user_id: int, character_id: str) -> dict[str, Any] | None:
 
 
 def now_view(user_id: int, character_id: str, now: int | None = None) -> dict[str, Any]:
-    """§2.6 此刻视图。"""
+    """§2.6 此刻视图（TTL 缓存快照）。"""
+    return _cached("now", user_id, character_id, lambda: _now_view(user_id, character_id, now))
+
+
+def _now_view(user_id: int, character_id: str, now: int | None = None) -> dict[str, Any]:
     now = int(now) if now is not None else ledger.epoch_now()
     state_obj = state_mod.load_state(user_id, character_id)
 
@@ -103,7 +135,11 @@ def now_view(user_id: int, character_id: str, now: int | None = None) -> dict[st
 
 
 def life_view(user_id: int, character_id: str) -> dict[str, Any]:
-    """§2.7 生活线：章节 beats + 今天 + 明天。"""
+    """§2.7 生活线（TTL 缓存快照）。"""
+    return _cached("life", user_id, character_id, lambda: _life_view(user_id, character_id))
+
+
+def _life_view(user_id: int, character_id: str) -> dict[str, Any]:
     now = ledger.epoch_now()
     week_ago = now - 7 * 86400
     recent = ledger.recent_events(user_id, character_id, limit=100)
@@ -176,7 +212,11 @@ def _seed_cast_edges(user_id: int, character_id: str) -> list[RelationEdge]:
 
 
 def relation_web(user_id: int, character_id: str) -> dict[str, Any]:
-    """§2.8 关系网：节点 + 双向有向边。"""
+    """§2.8 关系网（TTL 缓存快照）。"""
+    return _cached("relation", user_id, character_id, lambda: _relation_web(user_id, character_id))
+
+
+def _relation_web(user_id: int, character_id: str) -> dict[str, Any]:
     edges = relations.load_edges(user_id)
     if not edges:
         edges = _seed_cast_edges(user_id, character_id)

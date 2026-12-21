@@ -340,13 +340,13 @@ function Divider() {
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 60 },
+  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
   section: { marginTop: space.lg, marginBottom: space.sm, paddingHorizontal: space.xs, letterSpacing: 0.2 },
   card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 50,
+    minHeight: 52,
     paddingHorizontal: space.lg,
     paddingVertical: 10,
   },
@@ -355,7 +355,7 @@ const styles = StyleSheet.create({
   chipRow: { flexDirection: 'row', gap: space.sm, paddingHorizontal: space.xs },
   chip: {
     paddingHorizontal: space.md,
-    height: 30,
+    height: 32,
     borderRadius: radius.button,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',

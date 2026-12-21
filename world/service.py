@@ -102,6 +102,7 @@ def append_event(
             ts=ts,
         )
         _run_pipeline(conn, user_id, event)
+    projection.invalidate_world(user_id, event.character_id or "")
     return event
 
 
@@ -110,8 +111,13 @@ def apply_user_message(
     character_id: str,
     text: str,
     ts: int | None = None,
+    turn_id: str | None = None,
 ) -> WorldEvent:
-    """把一条用户消息落成账本事件，并推进话题状态机。"""
+    """把一条用户消息落成账本事件，并推进话题状态机。
+
+    ``turn_id`` 透传给话题状态机做同轮去重：编排器回写链以同一 turn_id 调用时，
+    话题更新命中 replay 不再重复计数；缺省用账本事件 id（兼容旧调用方）。
+    """
     text = str(text or "").strip()
     if not text:
         raise ValueError("用户消息不能为空")
@@ -152,15 +158,35 @@ def apply_user_message(
         character_id,
         user_message=text,
         assistant_reply="",
-        turn_id=event.id,
+        turn_id=turn_id or event.id,
         now=_topic_now(event.ts),
     )
+    projection.invalidate_world(user_id, character_id)
     return event
 
 
 def settle(user_id: int, character_id: str, now: int | None = None) -> list[WorldEvent]:
     """离线结算：补齐上次事件到现在的世界事件（幂等）。"""
-    return clock.settle(user_id, character_id, now=now)
+    events = clock.settle(user_id, character_id, now=now)
+    projection.invalidate_world(user_id, character_id)
+    return events
+
+
+def settle_all_active(now: int | None = None) -> dict[str, Any]:
+    """后台批量结算账本里出现过的全部角色；逐对幂等，单对失败不拖垮整批。
+
+    由调度器按周期调用（对齐调度器单例锁口径，仅 master worker 注册周期任务）；
+    App 显式 settle 端点仍是兜底入口。返回覆盖对数 / 生成事件数 / 失败清单。
+    """
+    pairs = ledger.distinct_pairs()
+    generated = 0
+    errors: list[str] = []
+    for user_id, character_id in pairs:
+        try:
+            generated += len(settle(user_id, character_id, now=now))
+        except Exception as exc:  # noqa: BLE001 —— 单对结算失败不阻断其余
+            errors.append(f"{user_id}:{character_id}:{exc}")
+    return {"pairs": len(pairs), "generated": generated, "errors": errors}
 
 
 # ── 读操作 ────────────────────────────────────────────────────────

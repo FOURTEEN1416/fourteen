@@ -104,6 +104,7 @@ class StructuredMemory:
                     category TEXT NOT NULL DEFAULT 'general',
                     confidence REAL NOT NULL DEFAULT 0.5,
                     source TEXT DEFAULT '',
+                    character_id TEXT NOT NULL DEFAULT '',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
@@ -321,6 +322,13 @@ class StructuredMemory:
             "CREATE INDEX IF NOT EXISTS idx_chat_session_character "
             "ON chat_history(session_id, character_id, id)"
         )
+        # 线程 / 全局搜索按 character_id 等值 + session_id 前缀过滤，
+        # 前置 character_id 的复合索引让两边都能走索引 seek（旧索引首列 session_id
+        # 在等值 + 前缀混合过滤时容易退化为全表扫）。
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_chat_char_session "
+            "ON chat_history(character_id, session_id, id)"
+        )
     def _migrate_user_facts_columns(self, conn) -> None:
         existing = {
             row["name"] for row in conn.execute("PRAGMA table_info(user_facts)").fetchall()
@@ -331,6 +339,7 @@ class StructuredMemory:
             "status": "ALTER TABLE user_facts ADD COLUMN status TEXT NOT NULL DEFAULT 'active'",
             "topics": "ALTER TABLE user_facts ADD COLUMN topics TEXT NOT NULL DEFAULT ''",
             "last_seen_at": "ALTER TABLE user_facts ADD COLUMN last_seen_at TEXT",
+            "character_id": "ALTER TABLE user_facts ADD COLUMN character_id TEXT NOT NULL DEFAULT ''",
         }
         for column, ddl in migrations.items():
             if column not in existing:
@@ -338,6 +347,10 @@ class StructuredMemory:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_user_facts_user_key "
             "ON user_facts(user_key, status, confidence)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_user_facts_character "
+            "ON user_facts(character_id, status, confidence)"
         )
         conn.execute(
             """CREATE TABLE IF NOT EXISTS memory_recycle_bin (
@@ -370,7 +383,8 @@ class StructuredMemory:
             batch = [dict(r) for r in rows]
             cursor = int(batch[-1]["id"])
             yield batch
-    def get_facts_by_ids(self, fact_ids: list[int], user_key: str | None = None) -> list[dict[str, Any]]:
+    def get_facts_by_ids(self, fact_ids: list[int], user_key: str | None = None,
+                         character_id: str = "") -> list[dict[str, Any]]:
         ids = [int(i) for i in fact_ids or [] if i is not None]
         if not ids:
             return []
@@ -385,6 +399,9 @@ class StructuredMemory:
             else:
                 clauses.append(f"user_key IN ({','.join('?' for _ in keys)})")
                 params.extend(keys)
+        if str(character_id or "").strip():
+            clauses.append("(character_id = ? OR character_id = '')")
+            params.append(str(character_id).strip())
         with self._conn() as conn:
             rows = conn.execute(
                 "SELECT * FROM user_facts WHERE " + " AND ".join(clauses)
@@ -650,10 +667,12 @@ class StructuredMemory:
     def add_fact(self, fact: str, category: str = "general",
                  confidence: float = 0.5, source: str = "",
                  user_key: str = "", topics: str | list[str] | None = None,
-                 source_last_id: int | None = None) -> int:
+                 source_last_id: int | None = None,
+                 character_id: str = "") -> int:
         receipt = self.add_fact_receipt(
             fact, category=category, confidence=confidence, source=source,
             user_key=user_key, topics=topics, source_last_id=source_last_id,
+            character_id=character_id,
         )
         action = receipt.get("action")
         if action == "skipped_deleted_source":
@@ -664,15 +683,18 @@ class StructuredMemory:
     def add_fact_receipt(self, fact: str, category: str = "general",
                          confidence: float = 0.5, source: str = "",
                          user_key: str = "", topics: str | list[str] | None = None,
-                         source_last_id: int | None = None) -> dict[str, Any]:
+                         source_last_id: int | None = None,
+                         character_id: str = "") -> dict[str, Any]:
         topics_text = (
             ",".join(str(t).strip() for t in topics if str(t).strip())
             if isinstance(topics, (list, tuple))
             else str(topics or "")
         )
         fact = str(fact or "").strip()
+        cid = str(character_id or "").strip()
         base = {
             "user_key": user_key or "",
+            "character_id": cid,
             "source_last_id": source_last_id,
         }
         if not fact:
@@ -683,12 +705,15 @@ class StructuredMemory:
             group_keys = self.identity_keys(str(user_key or ""))
             ph = ",".join("?" for _ in group_keys)
             rows = conn.execute(
-                f"SELECT id, fact, confidence, access_count, category, topics, user_key FROM user_facts "  # noqa: S608
+                f"SELECT id, fact, confidence, access_count, category, topics, user_key, character_id FROM user_facts "  # noqa: S608
                 f"WHERE user_key IN ({ph}) AND status = 'active'",
                 tuple(group_keys),
             ).fetchall()
             for row in rows:
                 existing = dict(row)
+                # 角色隔离：不同角色的同名事实不互相 reinforce；legacy 空角色行保持可见兼容。
+                if cid and str(existing.get("character_id") or "") and existing["character_id"] != cid:
+                    continue
                 if self.facts_near_duplicate(fact, existing.get("fact") or ""):
                     new_conf = max(float(existing.get("confidence") or 0.0), float(confidence))
                     merged_topics = existing.get("topics") or ""
@@ -711,9 +736,9 @@ class StructuredMemory:
                     return {**base, "fact_id": int(existing["id"]), "action": "reinforced"}
             cursor = conn.execute(
                 "INSERT INTO user_facts "
-                "(fact, category, confidence, source, user_key, access_count, status, topics, last_seen_at) "
-                "VALUES (?, ?, ?, ?, ?, 0, 'active', ?, CURRENT_TIMESTAMP)",
-                (fact, category, confidence, source, user_key or "", topics_text),
+                "(fact, category, confidence, source, user_key, access_count, status, topics, last_seen_at, character_id) "
+                "VALUES (?, ?, ?, ?, ?, 0, 'active', ?, CURRENT_TIMESTAMP, ?)",
+                (fact, category, confidence, source, user_key or "", topics_text, cid),
             )
             conn.commit()
             return {**base, "fact_id": int(cursor.lastrowid), "action": "inserted"}
@@ -721,10 +746,14 @@ class StructuredMemory:
                   min_confidence: float = 0.0,
                   limit: int = 50,
                   user_key: str | None = None,
-                  include_legacy: bool = False, owner_prefix: str | None = None) -> list[dict[str, Any]]:
+                  include_legacy: bool = False, owner_prefix: str | None = None,
+                  character_id: str = "") -> list[dict[str, Any]]:
         with self._conn() as conn:
             clauses = ["status = 'active'", "confidence >= ?"]
             params: list[Any] = [min_confidence]
+            if str(character_id or "").strip():
+                clauses.append("(character_id = ? OR character_id = '')")
+                params.append(str(character_id).strip())
             if user_key is not None:
                 keys = self.identity_keys(str(user_key))
                 if include_legacy:
@@ -749,13 +778,20 @@ class StructuredMemory:
             rows = conn.execute(sql, params).fetchall()
             return self._dedup_identity_equivalents([dict(r) for r in rows])
     def search_facts(self, keyword: str, user_key: str | None = None,
-                     include_legacy: bool = False) -> list[dict[str, Any]]:
+                     include_legacy: bool = False,
+                     character_id: str = "") -> list[dict[str, Any]]:
         with self._conn() as conn:
             group_keys = (
                 self.identity_keys(str(user_key)) if user_key is not None else None
             )
             key_sql = ""
             key_params: list[Any] = []
+            cid = str(character_id or "").strip()
+            cid_sql = ""
+            cid_params: list[Any] = []
+            if cid:
+                cid_sql = " AND (f.character_id = ? OR f.character_id = '')"
+                cid_params = [cid]
             if group_keys is not None:
                 keys = list(
                     dict.fromkeys([*group_keys, ""]) if include_legacy else group_keys
@@ -776,6 +812,7 @@ class StructuredMemory:
                 return [
                     r for r in out
                     if r.get("status", "active") == "active" and r.get("user_key", "") in allowed
+                    and (not cid or str(r.get("character_id") or "") in ("", cid))
                 ]
             try:
                 rows = conn.execute(
@@ -783,10 +820,11 @@ class StructuredMemory:
                        JOIN user_facts_fts fts ON f.id = fts.rowid
                        WHERE user_facts_fts MATCH ? AND f.status = 'active'"""
                     + key_sql.replace("user_key", "f.user_key")
+                    + cid_sql
                     + """
                        ORDER BY rank
                        LIMIT 20""",
-                    (keyword, *key_params),
+                    (keyword, *key_params, *cid_params),
                 ).fetchall()
                 filtered = self._dedup_identity_equivalents(_filter(rows))
                 if filtered:
@@ -796,8 +834,9 @@ class StructuredMemory:
             rows = conn.execute(
                 "SELECT * FROM user_facts WHERE fact LIKE ? AND status = 'active'"
                 + key_sql
+                + cid_sql.replace("f.character_id", "character_id")
                 + " ORDER BY confidence DESC LIMIT 20",
-                (f"%{keyword}%", *key_params),
+                (f"%{keyword}%", *key_params, *cid_params),
             ).fetchall()
             return self._dedup_identity_equivalents(_filter(rows))
     def is_deleted_source(self, text: str, user_key: str, source_last_id: int) -> bool:
@@ -809,16 +848,22 @@ class StructuredMemory:
                 tuple(keys),
             ).fetchall()
             return any(source_last_id <= row["through_chat_id"] and self.facts_near_duplicate(text, row["fact"]) for row in rows)
-    def has_active_fact(self, text: str, user_key: str) -> bool:
-        return self.find_active_fact_id(text, user_key) is not None
-    def find_active_fact_id(self, text: str, user_key: str) -> int | None:
+    def has_active_fact(self, text: str, user_key: str,
+                        character_id: str = "") -> bool:
+        return self.find_active_fact_id(text, user_key, character_id) is not None
+    def find_active_fact_id(self, text: str, user_key: str,
+                            character_id: str = "") -> int | None:
         keys = self.identity_keys(str(user_key or ""))
+        cid = str(character_id or "").strip()
         with self._conn() as conn:
             ph = ",".join("?" for _ in keys)
+            cid_clause = " AND (character_id = ? OR character_id = '')" if cid else ""
+            cid_params = [cid] if cid else []
             row = conn.execute(
                 f"SELECT id FROM user_facts WHERE user_key IN ({ph}) AND fact=? AND status='active' "  # noqa: S608
-                "ORDER BY id DESC LIMIT 1",
-                (*keys, text),
+                + cid_clause
+                + " ORDER BY id DESC LIMIT 1",
+                (*keys, text, *cid_params),
             ).fetchone()
             return None if row is None else int(row["id"])
     def has_reflection(self, text: str, session_id: str, character_id: str = "") -> bool:
@@ -948,8 +993,8 @@ class StructuredMemory:
                     conn.commit()
                     return int(existing["id"])
             cur = conn.execute(
-                "INSERT INTO user_facts (fact, category, confidence, source, user_key, access_count, status) "
-                "VALUES (?, ?, ?, ?, ?, ?, 'active')",
+                "INSERT INTO user_facts (fact, category, confidence, source, user_key, access_count, status, character_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'active', ?)",
                 (
                     fact_text,
                     data.get("category", "general"),
@@ -957,6 +1002,7 @@ class StructuredMemory:
                     data.get("source", ""),
                     fact_user_key,
                     int(data.get("access_count", 0) or 0),
+                    str(data.get("character_id") or ""),
                 ),
             )
             conn.execute(

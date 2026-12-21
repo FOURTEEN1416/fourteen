@@ -31,6 +31,7 @@ import { bindDevice, configureHandler, syncUnreadBadge, unbindDevice } from './l
 import { PortraitProvider } from './lib/portrait';
 import { pullAndMergeAvatars, pullAndMergePrefs } from './lib/syncPrefs';
 import { Routes } from './navigation/routes';
+import { PetOverlay } from './features/pet/PetOverlay';
 import { useApp, type SessionStatus } from './store/appStore';
 import { ThemeProvider, useTheme } from './theme/ThemeProvider';
 
@@ -106,6 +107,7 @@ function Shell() {
       ) : null}
       <LockGate status={status}>
         <Routes status={status} />
+        {(status === 'ready' || status === 'offline') ? <PetOverlay /> : null}
       </LockGate>
     </View>
   );

@@ -43,6 +43,10 @@ interface MessageBubbleProps {
   showName: boolean;
   /** 同组最后一条（控制尾巴与间距） */
   tail: boolean;
+  /** 多选态：该消息是否被选中。 */
+  selected?: boolean;
+  /** 多选态点按切换选中（非多选态不调用）。 */
+  onToggleSelect?: () => void;
   onLongPress: (msg: ChatMessage) => void;
   onRetry: (msg: ChatMessage) => void;
 }
@@ -55,16 +59,27 @@ function formatDuration(durationMs: number): string {
   return `${sec}″`;
 }
 
-export function MessageBubble({
+function MessageBubbleImpl({
   kind,
   msg,
   showName,
   tail,
+  selected = false,
+  onToggleSelect,
   onLongPress,
   onRetry,
 }: MessageBubbleProps) {
   const { theme, type } = useTheme();
   const mine = msg.sender === 'user';
+  const selectable = Boolean(onToggleSelect);
+
+  /** 多选态勾选圈：叠在气泡角上，不挪动头像与气泡位置。 */
+  const renderSelectBadge = () =>
+    selected ? (
+      <View style={[styles.selectBadge, { backgroundColor: theme.accent, borderColor: theme.surface }]}>
+        <Ionicons name="checkmark" size={13} color={theme.onAccent} />
+      </View>
+    ) : null;
 
   const [playing, setPlaying] = useState(false);
   const [imagePreview, setImagePreview] = useState<MediaSource | null>(null);
@@ -148,10 +163,16 @@ export function MessageBubble({
       <View style={[styles.quote, { borderColor: theme.line, backgroundColor: theme.surface2 }]}>
         <View style={[styles.quoteBar, { backgroundColor: theme.her }]} />
         <View style={styles.quoteBody}>
-          <Text style={[type.meta, { color: theme.her, fontSize: 11.5 }]} numberOfLines={1}>
+          <Text
+            style={[type.meta, { color: theme.her, fontSize: 11.5, flexShrink: 1, minWidth: 0 }]}
+            numberOfLines={1}
+          >
             {msg.replySnippet.sender}
           </Text>
-          <Text style={[type.meta, { color: theme.text2, fontSize: 12 }]} numberOfLines={1}>
+          <Text
+            style={[type.meta, { color: theme.text2, fontSize: 12, flexShrink: 1, minWidth: 0 }]}
+            numberOfLines={1}
+          >
             {msg.replySnippet.text}
           </Text>
         </View>
@@ -233,10 +254,12 @@ export function MessageBubble({
           {renderQuote()}
           <Pressable
             onLongPress={() => onLongPress(msg)}
+            onPress={onToggleSelect}
             delayLongPress={280}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="表情包"
+            accessibilityState={{ selected }}
           >
             {stickerImg ? (
               <Image source={stickerImg} style={styles.sticker} resizeMode="contain" />
@@ -244,6 +267,7 @@ export function MessageBubble({
               <Ionicons name="happy-outline" size={48} color={theme.text3} />
             )}
           </Pressable>
+          {renderSelectBadge()}
           {renderMentions()}
           {renderStatus()}
         </View>
@@ -275,11 +299,15 @@ export function MessageBubble({
           {renderQuote()}
           <Pressable
             onLongPress={() => onLongPress(msg)}
+            onPress={() => {
+              if (selectable) onToggleSelect?.();
+              else if (source) setImagePreview(source);
+            }}
             delayLongPress={280}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="图片"
-            onPress={() => source && setImagePreview(source)}
+            accessibilityState={{ selected }}
           >
             {source ? (
               <Image source={source} style={styles.image} resizeMode="cover" />
@@ -289,6 +317,7 @@ export function MessageBubble({
               </View>
             )}
           </Pressable>
+          {renderSelectBadge()}
           {imagePreview ? (
             <ImagePreviewModal source={imagePreview} onClose={() => setImagePreview(null)} />
           ) : null}
@@ -327,16 +356,21 @@ export function MessageBubble({
           {renderQuote()}
           <Pressable
             onLongPress={() => onLongPress(msg)}
+            onPress={() => {
+              if (selectable) onToggleSelect?.();
+              else toggleVoice();
+            }}
             delayLongPress={280}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="语音"
-            onPress={toggleVoice}
+            accessibilityState={{ selected }}
             style={[
               styles.voiceBubble,
               mine
                 ? { backgroundColor: theme.bubbleMe, borderColor: theme.bubbleMeBorder }
                 : { backgroundColor: theme.bubbleThem, borderColor: theme.bubbleThemBorder },
+              selected ? { backgroundColor: theme.accentSoft, borderColor: theme.accent } : null,
             ]}
           >
             <Ionicons
@@ -364,6 +398,7 @@ export function MessageBubble({
               {formatDuration(voiceMedia?.duration_ms ?? msg.mediaDurationMs)}
             </Text>
           </Pressable>
+          {renderSelectBadge()}
           {msg.voiceText ? (
             <Text style={[type.meta, styles.mediaCaption, { color: theme.text2 }]} numberOfLines={2}>
               {msg.voiceText}
@@ -399,13 +434,17 @@ export function MessageBubble({
           {renderQuote()}
           <Pressable
             onLongPress={() => onLongPress(msg)}
+            onPress={() => {
+              if (selectable) onToggleSelect?.();
+              else if (msg.mediaId) setVideoMediaId(msg.mediaId);
+            }}
             delayLongPress={280}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="视频"
-            onPress={() => msg.mediaId && setVideoMediaId(msg.mediaId)}
+            accessibilityState={{ selected }}
           >
-            <View style={[styles.videoThumb, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
+            <View style={[styles.videoThumb, { backgroundColor: theme.surface2, borderColor: theme.line }, selected ? { backgroundColor: theme.accentSoft, borderColor: theme.accent } : null]}>
               <Ionicons name="play-circle" size={40} color={theme.her} />
               {msg.mediaDurationMs > 0 ? (
                 <Text style={[styles.videoDur, { color: theme.text2 }]}>
@@ -414,6 +453,7 @@ export function MessageBubble({
               ) : null}
             </View>
           </Pressable>
+          {renderSelectBadge()}
           {videoMediaId ? (
             <VideoPlayerModal mediaId={videoMediaId} onClose={() => setVideoMediaId(null)} />
           ) : null}
@@ -437,14 +477,13 @@ export function MessageBubble({
   // ── 文本：原纸间气泡（尾巴 / 描边不破坏）；每一段气泡单独成行并各带头像 ──
   return (
     <View style={styles.textGroup}>
-      <View style={[styles.headCol, { alignSelf: mine ? 'flex-end' : 'flex-start' }]}>
-        {kind === 'multi' && !mine && showName ? (
+      {kind === 'multi' && !mine && showName ? (
+        <View style={[styles.headCol, { alignSelf: mine ? 'flex-end' : 'flex-start' }]}>
           <Text style={[type.meta, styles.name, { color: theme.text3, fontSize: 11.5 }]} numberOfLines={1}>
             {msg.name}
           </Text>
-        ) : null}
-        {renderQuote()}
-      </View>
+        </View>
+      ) : null}
 
       {bubbles.map((part, i) => {
         const last = i === lastIndex;
@@ -464,12 +503,17 @@ export function MessageBubble({
             ) : null}
 
             <View style={[styles.bubbleCol, { alignItems: mine ? 'flex-end' : 'flex-start' }]}>
+              {i === 0 ? renderQuote() : null}
               <Pressable
                 onLongPress={() => onLongPress(msg)}
+                onPress={() => {
+                  if (selectable) onToggleSelect?.();
+                }}
                 delayLongPress={280}
                 hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel={part || '消息'}
+                accessibilityState={{ selected }}
                 style={styles.bubblePress}
               >
                 <View
@@ -479,6 +523,7 @@ export function MessageBubble({
                       ? { backgroundColor: theme.bubbleMe, borderColor: theme.bubbleMeBorder }
                       : { backgroundColor: theme.bubbleThem, borderColor: theme.bubbleThemBorder },
                     last ? null : styles.bubbleNotTail,
+                    selected ? { backgroundColor: theme.accentSoft, borderColor: theme.accent } : null,
                   ]}
                 >
                   <Text
@@ -517,6 +562,7 @@ export function MessageBubble({
                   ) : null}
                 </View>
               </Pressable>
+              {renderSelectBadge()}
 
               {last ? (
                 <>
@@ -594,7 +640,8 @@ export function MessageBubble({
   );
 }
 
-/** 多段短语音：每条独立播放按钮 + 时长 + 短转写；播完自动接续下一段，当前段高亮 */
+/** 消息气泡：memo 浅比较，避免行内状态 / 滚动触发整列表重渲染。 */
+export const MessageBubble = React.memo(MessageBubbleImpl);
 function VoiceSegments({ segments, mine }: { segments: VoiceSegment[]; mine: boolean }) {
   const { theme, type } = useTheme();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -745,14 +792,27 @@ const styles = StyleSheet.create({
   name: { marginBottom: 4, marginLeft: 2 },
   quote: {
     flexDirection: 'row',
+    alignSelf: 'stretch',
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radius.bubble,
     marginBottom: 5,
     overflow: 'hidden',
   },
-  quoteBar: { width: 3, borderRadius: radius.pill },
-  quoteBody: { flex: 1, paddingHorizontal: space.sm, paddingVertical: space.sm2, gap: 2 },
+  quoteBar: { width: 3, borderRadius: radius.pill, alignSelf: 'stretch' },
+  quoteBody: { flex: 1, minWidth: 0, paddingHorizontal: space.sm, paddingVertical: space.sm2, gap: 2 },
   bubblePress: { marginVertical: 2 },
+  selectBadge: {
+    position: 'absolute',
+    top: -6,
+    left: -6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
+  },
   replyVoiceBar: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -166,3 +166,13 @@ def count_events(user_id: int) -> int:
             (int(user_id),),
         ).fetchone()
     return int(row["n"]) if row else 0
+
+
+def distinct_pairs() -> list[tuple[int, str]]:
+    """账本里出现过的全部 (user_id, character_id)；character_id 为空的群事件剔除。"""
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT DISTINCT user_id, character_id FROM world_event "
+            "WHERE character_id IS NOT NULL AND character_id != ''"
+        ).fetchall()
+    return [(int(r["user_id"]), str(r["character_id"])) for r in rows]

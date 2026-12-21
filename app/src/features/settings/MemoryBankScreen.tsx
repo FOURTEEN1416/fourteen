@@ -475,7 +475,7 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
       </KeyboardAvoidingView>
 
       <Modal visible={editing !== null} animationType="fade" transparent onRequestClose={() => setEditing(null)}>
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
           <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>编辑记忆</Text>
             <TextInput
@@ -506,7 +506,7 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
 
       {/* 关联角色选择：已关联打勾，再点一次移出 */}
       <Modal visible={scoping !== null} animationType="fade" transparent onRequestClose={() => setScoping(null)}>
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
           <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>关联到角色</Text>
             {charOptions.length === 0 ? (
@@ -538,7 +538,7 @@ export default function MemoryBankScreen({ onBack }: { onBack: () => void }) {
 
       {/* 转发选择 */}
       <Modal visible={forwarding !== null} animationType="fade" transparent onRequestClose={() => setForwarding(null)}>
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
           <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>转发这条记忆</Text>
             {charOptions.length === 0 && groupOptions.length === 0 ? (
@@ -656,13 +656,14 @@ function Divider() {
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 60 },
+  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
   search: {
     borderRadius: radius.input ?? 8,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 15,
+    minHeight: 44,
+    fontSize: 16,
   },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
   chip: {
@@ -670,7 +671,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: space.md,
-    height: 30,
+    height: 32,
     borderRadius: radius.button,
     borderWidth: StyleSheet.hairlineWidth,
   },
@@ -688,20 +689,20 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'column', gap: space.md, alignItems: 'center', paddingTop: space.xs },
   scopeRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(45,43,39,0.42)', alignItems: 'center', justifyContent: 'center', padding: space.xl },
+  modalBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
   modalCard: { width: '100%', maxWidth: 360, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
   modalInput: {
     borderRadius: radius.input ?? 8,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 15,
+    fontSize: 16,
     minHeight: 96,
     textAlignVertical: 'top',
   },
   modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.md },
   modalBtn: {
-    height: 40,
+    height: 44,
     paddingHorizontal: space.lg,
     borderRadius: radius.button,
     borderWidth: 1,

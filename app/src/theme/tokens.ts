@@ -30,6 +30,18 @@ export interface Theme {
   overlay: string;
   chatBgTint: string;
 
+  // ---- 反白前景 / 开关 / 底栏（主题化，组件不得再硬编码近白与底色） ----
+  /** 青石墨底色上的文字 / 图标（反白） */
+  onAccent: string;
+  /** 危险红底色上的文字 / 图标（反白） */
+  onDanger: string;
+  /** 陶土底色上的文字 / 图标（反白） */
+  onHer: string;
+  /** 开关滑块近白色 */
+  switchThumb: string;
+  /** 底部 Tab 整条浅纸底色 */
+  tabbarBg: string;
+
   // ---- 兼容旧字段（现有屏仍在使用 / 暂未迁移，一个都不删，只做取值对齐） ----
   bgTop: string;
   bgBottom: string;
@@ -77,6 +89,11 @@ export const themes: Record<ThemeName, Theme> = {
     danger: '#8A4F39',
     overlay: 'rgba(45,43,39,0.42)',
     chatBgTint: '#F6F1E7',
+    onAccent: '#FFFDF9',
+    onDanger: '#FFFDF9',
+    onHer: '#FFFDF9',
+    switchThumb: '#FFFDF9',
+    tabbarBg: '#FAF7F1',
     // 兼容旧字段
     bgTop: '#F6F1E7',
     bgBottom: '#F1ECE3',
@@ -112,13 +129,18 @@ export const themes: Record<ThemeName, Theme> = {
     surface2: '#EDE4D2',
     text: '#1B1A16',
     text2: '#6E6658',
-    text3: '#9A8F7C',
+    text3: '#766C5C',
     line: '#E3D8C4',
     accent: '#B4703F',
     her: '#B4703F',
-    danger: '#D14343',
+    danger: '#C23737',
     overlay: 'rgba(40,30,18,0.30)',
     chatBgTint: 'rgba(180,112,63,0.06)',
+    onAccent: '#FFFDF7',
+    onDanger: '#FFFDF7',
+    onHer: '#FFFDF7',
+    switchThumb: '#FFFDF7',
+    tabbarBg: '#FBF7EC',
     // 兼容旧字段
     bgTop: '#F7F1E4',
     bgBottom: '#EBDFCB',
@@ -274,6 +296,9 @@ export const motion = {
 } as const;
 
 export const touch = { min: 44 } as const;
+
+/** 系统大字号上限：超出此倍数不再放大，避免固定高行 / 气泡裁切。 */
+export const FONT_SCALE_CAP = 1.4;
 
 const sans = Platform.select({
   ios: 'PingFang SC',

@@ -57,7 +57,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
   }, []);
 
   const meName = boot?.user?.display_name || boot?.user?.username || '你';
-  const version = Constants.expoConfig?.version ?? '1.3.0';
+  const version = Constants.expoConfig?.version ?? '—';
   const serverUrl = getBaseUrl().replace(/^https?:\/\//, '');
   const adult = (settings.roleplay_mode ?? 'on') === 'on';
 
@@ -120,7 +120,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
               value={settings.reduce_motion}
               onValueChange={(v) => updateSettings({ reduce_motion: v })}
               trackColor={{ true: theme.accent, false: theme.line }}
-              thumbColor="#FFFFFF"
+              thumbColor={theme.surface}
             />
           </View>
           <Divider />
@@ -136,7 +136,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
               disabled={!features.push}
               onValueChange={(v) => updateSettings({ notifications_enabled: v })}
               trackColor={{ true: theme.accent, false: theme.line }}
-              thumbColor="#FFFFFF"
+              thumbColor={theme.surface}
             />
           </View>
         </View>
@@ -188,7 +188,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
               value={adult}
               onValueChange={(v) => updateSettings({ roleplay_mode: v ? 'on' : 'off' })}
               trackColor={{ true: theme.accent, false: theme.line }}
-              thumbColor="#FFFFFF"
+              thumbColor={theme.surface}
             />
           </View>
         </View>
@@ -196,7 +196,10 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
         <Text style={[styles.section, type.meta, { color: theme.text3 }]}>账号与安全</Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <View style={styles.row}>
-            <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>你是</Text>
+            <View style={[styles.entryIcon, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
+              <Ionicons name="person-outline" size={18} color={theme.accent} />
+            </View>
+            <Text style={[type.body, { color: theme.text, fontSize: 16, flex: 1 }]}>你是</Text>
             <Text style={[type.meta, { color: theme.text2 }]} numberOfLines={1}>
               {meName}
             </Text>
@@ -282,8 +285,8 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <EntryRow
             icon="stats-chart-outline"
-            title="诊断日志"
-            subtitle="最近运行日志摘要"
+            title="运行状态"
+            subtitle="服务状态与异常提示"
             onPress={() => go('/settings/diagnostics', () => undefined)}
           />
           <Divider />

@@ -571,6 +571,15 @@ class ProactiveScheduler:
                 coalesce=True,
             )
             self._scheduler.add_job(
+                self._safe_job_wrapper(self._run_world_settle, "world_settle"),
+                IntervalTrigger(minutes=60),
+                id="world_settle",
+                name="世界离线结算",
+                replace_existing=True,
+                misfire_grace_time=300,
+                coalesce=True,
+            )
+            self._scheduler.add_job(
                 self._safe_job_wrapper(self._drain_control_commands, "control_commands"),
                 IntervalTrigger(seconds=5),
                 id="control_commands",
@@ -947,6 +956,16 @@ class ProactiveScheduler:
             )
         else:
             logger.warning("热点采集未成功: %s", str(stats)[:200])
+    def _run_world_settle(self) -> None:
+        """后台批量世界离线结算：逐角色幂等，单对失败不阻断其余。"""
+        try:
+            from world import service as world_service
+
+            report = world_service.settle_all_active()
+            if report.get("errors"):
+                logger.warning("世界结算部分角色失败: %s", report["errors"])
+        except Exception as e:  # noqa: BLE001 —— 世界结算失败不阻断调度器其余任务
+            logger.warning("世界后台结算失败（忽略）: %s", e)
     def _is_quiet_hours(self) -> bool:
         return self._quiet_hours_contains(self._quiet_hours)
     def _quiet_hours_for(self, user_cfg: Any) -> tuple[int, int]:

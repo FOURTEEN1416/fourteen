@@ -241,7 +241,7 @@ function PluginRow({
           disabled={saving}
           onValueChange={onToggle}
           trackColor={{ true: theme.accent, false: theme.line }}
-          thumbColor="#FFFFFF"
+          thumbColor={theme.surface}
         />
       </View>
 
@@ -297,7 +297,7 @@ function ConfigField({
           value={Boolean(value)}
           onValueChange={(v) => onChange(v)}
           trackColor={{ true: theme.accent, false: theme.line }}
-          thumbColor="#FFFFFF"
+          thumbColor={theme.surface}
         />
       </View>
     );
@@ -354,7 +354,7 @@ function Divider() {
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 60 },
+  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
   groupTitle: { letterSpacing: 0.4, marginBottom: space.sm, marginLeft: space.xs },
   card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: {

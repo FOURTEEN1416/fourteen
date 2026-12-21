@@ -28,7 +28,7 @@ import uuid
 from contextlib import contextmanager
 from typing import Any
 
-from api.app_v1 import store
+from api.app_v1 import _db, store
 
 logger = logging.getLogger("api.app_v1.store_v17")
 
@@ -188,14 +188,8 @@ def _migrate_columns(conn: sqlite3.Connection) -> None:
 @contextmanager
 def _connect() -> Any:
     _ensure()
-    conn = sqlite3.connect(store.db_path(), timeout=10.0)
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.execute("PRAGMA journal_mode=WAL")
+    with _db.pooled(store.db_path()) as conn:
         yield conn
-        conn.commit()
-    finally:
-        conn.close()
 
 
 async def ensure_tables(engine: Any) -> None:
@@ -477,12 +471,29 @@ async def add_comment(
 # ── 种子 ──────────────────────────────────────────────
 
 
+# 已播种过的 (user_id, character_id)：旧实现每次拉动态都重跑 6 条
+# INSERT OR IGNORE，命中已有行时仍各做一次写尝试。这里先查存在性，
+# 已播种的键直接跳过，避免每请求重复写探测。
+_SEEDED_MOMENTS: set[tuple[int, str]] = set()
+
+
 async def seed_moments(session: Any, user_id: int, character_id: str) -> int:
     """幂等种子：每个 (user_id, character_id) 补足 6 条日常动态。
 
     返回本次实际插入条数。用 `INSERT OR IGNORE` + 唯一索引兜底，
     所以两个用户请求同一个角色不会互相冲突（1.2.0 的 500 就死在这里）。
     """
+    key = (user_id, character_id)
+    if key in _SEEDED_MOMENTS:
+        return 0
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM app_moments WHERE user_id=? AND character_id=? AND seed_index>0 LIMIT 1",
+            (user_id, character_id),
+        ).fetchone()
+        if row is not None:
+            _SEEDED_MOMENTS.add(key)
+            return 0
     now = int(time.time())
     inserted = 0
     with _connect() as conn:
@@ -509,6 +520,7 @@ async def seed_moments(session: Any, user_id: int, character_id: str) -> int:
                 ),
             )
             inserted += max(0, cur.rowcount)
+    _SEEDED_MOMENTS.add(key)
     return inserted
 
 

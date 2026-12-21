@@ -280,7 +280,7 @@ function CastRow({
       </View>
       {c.unread > 0 ? (
         <View style={[styles.unread, { backgroundColor: theme.danger }]}>
-          <Text style={styles.unreadText}>{c.unread > 99 ? '99+' : c.unread}</Text>
+          <Text style={[styles.unreadText, { color: theme.onDanger }]}>{c.unread > 99 ? '99+' : c.unread}</Text>
         </View>
       ) : null}
       {!last ? <View style={[styles.rowDivider, { backgroundColor: theme.line }]} /> : null}
@@ -325,7 +325,7 @@ function GroupRow({
       </View>
       {g.unread > 0 ? (
         <View style={[styles.unread, { backgroundColor: theme.danger }]}>
-          <Text style={styles.unreadText}>{g.unread}</Text>
+          <Text style={[styles.unreadText, { color: theme.onDanger }]}>{g.unread}</Text>
         </View>
       ) : null}
       {!last ? <View style={[styles.rowDivider, { backgroundColor: theme.line }]} /> : null}
@@ -366,7 +366,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   searchInput: { flex: 1, fontSize: 14.5, paddingVertical: 0 },
-  body: { paddingBottom: 40 },
+  body: { paddingBottom: 80 },
   sectionTitle: {
     fontSize: 12.5,
     paddingHorizontal: space.lg,
@@ -396,9 +396,9 @@ const styles = StyleSheet.create({
   activeTag: { paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 3 },
   activeTagText: { fontSize: 10.5, fontWeight: '600' },
   plusCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -411,7 +411,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 5,
   },
-  unreadText: { color: '#FFFDF9', fontSize: 10, fontWeight: '600' },
+  unreadText: { fontSize: 10, fontWeight: '600' },
   skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 62 },
   noResult: { paddingVertical: 48, alignItems: 'center' },
   footer: { textAlign: 'center', marginTop: 24, letterSpacing: 0.4 },
