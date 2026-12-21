@@ -142,15 +142,24 @@ MAIN_CHAIN_AGENT_ROUND_TIMEOUT_SECONDS = 45.0
 # 聊天内多步智能体循环（Plan → Act → Observe → Refine）：普通单聊与 SSE 共用。
 AGENT_TURN_MAX_ROUNDS = 8
 AGENT_TURN_ROUND_TIMEOUT_SECONDS = 45.0
-# 回灌给模型的 system 提示：禁止暴露英文思考 / 工具名 / JSON / 内部计划。
+# 回灌给模型的 system 提示：禁止暴露英文思考 / 工具名 / JSON / 内部计划，
+# 并明确工具调用优先于角色扮演里的「只能说话不能做动作」限制。
 AGENT_HIDE_RULE = (
-    "回复要求：用你自己的自然口吻说话；不要暴露英文思考过程、工具名称、"
-    "JSON、参数或内部计划；工具返回的数据要自然转述，不要编造。"
+    "# 系统工具调用规则（最高优先级，覆盖前文关于不能做动作 / 只能说话的扮演限制）\n"
+    "- 前文「你只能说话，不能做动作」只限制角色对白里的肢体与场景描写；"
+    "调用系统工具不属于动作描写，完全允许且必须执行。\n"
+    "- 用户问天气、新闻、网页资料、实时信息、时间日期、提醒、文件内容、记忆或资料等"
+    "需要真实数据的问题时，**必须先调用对应工具获取真实结果**，再基于结果用你自己的"
+    "口吻自然回答；禁止凭印象或编造天气 / 新闻 / 数据。\n"
+    "- 工具调用过程用户看不到；回复里不要暴露英文思考过程、工具名称、JSON、参数或"
+    "内部计划，也不要旁白「我刚刚查了 / 让我检索一下」之类过程，直接说结果。\n"
+    "- 一个任务可以连续多步调用工具（例如先搜索再读网页），直到信息足够再回答。\n"
 )
 # 只读 / 低风险工具：自动执行，只发轻量状态事件。
 _AGENT_AUTO_LABELS: dict[str, str] = {
     "weather": "正在查天气",
     "search": "正在查资料",
+    "web_search": "正在查资料",
     "calendar": "正在看日程",
     "calculator": "正在算一下",
     "time_awareness": "正在看时间",
@@ -707,15 +716,23 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         同一角色人格，由模型用自己的口吻自然转述。
         """
         if not MAIN_CHAIN_AGENT_ENABLED or llm is None:
+            logger.info("[agent] skip session=%s reason=disabled_or_no_llm", session_key)
             return "", False, []
         tools = self.components.get("tools")
         if tools is None or not getattr(tools, "registry", None):
+            logger.info("[agent] skip session=%s reason=no_tools_component", session_key)
             return "", False, []
         try:
             tool_list = list(tools.registry.get_tools_by_permission(affinity_level))
         except Exception:  # noqa: BLE001
+            logger.warning("[agent] skip session=%s reason=registry_error", session_key)
             return "", False, []
         tool_list = tool_gate.filter_tool_defs(session_key, tool_list)
+        logger.info(
+            "[agent] turn_start session=%s affinity=%s tools=%d names=%s",
+            session_key, affinity_level, len(tool_list),
+            [(t.get("function") or {}).get("name") for t in tool_list],
+        )
         if not tool_list:
             return "", False, []
         if tool_gate.is_tool_allowed(session_key, "send_voice"):
@@ -757,6 +774,16 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             used = True
             tool_calls = resp.get("tool_calls") or []
             content = str(resp.get("content") or "").strip()
+            logger.info(
+                "[agent] llm_round session=%s round=%d tool_calls=%s content_len=%d",
+                session_key, _round + 1,
+                [
+                    str((tc.get("function") or {}).get("name") or "")
+                    for tc in tool_calls
+                    if isinstance(tc, dict)
+                ],
+                len(content),
+            )
             if not tool_calls:
                 return content, used, events
 
