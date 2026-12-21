@@ -1,14 +1,14 @@
 # 唯一的你——十四
 
-## App 1.9.0（2026-12-21 当前交付）
+## App 1.9.1（2026-12-22 当前交付）
 
-1.9.0 一次交付五条工作流：① **视觉与前端审计修复**——群聊引用条塌缩修复（满宽显示引用人+内容）、多选选中态、弹层安全区、成就空态/关于页对齐、控件 44 收口、朋友圈虚拟化、删除本地硬编码色值、a11y reduce-motion；② **诊断页重做为「运行状态」**——默认只展示普通用户看得懂的状态与提醒（服务连接、最近检查时间、一切正常/有 N 条提醒/需要处理、聚合提醒卡、重试/复制信息反馈、友好空态），原始日志只在底部默认收起的「开发者详情」中并配「复制诊断信息」，纯函数 `diagnosticsModel.ts` + 7 例单测；③ **性能优化**——连接复用 60.8x、端点级最高 20.71x（端点级未达 50x，如实口径见交付报告）；④ **内置 Agent / 真实 AI 世界增强**——世界状态注入单聊与主动 prompt、聊天回写世界账本、60min 主动结算、`user_facts.character_id` 跨角色隔离、Agent runtime 标注；⑤ **世界页伪 3D 立绘卡 + App 内桌宠**（默认关闭、可拖动/收起/持久化、右下安全区默认落点）。冻结基线（消息列表页、单聊顶栏仅「⋯」、ChatInfo、无通话记录、全 App 浅色纸感、逐条头像、推理过滤、MOSS、引路人）未动。
+1.9.1 按用户纠偏交付：① **取消独立 Agent 工作台/入口/任务中心**，能力进入正常角色单聊——`_run_agent_turn` 多步工具循环（≥8 轮，Plan→Act→Observe→Refine）stream/非 stream 共用，天气/联网搜索/文件阅读/记忆/知识/提醒真实可用，只以极轻中文状态呈现、不显示工具卡/JSON/计划；② **桌宠彻底重做**——透明全身立绘、待机/摇摆/眨眼、5 状态、4 外观、拖拽实时坐标吸附左右缘、摸头、双击进单聊、长按菜单、收起、世界/好感联动；③ **Android 系统桌面悬浮窗**——App 外真实显示、点击/拖动吸附/×关闭，复用同一套精灵；④ **Rust 调研**——混合架构不整体重写（Android 悬浮窗用 Kotlin，服务端 M1 轻量优化 → M2 PyO3 热点 → M3 sidecar 再议）；⑤ 修复 live 发现 6 个真 bug（Agnes 工具调用被扮演提示压制、启动导航崩溃、文件回复否认附件、world/settle 老库 500、拖拽弹回、流式后处理丢 `user_id` 致世界账本不落库）。冻结基线（消息列表页、单聊顶栏仅「⋯」、ChatInfo、无通话记录、全 App 浅色纸感、逐条头像、推理过滤、MOSS、引路人）未动。
 
-- 安装包：`release/唯一的你-1.9.0.apk`（70,193,790 B，versionCode 31，ABI `arm64-v8a` + `x86_64`）
-- SHA256：`2595D7063EEB94755C5E7391EB7BED3E7035EA207C78F405864AB67EB0B816AA`
-- 云后端：`http://139.199.199.174`（真实腾讯云，nginx 80 → uvicorn 8000，systemd `ai-girlfriend.service`），health `/api/app/v1/health` → `{"ok":true,"version":"1.9.0"}`
-- 交付说明：`docs/app/2026-12-21-1.9.0-视觉性能Agent世界增强交付.md`；研究报告：`docs/app/2026-12-21-内置Agent与真实AI世界研究.md`；设计基线 / 改动纪律：`docs/app/DESIGN-BASELINE.md`、`docs/app/CHANGE-DISCIPLINE.md`
-- 历史交付：1.8.1 `docs/app/2026-12-20-1.8.1-默认最优收口.md`；1.8.0 `docs/app/2026-12-18-1.8.0-交付.md`；1.8.1 实机补验与清理 `docs/app/2026-12-20-1.8.1-实机补验与开发环境清理.md`
+- 安装包：`release/唯一的你-1.9.1.apk`（79,034,492 B，versionCode 32，ABI `arm64-v8a` + `x86_64`）
+- SHA256：`045AD2824AE9F66A6E6C0304A900EA4B6D8BB8AE415F308BD6AFDCB4E3E8C260`
+- 云后端：`http://139.199.199.174`（真实腾讯云，nginx 80 → uvicorn 8000，systemd `ai-girlfriend.service`），health `/api/app/v1/health` → `{"ok":true,"version":"1.9.1"}`
+- 交付说明：`docs/app/2026-12-22-1.9.1-角色聊天工具化与桌宠交付.md`；自检/桌宠与 Rust 调研：`docs/app/2026-12-21-桌宠与Rust调研及9标准自检.md`；对标矩阵：`docs/app/2026-12-22-内置智能体对标与设计.md`；性能：`docs/app/2026-12-21-perf-v191-report.md`；设计基线 / 改动纪律：`docs/app/DESIGN-BASELINE.md`、`docs/app/CHANGE-DISCIPLINE.md`
+- 历史交付：1.9.0 `docs/app/2026-12-21-1.9.0-视觉性能Agent世界增强交付.md`；1.8.1 `docs/app/2026-12-20-1.8.1-默认最优收口.md`；1.8.0 `docs/app/2026-12-18-1.8.0-交付.md`
 - 当前状态与遗留：`docs/HANDOFF_REPORT.md` 顶栏；版本流水账：`LOG.md`
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 微信扫码就能聊，控制台调角色和语音。基于 LLM 的智能情感陪伴系统。
 
-> **当前状态（2026-12-21）**：App 1.9.0 / versionCode 31。门禁（2026-12-21 实跑）：`pytest tests/rules` 36 passed；`tests/app_v1` 四块串行 **338 passed + 1 skipped**；`cd app && npx tsc --noEmit` 0 错；`npx jest --ci` **32 suites / 304 passed**；`ruff check .` 全绿。批次详情见 `LOG.md` 1.9.0 条，当前状态见 `docs/HANDOFF_REPORT.md`。
+> **当前状态（2026-12-22）**：App 1.9.1 / versionCode 32。门禁（2026-12-22 实跑）：`pytest tests/rules` **36 passed**；`tests/app_v1` 四块串行 **102 + 95(+1 skipped) + 92 + 80 = 369 passed + 1 skipped**；`cd app && npx tsc --noEmit` 0 错；`npx jest --ci --runInBand` **33 suites / 328 passed**；后端 ruff 改动文件与主要目录全绿。批次详情见 `LOG.md` 1.9.1 条，当前状态见 `docs/HANDOFF_REPORT.md`。
 >
 > **历史快照（2026-12-11 代码减半 + 业务代码瘦身批）**：tracked Python 206,637 → 66,900 行；`tests/` 与大部分 `scripts/` 已归档到 tag `archive-tests-scripts-20261211`（恢复命令见 `ARCHIVE.md`）。该批测试旧口径（23 passed / 前端 291）已被上条现行口径取代。
 

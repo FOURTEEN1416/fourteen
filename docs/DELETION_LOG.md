@@ -1,5 +1,21 @@
 # Code Deletion Log
 
+## [2026-12-22] 1.9.1 收尾：旧 APK / 一次性脚本 / 构建临时物 / 探针账号与临时文件物理清理
+
+### 依据
+- 1.9.1 最终交付收尾（build191c 最终 APK 已复制并验收）；全部 `Remove-Item -LiteralPath ... -Force -Recurse`（Windows）与远程 `rm -f` / SQLite `DELETE`（生产），未进回收站，删后逐项复核。
+
+### 删除对象（均在 git 跟踪范围之外，不可回滚但可再生）
+- 仓库未跟踪一次性脚本：`scripts/_aggregate_v191.py`（1,041 B）、`scripts/_profile_v191.py`（5,045 B）、`scripts/_stage_timer_v191.py`（8,938 B）。
+- 旧交付包：`release/唯一的你-1.9.0.apk`（70,193,790 B）；`release/` 仅保留 `唯一的你-1.9.1.apk`（79,034,492 B，sha256 `045AD2824AE9F66A6E6C0304A900EA4B6D8BB8AE415F308BD6AFDCB4E3E8C260`）。
+- `C:\agfb` 临时物：`build191.log`（33,209 B）、`build191b.log`（33,590 B）、`build191c.log`（33,591 B）、`pytest191.log`（1,748 B）、`kotlin_check.log`（37,984 B）、`upd_matrix.py`（2,509 B）、`delacct.py`（568 B）、`live191/` 探针工作区（71,540 B，含注册回包 token/样本/输出，已整目录删除）；构建中间物 `app\android\app\build`（1,273,094,355 B）、`app\android\build`（144,865 B）、`app\android\.gradle`（11,828,692 B）、`app\android\.kotlin`。
+- 生产临时探针账号 71（`v191probe_004413@example.com`）：经 `DELETE /api/app/v1/account` 注销（lifecycle 作业 `acct-71` completed，清 sqlite 聊天 28 / 事实 20 / 反思 3 / 画像 1 等 + 角色实例/知识引用）；补清注销作业未覆盖的残留行：`world_event` 4、`world_state` 2、`app_idempotency` 15、`app_group_meta` 2、`app_thread` 1、`app_message_meta` 28、`app_media` 4、`app_v18_account_event` 1（合计 57 行，仅 `user_id=71`）；删除生产 `/tmp/agent_prompt_71_app_d9e5db6d.txt`、`/tmp/v191_tools.json`。
+- 本地临时：`C:\agfb\final_pytest.log`（收尾实跑日志，已把数字抄入交付报告/LOG 后删）。
+
+### 保留 / 未删
+- `C:\agfb\app` 构建源码 + `node_modules`、`.venv-verify`/`.venv-cpu`/`data`/`.env`、`release/唯一的你-1.9.1.apk`；外部工作区 `v191/shots/` 全部实机截图；生产 `/opt/ai-girlfriend`（`.venv-cpu`/`data`/日志）。
+- 报告：`docs/app/2026-12-22-1.9.1-角色聊天工具化与桌宠交付.md`、`docs/app/2026-12-21-桌宠与Rust调研及9标准自检.md`、`docs/app/2026-12-22-内置智能体对标与设计.md`。
+
 ## [2026-12-21] 1.9.0 收尾：旧 APK / 构建临时物 / MuMu 临时文件物理清理
 
 ### 依据
