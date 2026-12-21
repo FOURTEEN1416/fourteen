@@ -54,7 +54,6 @@ CREATE TABLE IF NOT EXISTS world_event(
   turn_id TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_evt_user_day ON world_event(user_id, day, ts DESC);
-CREATE INDEX IF NOT EXISTS ix_evt_turn ON world_event(user_id, character_id, turn_id);
 
 CREATE TABLE IF NOT EXISTS world_state(
   user_id INTEGER NOT NULL,
@@ -135,6 +134,14 @@ def connect() -> sqlite3.Connection:
     with _guard_lock:
         if key not in _schema_guard:
             conn.executescript(_SCHEMA)
+            # 老库升级：先补列再建索引（1.9.1 引入 turn_id；直接建索引会让整个连接失败）。
+            cols = {row["name"] for row in conn.execute("PRAGMA table_info(world_event)")}
+            if "turn_id" not in cols:
+                conn.execute("ALTER TABLE world_event ADD COLUMN turn_id TEXT")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS ix_evt_turn "
+                "ON world_event(user_id, character_id, turn_id)"
+            )
             _schema_guard.add(key)
     return conn
 
