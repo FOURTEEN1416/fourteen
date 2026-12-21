@@ -53,6 +53,11 @@ const NOISE_PATTERNS: RegExp[] = [
   /Tool\s+registered:/i,
   /\[wx\]\[step=/i,
   /^\s*(?:GET|POST|PUT|DELETE|PATCH)\s+https?:\/\//i,
+  // 服务启动 / 健康探针的技术告警：不影响用户使用，默认不展示。
+  /Production environment detected with default CORS/i,
+  /set API_CORS_ORIGINS/i,
+  /部分组件健康检查未通过/i,
+  /Health check dict has False values/i,
 ];
 
 /** 记忆整理失败：已知、可自愈、不打扰用户。 */
@@ -169,8 +174,9 @@ function addIssue(
 }
 
 function isMemoryExtractionFailure(entry: LogEntry): boolean {
-  const msg = msgOf(entry);
-  return MEMORY_EXTRACT_RE.test(msg) && FAILURE_HINT_RE.test(msg);
+  // 已经过 isCandidateLog 过滤（warn/error 或失败语义词）；事实抽取/记忆整理
+  // 的告警都归为「可自愈的记忆整理失败」，不要求正文必须出现 failed。
+  return MEMORY_EXTRACT_RE.test(msgOf(entry));
 }
 
 function classifyIssue(entry: LogEntry): Omit<DiagnosticsIssue, 'count' | 'latestTime'> | null {

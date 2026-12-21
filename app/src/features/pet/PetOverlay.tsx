@@ -67,11 +67,13 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
 
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  /** 允许落区顶部：避开状态栏 + 二级页标题栏/返回键，避免桌宠盖住标题。 */
+  const minTop = insets.top + 52;
   /** 默认落在右下角安全区（避开状态栏 / 顶部操作栏 / 底部手势条）。 */
   const defaultPosition = useCallback<() => PetPosition>(() => ({
     x: Math.max(8, width - PET_SIZE - 12),
-    y: Math.max(insets.top + 8, height - insets.bottom - PET_SIZE - 88),
-  }), [width, height, insets.top, insets.bottom]);
+    y: Math.max(minTop, height - insets.bottom - PET_SIZE - 88),
+  }), [width, height, insets.bottom, minTop]);
   const [position, setLocalPosition] = useState<PetPosition>(() => defaultPosition());
   const [lineVisible, setLineVisible] = useState(false);
   const bounce = useRef(new Animated.Value(1)).current;
@@ -83,22 +85,33 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
     void hydrate();
   }, [hydrate]);
 
-  // 尺寸变化 / 偏好位置越界时回收到可视区内；未自定义过位置(0,0)时给右下角默认落点。
+  // 尺寸变化 / 偏好位置越界时回收到可视区内；未自定义过位置(0,0)或被旧版
+  // 落在标题栏高度的位置，给右下角默认落点。预览态只读，绝不回写全局偏好。
   useEffect(() => {
-    if (!prefs.enabled) return;
-    const raw = prefs.position.x === 0 && prefs.position.y === 0
-      ? defaultPosition()
-      : prefs.position;
+    if (preview || !prefs.enabled || width <= 0 || height <= 0) return;
+    const legacyPosition = (prefs.position.x === 0 && prefs.position.y === 0)
+      || prefs.position.y < minTop;
+    const raw = legacyPosition ? defaultPosition() : prefs.position;
     const clampedRaw = clampPosition(raw.x, raw.y, PET_SIZE, width, height - insets.bottom);
     const clamped = {
       x: clampedRaw.x,
-      y: Math.max(insets.top + 8, clampedRaw.y),
+      y: Math.max(minTop, clampedRaw.y),
     };
     setLocalPosition(clamped);
     if (clamped.x !== prefs.position.x || clamped.y !== prefs.position.y) {
       setPosition(clamped);
     }
-  }, [prefs.enabled, width, height, insets.top, insets.bottom, prefs.position, setPosition, defaultPosition]);
+  }, [
+    preview,
+    prefs.enabled,
+    width,
+    height,
+    minTop,
+    insets.bottom,
+    prefs.position,
+    setPosition,
+    defaultPosition,
+  ]);
 
   // 气泡短句自动隐藏。
   useEffect(() => {
@@ -144,9 +157,9 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
       if (!drag.dragging) return;
       if (Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6) drag.moved = true;
       const bounded = clampPosition(drag.baseX + g.dx, drag.baseY + g.dy, PET_SIZE, width, height - insets.bottom);
-      setLocalPosition({ x: bounded.x, y: Math.max(insets.top + 8, bounded.y) });
+      setLocalPosition({ x: bounded.x, y: Math.max(minTop, bounded.y) });
     },
-    [width, height, insets.top, insets.bottom],
+    [width, height, minTop, insets.bottom],
   );
 
   const onRelease = useCallback(() => {

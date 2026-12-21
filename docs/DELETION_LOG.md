@@ -1,5 +1,20 @@
 # Code Deletion Log
 
+## [2026-12-21] 1.9.0 收尾：旧 APK / 构建临时物 / MuMu 临时文件物理清理
+
+### 依据
+- 1.9.0 交付收尾（重建 APK 后清理一次性产物）；全部 `Remove-Item -LiteralPath ... -Force -Recurse`（Windows）及 `adb shell rm -f`（MuMu），未进回收站，删后复核。
+
+### 删除对象（均在 git 跟踪范围之外，不可回滚但可再生）
+- `release/唯一的你-1.8.2.apk`（70,144,130 B）；`release/` 仅保留 `唯一的你-1.9.0.apk`（70,193,790 B，sha256 `2595D7063EEB94755C5E7391EB7BED3E7035EA207C78F405864AB67EB0B816AA`）。
+- `C:\agfb` 临时构建物：`app\android\app\build`、`app\android\build`、`app\android\.gradle`、`app\android\.kotlin`、`app\android\app\.cxx`、一次性 `build190*.ps1/log`、`gates190.ps1`、`*190*.log`、`recheck190.log`、`jest190_final*.log`、`agf_prefs.db*`、`agf_pet*.db`、`chat_ui*.xml`、`w.xml`、`now.png`、`v190_*.png` 中间截图、`_u` 等。
+- 仓库缓存：`.pytest_cache`、`.ruff_cache`（可再生）。
+- MuMu 测试设备：`/sdcard/_s.png`、`/sdcard/ui.xml`。
+
+### 保留 / 未删
+- `C:\agfb\app` 构建源码 + `node_modules` + android 工程文件、`.venv-verify`/`.venv-cpu`/`data`/`.env`、`release/唯一的你-1.9.0.apk`；外部工作区 `v190/` 报告（B_perf_report.md、C_impl_report.md、D_world_pet_report.md、A1/A2 等）与 `shots/` 全部实机截图；代理 `.pylibs/.sessions/.skills/.user_skills` 等；生产 `/opt/ai-girlfriend`。
+- 报告：`docs/app/2026-12-21-1.9.0-视觉性能Agent世界增强交付.md`。
+
 ## [2026-12-20] 1.8.2 收尾：构建中间产物 / gitignored 缓存 / 一次性脚本与非 git 文件物理清理
 
 ### 依据

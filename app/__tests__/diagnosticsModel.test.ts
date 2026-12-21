@@ -24,13 +24,16 @@ describe('diagnosticsModel', () => {
       entry('info', 'Tool registered: update_user_profile (permission: public)', '2026-12-21 22:12:00', 'tools'),
       entry('warning', '[wx][step=llm_done] msg_id=123 session=2@im.wechat reply_len=85', '2026-12-21 22:13:00', 'wechat'),
       entry('info', 'proactive LLM tick per-user: targets=8', '2026-12-21 22:14:00', 'proactive'),
+      entry('warning', 'Production environment detected with default CORS - set API_CORS_ORIGINS to restrict origins', '2026-12-21 22:14:10', 'app_factory'),
+      entry('warning', "部分组件健康检查未通过（不影响启动）: {'rag': {'indexed': False}}", '2026-12-21 22:14:20', 'run_api'),
+      entry('warning', "Health check dict has False values: {'indexed': False}", '2026-12-21 22:14:30', 'health_check'),
     ];
     const summary = analyzeDiagnostics(logs, '22:15:00');
     expect(summary.tone).toBe('ok');
     expect(summary.headline).toBe('一切正常');
     expect(summary.issues).toEqual([]);
     expect(summary.occurrenceCount).toBe(0);
-    expect(summary.developerEntries).toHaveLength(5);
+    expect(summary.developerEntries).toHaveLength(8);
     expect(summary.developerText).toContain('backend=redis');
     expect(summary.developerText).toContain('update_user_profile');
     expect(isNoiseLog(logs[0])).toBe(true);
@@ -41,19 +44,20 @@ describe('diagnosticsModel', () => {
     const logs = [
       entry('warning', 'LLM fact extraction failed: 事实抽取没有返回合法数组', '2026-12-21 22:14:01', 'memory'),
       entry('info', 'LLM缓存已启用, backend=redis, TTL=604800秒', '2026-12-21 22:14:30', 'cache.llm'),
-      entry('warning', 'Fact extraction failed: timeout session=2@im.wechat', '2026-12-21 22:15:25', 'memory'),
+      entry('warning', '事实抽取没有返回合法数组', '2026-12-21 22:15:25', 'memory'),
+      entry('warning', 'Fact extraction failed: timeout session=2@im.wechat', '2026-12-21 22:15:35', 'memory'),
     ];
     const summary = analyzeDiagnostics(logs, '22:16:00');
     expect(summary.tone).toBe('notice');
-    expect(summary.headline).toBe('有 2 条提醒');
-    expect(summary.occurrenceCount).toBe(2);
+    expect(summary.headline).toBe('有 3 条提醒');
+    expect(summary.occurrenceCount).toBe(3);
     expect(summary.issues).toHaveLength(1);
     const issue = summary.issues[0];
     expect(issue.title).toBe('记忆整理偶尔没成功');
     expect(issue.detail).toContain('稍后自动重试');
     expect(issue.detail).toContain('不影响正常聊天');
     expect(issue.category).toBe('记忆与回忆');
-    expect(issue.count).toBe(2);
+    expect(issue.count).toBe(3);
     expect(issue.latestTime).toBe('12-21 22:15');
     expect(issue.retryable).toBe(false);
     const visible = userFacing(summary);
