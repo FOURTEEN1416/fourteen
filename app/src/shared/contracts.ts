@@ -201,10 +201,18 @@ export interface StickerItem {
 /** 媒体上传返回（POST /api/app/v1/media/upload） */
 export interface MediaUploadResult {
   media_id: string;
-  kind: "image" | "voice" | "video";
+  kind: "image" | "voice" | "video" | "file";
   mime: string;
   size: number;
   duration_ms: number;
+  /** 文件名（kind=file 时回填，其余类型为空串） */
+  filename?: string;
+}
+
+/** 回复附带的依据 / 来源条目（done.sources，气泡下方折叠小字） */
+export interface SourceRef {
+  title: string;
+  url: string;
 }
 
 /** 引用块快照（引用一条消息时随气泡带下来，不依赖二次查询） */
@@ -237,6 +245,10 @@ export interface AppMessage {
   media_id?: string | null;
   media_mime?: string;
   media_duration_ms?: number;
+  /** 文件名（文件消息：docx/txt/md/pdf/csv） */
+  media_filename?: string;
+  /** 回复附带的依据 / 来源 */
+  sources?: SourceRef[];
   /** 表情包 ID，取值见 /stickers 目录 */
   sticker_id?: string | null;
   /** 语音转写文本（与服务端落库 text 同值） */
@@ -493,7 +505,12 @@ export type ChatStreamEvent =
       ts: number;
       sticker_id?: string | null;
       voice?: VoicePayload | null;
+      sources?: SourceRef[];
     }
+  /** 工具执行状态（极轻状态文案，仅在打字指示 / 气泡内展示；phase=done 文案消失） */
+  | { type: "tool_status"; message_id?: string; phase: "start" | "done"; label: string }
+  /** 敏感操作待确认：弹浅色轻量确认框；后端确认接口就绪前只渲染并预留回调 */
+  | { type: "tool_confirm"; id: string; label: string; detail: string }
   /** 表情包回复（契约 08 §4）：bubble 之后、done 之前可选下发 */
   | { type: "sticker"; message_id: string; sticker_id: string; label: string }
   /** 语音回复：可带 audio_base64 直放；否则按 media_id 走 /media/{id}；segments 为多段短语音 */
@@ -744,6 +761,10 @@ export interface PluginItem {
   configurable: boolean;
   config: Record<string, unknown>;
   config_schema?: PluginConfigSchema;
+  /** 执行侧：server=云端执行，client=本机执行；缺省按 engine / server_executable 兜底。 */
+  runtime?: 'server' | 'client' | string;
+  server_executable?: boolean;
+  engine?: string;
 }
 
 export interface PluginSettingsList {

@@ -46,6 +46,8 @@ interface MessageListProps {
   kind: 'direct' | 'multi';
   rows: ListRow[];
   typing: boolean;
+  /** 工具执行极轻状态文案（如「正在查天气…」）；优先于默认打字文案 */
+  toolLabel?: string | null;
   hasMore: boolean;
   prepending: boolean;
   onPrepend: () => void;
@@ -67,6 +69,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     kind,
     rows,
     typing,
+    toolLabel = null,
     hasMore,
     prepending,
     onPrepend,
@@ -244,7 +247,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         ListHeaderComponent={prepending ? <PrependHint label="早些时候的对话…" /> : undefined}
         ListFooterComponent={
           <>
-            {typing ? <TypingRow label={kind === 'multi' ? '有人正在想怎么接话' : '她正在输入'} /> : null}
+            {typing || toolLabel ? (
+              <TypingRow
+                label={
+                  toolLabel ?? (kind === 'multi' ? '有人正在想怎么接话' : '她正在输入')
+                }
+              />
+            ) : null}
             {footer}
           </>
         }

@@ -222,6 +222,12 @@ class MemoryPipeline:
                 self.sm.migrate_legacy_isolation_keys()
         except Exception as e:  # noqa: BLE001
             logger.warning("isolation key migration skipped: %s", e)
+        try:
+            from shisi.memory.legacy.vector_role_migration import run_backfill
+
+            run_backfill(structured_memory=self.sm, vector_memory=self.vm)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("vector fact role backfill skipped: %s", e)
         self._forgetting_model = forgetting_model
         if forgetting_model not in ("exponential", "threshold"):
             logger.warning(

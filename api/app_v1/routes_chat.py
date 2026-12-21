@@ -28,6 +28,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 
+from agent_runtime import file_parser
 from api.app_v1 import deps, stickers, style, threads
 from api.app_v1.contracts import (
     ERR_INPUT,
@@ -397,15 +398,15 @@ async def _describe_video(data: bytes) -> str:
 async def _prepare_inbound(user_id: int, body: MessageBody) -> dict[str, Any]:
     """校验入站消息并解析语义文本 / 附件 / 媒体元数据（两条发送路径共用）。"""
     msg_type = body.message_type or "text"
-    if msg_type == "file":
-        raise deps.app_error(ERR_INPUT, "该消息类型暂不支持", retryable=False)
     text = (body.text or "").strip()
     media_id = (body.media_id or "").strip()
     sticker_id = (body.sticker_id or "").strip()
     duration_ms = int(body.duration_ms or 0)
 
     media_row: dict[str, Any] | None = None
-    if msg_type in ("image", "voice", "video"):
+    media_filename = ""
+    file_parse_error = ""
+    if msg_type in ("image", "voice", "video", "file"):
         if not media_id:
             raise deps.app_error(ERR_INPUT, "缺少媒体附件", retryable=False)
         media_row = threads.get_media(user_id, media_id)
@@ -419,6 +420,20 @@ async def _prepare_inbound(user_id: int, body: MessageBody) -> dict[str, Any]:
     attachments: list[dict[str, Any]] = []
     voice_text = ""
     media_mime = str(media_row["mime"]) if media_row else ""
+
+    if msg_type == "file":
+        # 文档解析注入：解析失败自然说明，不假装读过；消息仍落库。
+        if str(media_row.get("kind") or "") != "file":
+            raise deps.app_error(ERR_INPUT, "附件类型不是文件", retryable=False)
+        parsed = file_parser.file_context_block(
+            str(media_row.get("filename") or ""),
+            media_row["data"],
+            media_row["mime"],
+        )
+        media_filename = parsed["filename"]
+        file_parse_error = parsed["parse_error"]
+        file_text = parsed["text"]
+        text = f"{text}\n{file_text}".strip() if text else file_text
 
     if msg_type == "image":
         moss_desc = ""
@@ -463,6 +478,8 @@ async def _prepare_inbound(user_id: int, body: MessageBody) -> dict[str, Any]:
         "sticker_id": sticker_id,
         "voice_text": voice_text,
         "attachments": attachments,
+        "media_filename": media_filename,
+        "file_parse_error": file_parse_error,
     }
 
 
@@ -509,6 +526,7 @@ def _to_app_message(
     media_duration_ms = int(info.get("media_duration_ms") or 0)
     sticker_id = str(info.get("sticker_id") or "") or None
     voice_text = str(info.get("voice_text") or "")
+    media_filename = str(info.get("media_filename") or "")
     voice_media_id = str(info.get("voice_media_id") or "") or None
     voice: dict[str, Any] | None = None
     if voice_media_id:
@@ -540,6 +558,7 @@ def _to_app_message(
         media_id = None
         sticker_id = None
         voice = None
+        media_filename = ""
     text_out = "" if recalled_at else text
     if role == "assistant" and text_out:
         # 历史 DTO 二次清洗：旧库可能残留思考标签/碎片，出包前再剥一层。
@@ -572,6 +591,7 @@ def _to_app_message(
         "sticker_id": sticker_id,
         "voice_text": voice_text,
         "voice": voice,
+        "media_filename": media_filename,
     }
 
 
@@ -874,6 +894,7 @@ def _bind_client_id(
             media_duration_ms=int(inbound.get("media_duration_ms") or 0),
             sticker_id=str(inbound.get("sticker_id") or ""),
             voice_text=str(inbound.get("voice_text") or ""),
+            media_filename=str(inbound.get("media_filename") or ""),
         )
     except Exception:  # noqa: BLE001 —— 绑定失败不影响消息本身
         logger.debug("绑定 client_msg_id 失败（忽略）", exc_info=True)
@@ -1010,6 +1031,7 @@ async def stream_message(
     async def _event_gen() -> AsyncIterator[str]:
         stream_gen: AsyncIterator[dict[str, Any]] | None = None
         reply_parts: list[str] = []
+        sources: list[dict[str, Any]] = []
         emotion: Any = None
         sticker_id: str | None = None
         voice_payload: dict[str, Any] | None = None
@@ -1057,6 +1079,21 @@ async def stream_message(
                             reply_parts = [str(event["reply"])]
                         emotion = event.get("emotion")
                         break
+                    elif etype == "tool_status":
+                        # 极轻执行状态：只透传中文标签，不带参数 / JSON / 思考过程。
+                        yield _sse(event)
+                        if event.get("phase") == "done":
+                            for src in event.get("sources") or []:
+                                if isinstance(src, dict) and src.get("url"):
+                                    sources.append(
+                                        {
+                                            "title": str(src.get("title") or src["url"]),
+                                            "url": str(src["url"]),
+                                        }
+                                    )
+                    elif etype == "tool_confirm":
+                        # 敏感操作确认信号：App 弹轻量确认，不阻塞本轮事件流。
+                        yield _sse(event)
                     elif etype == "error":
                         raise AppError(
                             ERR_INTERNAL,
@@ -1171,6 +1208,7 @@ async def stream_message(
                     "bubbles": bubbles,
                     "sticker_id": sticker_id or None,
                     "voice": voice_payload,
+                    "sources": sources,
                     "ts": int(time.time()),
                 }
             )

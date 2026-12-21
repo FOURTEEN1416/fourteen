@@ -86,6 +86,34 @@ describe('messageFromApp 多模态字段映射', () => {
     expect(m.voice?.duration_ms).toBe(1800);
   });
 
+  it('文件消息映射 media_filename / sources，摘要带文件名', () => {
+    const file = messageFromApp(
+      makeMsg({
+        message_type: 'file',
+        media_id: 'md_file',
+        media_mime: 'application/pdf',
+        media_filename: '简历.pdf',
+        voice_text: '简历.pdf',
+        sources: [{ title: '来源 A', url: 'https://example.com/a' }],
+      }),
+    );
+    expect(file.messageType).toBe('file');
+    expect(file.mediaId).toBe('md_file');
+    expect(file.mediaFilename).toBe('简历.pdf');
+    expect(file.sources).toHaveLength(1);
+    expect(file.sources[0].url).toBe('https://example.com/a');
+    expect(summaryOf(file)).toBe('简历.pdf');
+  });
+
+  it('文件消息缺省摘要兜底 [文件] / [文件：文件名]', () => {
+    const named = messageFromApp(
+      makeMsg({ message_type: 'file', media_filename: '笔记.md', voice_text: '' }),
+    );
+    expect(summaryOf(named)).toBe('[文件：笔记.md]');
+    const bare = messageFromApp(makeMsg({ message_type: 'file', text: '', voice_text: '' }));
+    expect(summaryOf(bare)).toBe('[文件]');
+  });
+
   it('映射 sticker / image / video 的 sticker_id 与类型', () => {
     const sticker = messageFromApp(
       makeMsg({

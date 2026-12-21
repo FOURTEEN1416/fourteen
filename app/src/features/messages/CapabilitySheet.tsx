@@ -25,6 +25,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { getModules, runModule, type AppModule, type ModuleRunResult } from '../../api/appApi';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
+import { runtimeLocationLabel } from '../../lib/runtimeLocation';
 import { useSheetBottomPad } from '../../lib/useSheetInset';
 
 const SUPPORTED = new Set(['call', 'note']);
@@ -183,40 +184,57 @@ export function CapabilitySheet({
                 </Text>
               ) : (
                 <ScrollView style={{ marginTop: space.md }} showsVerticalScrollIndicator={false}>
-                  {modules.map((module) => (
-                    <Pressable
-                      key={module.id}
-                      onPress={() => pick(module)}
-                      accessibilityRole="button"
-                      accessibilityLabel={module.id === 'call' ? '打个电话' : '记一笔'}
-                      style={({ pressed }) => [
-                        styles.row,
-                        {
-                          backgroundColor: pressed ? theme.surface2 : 'transparent',
-                          borderColor: theme.line,
-                        },
-                      ]}
-                    >
-                      <View style={[styles.iconWrap, { backgroundColor: theme.surface2 }]}>
-                        <Ionicons
-                          name={module.id === 'call' ? 'call-outline' : 'bookmark-outline'}
-                          size={18}
-                          color={theme.her}
-                        />
-                      </View>
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>
-                          {module.id === 'call' ? '打个电话' : '记一笔'}
-                        </Text>
-                        <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
-                          {module.id === 'call'
-                            ? '现在就听见她的声音'
-                            : '把你说过的小事记在心里'}
-                        </Text>
-                      </View>
-                      <Ionicons name="chevron-forward" size={15} color={theme.text3} />
-                    </Pressable>
-                  ))}
+                  {modules.map((module) => {
+                    const location = runtimeLocationLabel(module);
+                    return (
+                      <Pressable
+                        key={module.id}
+                        onPress={() => pick(module)}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          module.id === 'call'
+                            ? `打个电话${location ? `，${location}` : ''}`
+                            : `记一笔${location ? `，${location}` : ''}`
+                        }
+                        style={({ pressed }) => [
+                          styles.row,
+                          {
+                            backgroundColor: pressed ? theme.surface2 : 'transparent',
+                            borderColor: theme.line,
+                          },
+                        ]}
+                      >
+                        <View style={[styles.iconWrap, { backgroundColor: theme.surface2 }]}>
+                          <Ionicons
+                            name={module.id === 'call' ? 'call-outline' : 'bookmark-outline'}
+                            size={18}
+                            color={theme.her}
+                          />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>
+                            {module.id === 'call' ? '打个电话' : '记一笔'}
+                          </Text>
+                          <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
+                            {module.id === 'call'
+                              ? '现在就听见她的声音'
+                              : '把你说过的小事记在心里'}
+                          </Text>
+                          {location ? (
+                            <View
+                              style={[
+                                styles.runtimeChip,
+                                { backgroundColor: theme.surface2, borderColor: theme.line },
+                              ]}
+                            >
+                              <Text style={[type.meta, { color: theme.text3 }]}>{location}</Text>
+                            </View>
+                          ) : null}
+                        </View>
+                        <Ionicons name="chevron-forward" size={15} color={theme.text3} />
+                      </Pressable>
+                    );
+                  })}
                   {modules.length === 0 ? (
                     <Text style={[type.meta, { color: theme.text3, marginTop: space.lg }]}>
                       这会儿没有能用的能力。
@@ -250,7 +268,7 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 96,
     maxHeight: 160,
-    borderRadius: 8,
+    borderRadius: radius.input ?? 8,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 12,
     paddingTop: 10,
@@ -262,10 +280,20 @@ const styles = StyleSheet.create({
   },
   primary: {
     height: 46,
-    borderRadius: 8,
+    borderRadius: radius.button,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: space.lg,
+  },
+  runtimeChip: {
+    alignSelf: 'flex-start',
+    marginTop: space.xs,
+    paddingHorizontal: space.sm,
+    height: 24,
+    borderRadius: radius.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   primaryText: { fontSize: 15, fontWeight: '600' },
   center: { paddingVertical: space.xl, alignItems: 'center' },

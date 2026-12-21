@@ -53,6 +53,7 @@ class WorldEvent:
     source: str
     character_id: str | None = None
     room_id: str | None = None
+    turn_id: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -70,6 +71,7 @@ class WorldEvent:
             "source": self.source,
             "character_id": self.character_id,
             "room_id": self.room_id,
+            "turn_id": self.turn_id,
         }
 
     def to_row(self) -> dict[str, Any]:
@@ -89,6 +91,7 @@ class WorldEvent:
             "source": self.source,
             "character_id": self.character_id,
             "room_id": self.room_id,
+            "turn_id": self.turn_id,
         }
 
     @classmethod
@@ -110,6 +113,7 @@ class WorldEvent:
             source=str(get("source") or "world"),
             character_id=(str(get("character_id")) if get("character_id") else None),
             room_id=(str(get("room_id")) if get("room_id") else None),
+            turn_id=(str(get("turn_id")) if get("turn_id") else None),
         )
 
 

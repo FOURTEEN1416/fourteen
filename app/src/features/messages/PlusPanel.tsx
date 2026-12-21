@@ -25,6 +25,7 @@ import {
   launchImageLibraryAsync,
   type ImagePickerAsset,
 } from 'expo-image-picker';
+import { getDocumentAsync } from 'expo-document-picker';
 import { readAsStringAsync, EncodingType } from 'expo-file-system/legacy';
 
 import { useApp } from '../../store/appStore';
@@ -36,6 +37,16 @@ import { light as hapticLight } from '../../lib/haptics';
 
 const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 const VIDEO_MAX_BYTES = 12 * 1024 * 1024;
+const FILE_MAX_BYTES = 12 * 1024 * 1024;
+
+/** 允许的文档类型：docx / txt / md / pdf / csv */
+const FILE_TYPES = [
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/plain',
+  'text/markdown',
+  'application/pdf',
+  'text/csv',
+];
 
 export interface PlusPanelProps {
   /** 面板是否可见。 */
@@ -54,6 +65,8 @@ export interface PlusPanelProps {
   onPickImage?: (base64: string, mime: string) => void;
   /** 选好视频：base64、mime、时长毫秒 */
   onPickVideo?: (base64: string, mime: string, durationMs: number) => void;
+  /** 选好文档：base64、mime、文件名（docx/txt/md/pdf/csv） */
+  onPickFile?: (base64: string, mime: string, filename: string) => void;
   /** 点表情包入口：打开表情面板 */
   onEmoji?: () => void;
   /** 媒体选择 / 超限提示 */
@@ -78,6 +91,7 @@ export function PlusPanel({
   direct = true,
   onPickImage,
   onPickVideo,
+  onPickFile,
   onEmoji,
   onMediaError,
 }: PlusPanelProps) {
@@ -173,6 +187,50 @@ export function PlusPanel({
     }
   };
 
+  /** 文档 mime 兜底：选择器缺 mimeType 时按文件名后缀判定 */
+  const fileMime = (name: string, fallback?: string): string => {
+    if (fallback) return fallback;
+    const lower = name.toLowerCase();
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.md')) return 'text/markdown';
+    if (lower.endsWith('.csv')) return 'text/csv';
+    if (lower.endsWith('.docx'))
+      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    return 'text/plain';
+  };
+
+  const pickFile = async () => {
+    if (!guardDirect()) return;
+    try {
+      const result = await getDocumentAsync({ type: FILE_TYPES, copyToCacheDirectory: true });
+      if (result.canceled) return;
+      const asset = result.assets?.[0];
+      if (!asset?.uri) {
+        onMediaError?.('文档没选上');
+        return;
+      }
+      const name = asset.name || '文档';
+      if (typeof asset.size === 'number' && asset.size > FILE_MAX_BYTES) {
+        onMediaError?.('文档超过 12MB，选小一点的');
+        return;
+      }
+      const base64 = await readAsStringAsync(asset.uri, { encoding: EncodingType.Base64 });
+      if (!base64) {
+        onMediaError?.('文档读取失败，换一个试试');
+        return;
+      }
+      const bytes = Math.floor((base64.length * 3) / 4);
+      if (bytes > FILE_MAX_BYTES) {
+        onMediaError?.('文档超过 12MB，选小一点的');
+        return;
+      }
+      onClose();
+      onPickFile?.(base64, fileMime(name, asset.mimeType), name);
+    } catch (err) {
+      onMediaError?.(err instanceof Error ? err.message : '文档没选上');
+    }
+  };
+
   const pickVideo = async () => {
     if (!guardDirect()) return;
     try {
@@ -219,6 +277,12 @@ export function PlusPanel({
     { key: 'album', label: '相册', icon: 'image-outline', onPress: () => void pickImage(false) },
     { key: 'camera', label: '拍摄', icon: 'camera-outline', onPress: () => void pickImage(true) },
     { key: 'video', label: '视频', icon: 'videocam-outline', onPress: () => void pickVideo() },
+    {
+      key: 'file',
+      label: '文件',
+      icon: 'document-outline',
+      onPress: () => void pickFile(),
+    },
     {
       key: 'sticker',
       label: '表情',

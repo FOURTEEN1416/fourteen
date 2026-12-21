@@ -22,6 +22,7 @@ import {
   Alert,
   AppState,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   Share,
@@ -169,6 +170,10 @@ export default function ChatShell({
   const [silenceNotice, setSilenceNotice] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  /** 工具执行极轻状态文案（如「正在查天气…」）；无工具状态时为 null */
+  const [toolLabel, setToolLabel] = useState<string | null>(null);
+  /** 待确认的敏感操作（后端确认接口就绪前只渲染并预留回调） */
+  const [confirmReq, setConfirmReq] = useState<{ id: string; label: string; detail: string } | null>(null);
 
   // 1.8.0：线程内搜索 / 多选 / 转发 / 收藏（导出与清空在聊天信息页）
   const [searchOpen, setSearchOpen] = useState(false);
@@ -242,6 +247,7 @@ export default function ChatShell({
           mentions: m.mentions,
           stickerId: m.stickerId,
           mediaId: m.mediaId,
+          mediaFilename: m.mediaFilename,
         },
       });
     },
@@ -393,6 +399,10 @@ export default function ChatShell({
       if (sessionId) void rememberSession(threadId, sessionId);
     },
     onTyping: (v) => setTyping(v),
+    onToolStatus: (_messageId, phase, label) => {
+      setToolLabel(phase === 'start' ? label : null);
+    },
+    onToolConfirm: (id, label, detail) => setConfirmReq({ id, label, detail }),
     onBubble: (messageId, index, text, delayMs) => {
       const apply = () =>
         setMessages((prev) => {
@@ -431,6 +441,8 @@ export default function ChatShell({
             mediaId: null,
             mediaMime: '',
             mediaDurationMs: 0,
+            mediaFilename: '',
+            sources: [],
             stickerId: null,
             voiceText: '',
             voice: null,
@@ -466,7 +478,7 @@ export default function ChatShell({
             : m,
         ),
       ),
-    onDone: (messageId, bubbles, text, ts, sessionId, stickerId, voice) => {
+    onDone: (messageId, bubbles, text, ts, sessionId, stickerId, voice, sources) => {
       clearTimers();
       setMessages((prev) =>
         prev.map((m) =>
@@ -480,11 +492,13 @@ export default function ChatShell({
                 stickerId: stickerId ?? m.stickerId,
                 voice: voice ?? m.voice,
                 voiceText: text || m.voiceText,
+                sources: sources ?? m.sources,
               }
             : m,
         ),
       );
       setTyping(false);
+      setToolLabel(null);
       if (sessionId) void rememberSession(threadId, sessionId);
     },
     onError: (localId, detail, retryable) => {
@@ -505,6 +519,7 @@ export default function ChatShell({
         ),
       );
       setTyping(false);
+      setToolLabel(null);
       setToast({ id: Date.now(), text: detail || '她走神了一下', retryable });
     },
   });
@@ -547,6 +562,8 @@ export default function ChatShell({
             mediaId: null,
             mediaMime: '',
             mediaDurationMs: 0,
+            mediaFilename: '',
+            sources: [],
             stickerId: null,
             voiceText: '',
             voice: null,
@@ -685,6 +702,8 @@ export default function ChatShell({
       mediaId: null,
       mediaMime: '',
       mediaDurationMs: 0,
+      mediaFilename: '',
+      sources: [],
       stickerId: null,
       voiceText: text,
       voice: null,
@@ -703,6 +722,7 @@ export default function ChatShell({
       extra: {
         messageType?: string;
         mediaId?: string;
+        mediaFilename?: string;
         stickerId?: string;
         durationMs?: number;
       } = {},
@@ -850,29 +870,38 @@ export default function ChatShell({
   /** 媒体统一流程：先 uploadMedia 拿 media_id，再打开流；失败置 failed 并 toast */
   const sendMedia = useCallback(
     async (
-      kind: 'image' | 'voice' | 'video',
+      kind: 'image' | 'voice' | 'video' | 'file',
       base64: string,
       mime: string,
       durationMs: number,
+      filename = '',
     ) => {
       const localId = genClientMsgId();
       const placeholder =
-        kind === 'image' ? '[图片]' : kind === 'voice' ? '[语音]' : '[视频]';
+        kind === 'image'
+          ? '[图片]'
+          : kind === 'voice'
+            ? '[语音]'
+            : kind === 'video'
+              ? '[视频]'
+              : `[文件：${filename}]`;
       setMessages((prev) => [
         ...prev,
         pushMine('', localId, {
           messageType: kind,
           mediaMime: mime,
           mediaDurationMs: durationMs,
+          mediaFilename: filename,
           localBase64: `data:${mime};base64,${base64}`,
           bubbles: [placeholder],
           // 媒体气泡不展示占位说明；摘要缺省由 mediaSummary 兜底，语音转写等服
           // 务端结果在历史刷新后回填。
-          voiceText: '',
+          voiceText: kind === 'file' ? filename : '',
         }),
       ]);
       try {
-        const up = await uploadMedia(kind, base64, mime, durationMs);
+        const up = await uploadMedia(kind, base64, mime, durationMs, filename);
+        const upFilename = up.filename || filename;
         setMessages((prev) =>
           prev.map((m) =>
             m.key === localId
@@ -881,6 +910,7 @@ export default function ChatShell({
                   mediaId: up.media_id,
                   mediaMime: up.mime,
                   mediaDurationMs: up.duration_ms,
+                  mediaFilename: upFilename,
                 }
               : m,
           ),
@@ -888,6 +918,7 @@ export default function ChatShell({
         openDirectStream(localId, '', {
           messageType: kind,
           mediaId: up.media_id,
+          mediaFilename: upFilename,
           durationMs: up.duration_ms,
         });
       } catch (err) {
@@ -981,6 +1012,7 @@ export default function ChatShell({
         openDirectStream(msg.clientMsgId ?? msg.key, summaryOf(msg), {
           messageType: msg.messageType,
           mediaId: msg.mediaId,
+          mediaFilename: msg.mediaFilename || undefined,
           stickerId: msg.stickerId ?? undefined,
           durationMs: msg.mediaDurationMs,
         });
@@ -1291,6 +1323,11 @@ export default function ChatShell({
     ]);
   }, [messages.length, targetId]);
 
+  /** 敏感操作确认：后端确认接口就绪前先关闭弹窗；TODO 接口落地后回传 id 与选择。 */
+  const resolveToolConfirm = useCallback((_accepted: boolean) => {
+    setConfirmReq(null);
+  }, []);
+
   const handleCapabilityResult = useCallback(
     (result: ModuleRunResult) => {
       if (!result.result) return;
@@ -1318,6 +1355,8 @@ export default function ChatShell({
           mediaId: null,
           mediaMime: '',
           mediaDurationMs: 0,
+          mediaFilename: '',
+          sources: [],
           stickerId: null,
           voiceText: '',
           voice: null,
@@ -1465,6 +1504,7 @@ export default function ChatShell({
             kind={kind}
             rows={rows}
             typing={typing}
+            toolLabel={toolLabel}
             hasMore={hasMore}
             prepending={prepending}
             onPrepend={() => void loadHistory(true)}
@@ -1509,6 +1549,7 @@ export default function ChatShell({
           direct={kind === 'direct'}
           onPickImage={(base64, mime) => void sendMedia('image', base64, mime, 0)}
           onPickVideo={(base64, mime, durationMs) => void sendMedia('video', base64, mime, durationMs)}
+          onPickFile={(base64, mime, filename) => void sendMedia('file', base64, mime, 0, filename)}
           onEmoji={() => setEmojiOpen(true)}
           onMediaError={(text) => setToast({ id: Date.now(), text, retryable: false })}
         />
@@ -1547,6 +1588,52 @@ export default function ChatShell({
           onClose={() => setForwardOpen(false)}
           onSelect={handleForwardTarget}
         />
+
+        <Modal
+          visible={confirmReq != null}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setConfirmReq(null)}
+        >
+          <View style={styles.confirmBackdrop}>
+            <View
+              style={[
+                styles.confirmCard,
+                { backgroundColor: theme.surface, borderColor: theme.line },
+              ]}
+            >
+              <Text style={[type.nav, { color: theme.text }]}>{confirmReq?.label}</Text>
+              {confirmReq?.detail ? (
+                <Text style={[type.meta, { color: theme.text2, marginTop: space.sm }]}>
+                  {confirmReq.detail}
+                </Text>
+              ) : null}
+              <View style={styles.confirmActions}>
+                <Pressable
+                  onPress={() => resolveToolConfirm(false)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="取消"
+                  style={[styles.confirmBtn, { borderColor: theme.line }]}
+                >
+                  <Text style={[type.meta, { color: theme.text2 }]}>取消</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => resolveToolConfirm(true)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="确认"
+                  style={[
+                    styles.confirmBtn,
+                    { backgroundColor: theme.accentSoft, borderColor: theme.accent },
+                  ]}
+                >
+                  <Text style={[type.meta, { color: theme.accent, fontWeight: '600' }]}>确认</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </Modal>
 
         {kind === 'multi' ? (
           <ActionSheet
@@ -1599,5 +1686,34 @@ const styles = StyleSheet.create({
     padding: space.md,
     borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  confirmBackdrop: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: space.xl,
+    backgroundColor: 'rgba(0,0,0,0.28)',
+  },
+  confirmCard: {
+    width: '100%',
+    maxWidth: 320,
+    padding: space.lg,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: space.sm,
+  },
+  confirmActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: space.sm,
+    marginTop: space.sm,
+  },
+  confirmBtn: {
+    minHeight: 44,
+    paddingHorizontal: space.md,
+    borderRadius: radius.input,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -47,6 +47,7 @@ class SemanticMemory:
                 self._fact_cache.add(self._hash(fact, user_key))
                 receipt["vector_stored"] = self._derive_fact_vector(
                     fact, category, confidence, importance, user_key,
+                    character_id=str(kwargs.get("character_id") or ""),
                 )
             return receipt
         except Exception as e:  # noqa: BLE001
@@ -81,7 +82,9 @@ class SemanticMemory:
                   else "skipped_deleted_source" if fact_id == -2
                   else "inserted")
         return {"fact_id": fact_id, "action": action}
-    def _derive_fact_vector(self, fact, category, confidence, importance, user_key) -> bool:
+    def _derive_fact_vector(self, fact, category, confidence, importance, user_key,
+                           character_id: str = "") -> bool:
+        cid = str(character_id or "")
         stored = False
         try:
             store = getattr(self._vm, "store_fact", None)
@@ -91,13 +94,13 @@ class SemanticMemory:
                     from utils.async_utils import run_async
                     if self._accepts_user_key(store):
                         run_async(store(fact, category, confidence,
-                                        user_key=user_key))
+                                        user_key=user_key, character_id=cid))
                     else:
                         run_async(store(fact, category, confidence))
                     stored = True
                 else:
                     try:
-                        store(fact, category, confidence, user_key=user_key)
+                        store(fact, category, confidence, user_key=user_key, character_id=cid)
                     except TypeError:
                         store(fact, category, confidence)
                     stored = True
@@ -105,6 +108,7 @@ class SemanticMemory:
                 self._vm.store_text_sync(fact, {
                     "type": "fact", "category": category,
                     "confidence": confidence, "user_key": user_key or "",
+                    "character_id": cid,
                 })
                 stored = True
         except Exception as e:  # noqa: BLE001
@@ -122,6 +126,7 @@ class SemanticMemory:
                         "confidence": confidence,
                         "importance": importance,
                         "user_key": user_key or "",
+                        "character_id": cid,
                     }],
                     ids=[doc_id],
                 )
@@ -175,6 +180,14 @@ class SemanticMemory:
                     r for r in raw_vec
                     if self._meta_user_key(r) in allowed_vec
                 ]
+            # 角色隔离：带别的非空角色的向量不可见；空/缺失元数据兼容可见（同 user_facts 口径）。
+            cid = str(character_id or "").strip()
+            if cid:
+                def _cid_compatible(row: dict) -> bool:
+                    meta = row.get("metadata") or {}
+                    meta_cid = str(meta.get("character_id") or "")
+                    return meta_cid == "" or meta_cid == cid
+                raw_vec = [r for r in raw_vec if _cid_compatible(r)]
             checker = getattr(self._sm, "has_active_fact", None)
             if checker is not None and user_key is not None:
                 raw_vec = [

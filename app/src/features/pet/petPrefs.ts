@@ -68,9 +68,16 @@ async function getDb(): Promise<SqlDb | null> {
            line TEXT NOT NULL DEFAULT '',
            pos_x REAL NOT NULL DEFAULT 0,
            pos_y REAL NOT NULL DEFAULT 0,
+           system_overlay INTEGER NOT NULL DEFAULT 0,
            updated_at INTEGER NOT NULL DEFAULT 0
          )`,
       );
+      // 旧表缺 system_overlay 列：补一次列（已存在则静默忽略）。
+      try {
+        await db.execAsync(`ALTER TABLE ${TABLE} ADD COLUMN system_overlay INTEGER NOT NULL DEFAULT 0`);
+      } catch {
+        /* 列已存在：忽略 */
+      }
       return db;
     } catch {
       return null;
@@ -86,6 +93,7 @@ interface Row {
   line: string;
   pos_x: number;
   pos_y: number;
+  system_overlay?: number | null;
 }
 
 function rowToPrefs(row: Row | null | undefined): PetPrefs {
@@ -93,9 +101,10 @@ function rowToPrefs(row: Row | null | undefined): PetPrefs {
   return normalizePetPrefs({
     enabled: Boolean(row.enabled),
     minimized: Boolean(row.minimized),
-    mood: row.mood as PetPrefs['mood'],
+    state: row.mood as PetPrefs['state'],
     line: row.line,
     position: { x: Number(row.pos_x) || 0, y: Number(row.pos_y) || 0 },
+    systemOverlay: Boolean(row.system_overlay ?? 0),
   });
 }
 
@@ -104,7 +113,10 @@ export async function loadPetPrefs(): Promise<PetPrefs> {
   const db = await getDb();
   if (!db) return readLS();
   try {
-    const row = await db.getFirstAsync<Row>(`SELECT enabled, minimized, mood, line, pos_x, pos_y FROM ${TABLE} WHERE id = ?`, ROW_ID);
+    const row = await db.getFirstAsync<Row>(
+      `SELECT enabled, minimized, mood, line, pos_x, pos_y, system_overlay FROM ${TABLE} WHERE id = ?`,
+      ROW_ID,
+    );
     return rowToPrefs(row);
   } catch {
     return readLS();
@@ -122,20 +134,22 @@ export async function savePetPrefs(patch: Partial<PetPrefs>): Promise<PetPrefs> 
   }
   try {
     await db.runAsync(
-      `INSERT INTO ${TABLE} (id, enabled, minimized, mood, line, pos_x, pos_y, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO ${TABLE} (id, enabled, minimized, mood, line, pos_x, pos_y, system_overlay, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          enabled = excluded.enabled, minimized = excluded.minimized,
          mood = excluded.mood, line = excluded.line,
          pos_x = excluded.pos_x, pos_y = excluded.pos_y,
+         system_overlay = excluded.system_overlay,
          updated_at = excluded.updated_at`,
       ROW_ID,
       next.enabled ? 1 : 0,
       next.minimized ? 1 : 0,
-      next.mood,
+      next.state,
       next.line,
       next.position.x,
       next.position.y,
+      next.systemOverlay ? 1 : 0,
       Date.now(),
     );
   } catch {
@@ -143,4 +157,3 @@ export async function savePetPrefs(patch: Partial<PetPrefs>): Promise<PetPrefs> 
   }
   return next;
 }
-

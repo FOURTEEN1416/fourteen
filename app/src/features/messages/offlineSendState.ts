@@ -93,6 +93,8 @@ export function queuedToChatMessage(msg: QueuedMessage, name: string): ChatMessa
     mediaId: msg.mediaId || null,
     mediaMime: '',
     mediaDurationMs: 0,
+    mediaFilename: typeof msg.payload?.mediaFilename === 'string' ? msg.payload.mediaFilename : '',
+    sources: [],
     stickerId: null,
     voiceText: msg.text,
     voice: null,

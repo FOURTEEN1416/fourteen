@@ -16,7 +16,6 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -37,7 +36,7 @@ import {
   type NotifPrefs,
   type UnreadSummary,
 } from '../../api/noticeApi';
-import { AppBar, Badge, EmptyState, ErrorState, Loading, Screen } from '../../components/ui';
+import { AppBar, Badge, EmptyState, ErrorState, Loading, Screen, Toggle } from '../../components/ui';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
 
@@ -334,13 +333,11 @@ export default function NoticeCenterScreen({ onBack }: { onBack: () => void }) {
                   时间段内不推送提醒
                 </Text>
               </View>
-              <Switch
+              <Toggle
                 value={prefs?.dnd_enabled ?? false}
-                onValueChange={(v) => void patchPrefs({ dnd_enabled: v })}
+                onChange={(v) => void patchPrefs({ dnd_enabled: v })}
                 disabled={savingPrefs}
                 accessibilityLabel="免打扰开关"
-                trackColor={{ true: theme.accent, false: theme.line }}
-                thumbColor={theme.surface}
               />
             </View>
             <Divider />
@@ -381,13 +378,11 @@ export default function NoticeCenterScreen({ onBack }: { onBack: () => void }) {
                   未读数量在入口处显示
                 </Text>
               </View>
-              <Switch
+              <Toggle
                 value={prefs?.badge_enabled ?? true}
-                onValueChange={(v) => void patchPrefs({ badge_enabled: v })}
+                onChange={(v) => void patchPrefs({ badge_enabled: v })}
                 disabled={savingPrefs}
                 accessibilityLabel="角标提醒开关"
-                trackColor={{ true: theme.accent, false: theme.line }}
-                thumbColor={theme.surface}
               />
             </View>
           </View>

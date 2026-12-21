@@ -173,17 +173,19 @@ class VectorMemory:
     def store_chat_sync(self, user_msg: str, reply: str, metadata: dict | None = None) -> str | None:
         return _run_async(self.store_chat(user_msg, reply, metadata))  # type: ignore[no-any-return]
     async def store_fact(self, fact: str, category: str = "general",
-                         confidence: float = 0.5, user_key: str = "") -> str | None:
+                         confidence: float = 0.5, user_key: str = "",
+                         character_id: str = "") -> str | None:
         coll = self._collections.get("user_facts")
         if coll is None:
             return None
-        doc_id = self.document_id("fact", fact, {"user_key": user_key})
         meta = {
             "timestamp": datetime.now(tz=timezone.utc).isoformat(),
             "category": category,
             "confidence": confidence,
             "user_key": user_key or "",
+            "character_id": str(character_id or ""),
         }
+        doc_id = self.document_id("fact", fact, meta)
         try:
             await asyncio.to_thread(coll.add, documents=[fact], metadatas=[meta], ids=[doc_id])
             return doc_id

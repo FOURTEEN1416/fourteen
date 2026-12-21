@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -77,6 +78,24 @@ def remaining_turn_llm_budget(deadline: float | None) -> float:
     if deadline is None:
         return TOTAL_TURN_LLM_BUDGET
     return max(0.0, float(deadline) - time.monotonic())
+
+
+def _agent_sources(name: str, rd: Any) -> list[dict[str, str]]:
+    """从工具结果提取真实来源（仅 search 链路）；无来源返回空数组。"""
+    if name != "search" or not isinstance(rd, dict):
+        return []
+    data = rd.get("data")
+    if not isinstance(data, list):
+        return []
+    out: list[dict[str, str]] = []
+    for item in data[:3]:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        url = str(item.get("href") or "").strip()
+        if url:
+            out.append({"title": title or url, "url": url})
+    return out
 def _memory_recall_available(components: dict[str, Any] | None) -> bool:
     try:
         tools = (components or {}).get("tools")
@@ -120,6 +139,65 @@ def _reset_voice_auto_gate() -> None:
 MAIN_CHAIN_AGENT_ENABLED = True
 MAIN_CHAIN_AGENT_MAX_ROUNDS = 2
 MAIN_CHAIN_AGENT_ROUND_TIMEOUT_SECONDS = 45.0
+# 聊天内多步智能体循环（Plan → Act → Observe → Refine）：普通单聊与 SSE 共用。
+AGENT_TURN_MAX_ROUNDS = 8
+AGENT_TURN_ROUND_TIMEOUT_SECONDS = 45.0
+# 回灌给模型的 system 提示：禁止暴露英文思考 / 工具名 / JSON / 内部计划。
+AGENT_HIDE_RULE = (
+    "回复要求：用你自己的自然口吻说话；不要暴露英文思考过程、工具名称、"
+    "JSON、参数或内部计划；工具返回的数据要自然转述，不要编造。"
+)
+# 只读 / 低风险工具：自动执行，只发轻量状态事件。
+_AGENT_AUTO_LABELS: dict[str, str] = {
+    "weather": "正在查天气",
+    "search": "正在查资料",
+    "calendar": "正在看日程",
+    "calculator": "正在算一下",
+    "time_awareness": "正在看时间",
+    "web_summary": "正在读网页",
+    "memory": "正在回忆",
+    "query_reminders": "正在看提醒",
+    "query_profile": "正在看你的资料",
+    "remember_facts": "正在记下",
+    "set_reminder": "正在设提醒",
+    "agent_memory_add": "正在记下",
+    "agent_memory_search": "正在回忆",
+    "agent_knowledge_add": "正在整理知识",
+    "agent_knowledge_search": "正在查角色资料",
+    "agent_world_state": "正在看状态",
+    "agent_reminder_create": "正在设提醒",
+}
+# 敏感 / 有副作用工具：不自动执行，发确认信号后由 App 回确认。
+_AGENT_CONFIRM_TOOLS: frozenset[str] = frozenset(
+    {"forget_facts", "manage_reminder", "update_user_profile"}
+)
+_AGENT_CONFIRM_LABELS: dict[str, str] = {
+    "forget_facts": "要忘记这条记忆吗？",
+    "manage_reminder": "要修改这条提醒吗？",
+    "update_user_profile": "要更新你的资料吗？",
+}
+
+
+def _agent_confirm_detail(name: str, args_raw: Any) -> str:
+    """把敏感工具参数转成一句人话，不把 JSON 直接展示给用户。"""
+    try:
+        args = json.loads(args_raw) if isinstance(args_raw, str) else (args_raw or {})
+    except (TypeError, ValueError):
+        args = {}
+    if not isinstance(args, dict):
+        return ""
+    if name == "forget_facts":
+        topic = str(args.get("topic") or args.get("query") or args.get("fact") or "").strip()
+        return f"关于「{topic}」" if topic else "这条记忆"
+    if name == "manage_reminder":
+        action = str(args.get("action") or "").strip()
+        content = str(args.get("content") or "").strip()
+        lead = {"delete": "删除提醒", "update": "修改提醒", "complete": "完成提醒"}.get(action, "调整提醒")
+        return f"{lead}：{content}" if content else lead
+    if name == "update_user_profile":
+        values = [str(v).strip() for v in args.values() if str(v or "").strip()]
+        return "、".join(values[:2])[:80] or "更新个人资料"
+    return ""
 def _tools_inline_available(components: dict[str, Any] | None) -> bool:
     try:
         if not MAIN_CHAIN_AGENT_ENABLED:
@@ -602,6 +680,175 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             except Exception as e:  # noqa: BLE001
                 logger.debug("[agent] 收尾纯文本生成失败（交给调用方兜底）: %s", e)
         return content, used
+
+    async def _run_agent_turn(
+        self,
+        llm: Any,
+        *,
+        query: str,
+        system_prompt: str,
+        history: list | None,
+        attachments: list | None = None,
+        affinity_level: int = 0,
+        session_key: str = "",
+        user_id: int | None = None,
+        turn_id: str = "",
+        character_id: str = "",
+        llm_deadline: float | None = None,
+        voice_decision: dict[str, Any] | None = None,
+        temperature: float = 0.85,
+        max_tokens: int = 2048,
+    ) -> tuple[str, bool, list[dict[str, Any]]]:
+        """聊天内多步工具循环（Plan → Act → Observe → Refine）。
+
+        普通单聊与 SSE 流式两条链路共用；返回 ``(reply, used, events)``。
+        ``events`` 为极轻 SSE 事件：``tool_status``（start/done，done 可带
+        ``sources``）与 ``tool_confirm``（敏感操作确认信号）。工具结果回灌给
+        同一角色人格，由模型用自己的口吻自然转述。
+        """
+        if not MAIN_CHAIN_AGENT_ENABLED or llm is None:
+            return "", False, []
+        tools = self.components.get("tools")
+        if tools is None or not getattr(tools, "registry", None):
+            return "", False, []
+        try:
+            tool_list = list(tools.registry.get_tools_by_permission(affinity_level))
+        except Exception:  # noqa: BLE001
+            return "", False, []
+        tool_list = tool_gate.filter_tool_defs(session_key, tool_list)
+        if not tool_list:
+            return "", False, []
+        if tool_gate.is_tool_allowed(session_key, "send_voice"):
+            try:
+                from orchestrator import tool_gate as _tg
+
+                tool_list.append(_tg.SEND_VOICE_TOOL)
+            except Exception:  # noqa: BLE001
+                pass
+
+        full_system = (system_prompt or "").rstrip() + "\n" + AGENT_HIDE_RULE
+        built_messages: list | None = None
+        events: list[dict[str, Any]] = []
+        used = False
+        content = ""
+        for _round in range(max(1, AGENT_TURN_MAX_ROUNDS)):
+            timeout_s = AGENT_TURN_ROUND_TIMEOUT_SECONDS
+            if llm_deadline is not None:
+                timeout_s = max(1.0, min(timeout_s, remaining_turn_llm_budget(llm_deadline)))
+            kwargs: dict[str, Any] = dict(
+                query=query,
+                system_prompt=full_system,
+                history=history,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                tools=tool_list,
+            )
+            if built_messages is None:
+                kwargs["attachments"] = attachments
+            else:
+                kwargs["messages"] = built_messages
+            try:
+                resp = await asyncio.wait_for(llm.chat_with_tools(**kwargs), timeout=timeout_s)
+            except Exception as exc:  # noqa: BLE001 —— 单步失败降级，不拖垮整轮
+                logger.warning("[agent] 第 %d 步调用失败: %s", _round + 1, exc)
+                break
+            if not isinstance(resp, dict):
+                return "", used, events
+            used = True
+            tool_calls = resp.get("tool_calls") or []
+            content = str(resp.get("content") or "").strip()
+            if not tool_calls:
+                return content, used, events
+
+            results: list[dict[str, Any]] = []
+            for tc in tool_calls:
+                fn = tc.get("function", {}) if isinstance(tc, dict) else {}
+                name = fn.get("name", "") if isinstance(fn, dict) else ""
+                args_raw = fn.get("arguments", "{}") if isinstance(fn, dict) else "{}"
+                call_id = str(tc.get("id") or uuid.uuid4().hex[:12])
+                if name in _AGENT_CONFIRM_TOOLS:
+                    label = _AGENT_CONFIRM_LABELS.get(name, "要执行这个操作吗？")
+                    detail = _agent_confirm_detail(name, args_raw)
+                    events.append(
+                        {"type": "tool_confirm", "id": call_id, "label": label, "detail": detail}
+                    )
+                    results.append(
+                        {
+                            "name": name,
+                            "result": {"success": False, "error": "pending_confirmation", "data": None},
+                            "call_id": call_id,
+                            "success": False,
+                        }
+                    )
+                    continue
+                label = _AGENT_AUTO_LABELS.get(name, "正在处理")
+                events.append({"type": "tool_status", "phase": "start", "label": label})
+                r = await self._dispatch_tool_call(
+                    tc,
+                    tools=tools,
+                    affinity_level=affinity_level,
+                    session_key=session_key,
+                    user_id=user_id,
+                    turn_id=turn_id,
+                    character_id=character_id,
+                    voice_decision=voice_decision,
+                )
+                sources = _agent_sources(name, r.get("result"))
+                events.append(
+                    {"type": "tool_status", "phase": "done", "label": label, "sources": sources}
+                )
+                results.append(r)
+
+            logger.info(
+                "[agent][step=tool_round] session=%s round=%d tools=%s",
+                session_key, _round + 1, [str(r.get("name") or "") for r in results],
+            )
+            built_messages = []
+            if full_system:
+                built_messages.append({"role": "system", "content": full_system})
+            for row in history or []:
+                built_messages.append(row)
+            built_messages.append({"role": "user", "content": query})
+            built_messages.append(
+                {
+                    "role": "assistant",
+                    "content": str(resp.get("content") or ""),
+                    "tool_calls": tool_calls,
+                }
+            )
+            for tc, r in zip(tool_calls, results, strict=False):
+                call_id = str(tc.get("id") or r.get("call_id") or "")
+                if r.get("success") is False and r.get("result", {}).get("error") == "pending_confirmation":
+                    payload = "该操作等待用户确认后再执行。"
+                else:
+                    payload = json.dumps(r.get("result"), ensure_ascii=False, default=str)
+                built_messages.append(
+                    {"role": "tool", "tool_call_id": call_id, "content": payload[:4000]}
+                )
+
+        if not content and built_messages is not None:
+            try:
+                timeout_s = AGENT_TURN_ROUND_TIMEOUT_SECONDS
+                if llm_deadline is not None:
+                    timeout_s = max(1.0, min(timeout_s, remaining_turn_llm_budget(llm_deadline)))
+                resp = await asyncio.wait_for(
+                    llm.chat_with_tools(
+                        messages=built_messages,
+                        system_prompt="",
+                        history=None,
+                        query="",
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        tools=None,
+                    ),
+                    timeout=timeout_s,
+                )
+                if isinstance(resp, dict):
+                    content = str(resp.get("content") or "").strip()
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("[agent] 收尾纯文本生成失败（交给调用方兜底）: %s", exc)
+        return content, used, events
+
     async def _run_tools_if_needed(
         self,
         llm: Any,
@@ -2016,10 +2263,10 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                             )
                     except Exception as e:  # noqa: BLE001
                         logger.debug("计数反诘检查异常: %s", e)
-                    _agent_reply, _agent_ran = "", False
+                    _agent_reply, _agent_ran, _agent_events = "", False, []
                     if not (ctx.get("tool_results") or "").strip() and not attachments:
                         try:
-                            _agent_reply, _agent_ran = await self._main_chain_tool_loop(
+                            _agent_reply, _agent_ran, _agent_events = await self._run_agent_turn(
                                 request_llm,
                                 query=user_msg_clean,
                                 system_prompt=system_prompt,
@@ -2040,7 +2287,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                                 "[agent] 主链工具循环失败，回退单跳 session=%s err=%s",
                                 session_id, _agent_err,
                             )
-                            _agent_reply, _agent_ran = "", False
+                            _agent_reply, _agent_ran, _agent_events = "", False, []
                     try:
                         if _agent_ran and _agent_reply:
                             reply = _agent_reply

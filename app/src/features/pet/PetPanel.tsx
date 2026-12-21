@@ -2,19 +2,26 @@
  * 桌宠设置面板（世界页入口弹出层）。
  *
  * 面板内实时预览 App 内桌宠：开关、状态循环、收起 / 展开。
- * 系统级跨应用悬浮窗（OVERLAY）不在本波实现，可行性评估见交付报告 D。
+ * Android 额外提供「显示在手机桌面」系统悬浮窗开关：先查悬浮窗权限，
+ * 无权限跳系统设置，有权限启动原生悬浮窗；状态 / 台词变化由 PetOverlay 同步。
  */
 
-import React from 'react';
-import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Modal, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
+import { radius, space, touch } from '../../theme/tokens';
 import { useTheme } from '../../theme/ThemeProvider';
-import { radius, space } from '../../theme/tokens';
 
 import { PetOverlay } from './PetOverlay';
+import { PET_STATE_LABEL, resolveCharacterKey } from './petLogic';
 import { usePetStore } from './petStore';
-import { PET_MOOD_LABEL } from './petLogic';
+import {
+  hasSystemOverlayPermission,
+  requestSystemOverlayPermission,
+  startSystemOverlay,
+  stopSystemOverlay,
+} from './petOverlayNative';
 
 interface PetPanelProps {
   visible: boolean;
@@ -28,7 +35,31 @@ export function PetPanel({ visible, onClose, cid, name }: PetPanelProps) {
   const prefs = usePetStore((s) => s.prefs);
   const setEnabled = usePetStore((s) => s.setEnabled);
   const setMinimized = usePetStore((s) => s.setMinimized);
-  const cycleMood = usePetStore((s) => s.cycleMood);
+  const cycleState = usePetStore((s) => s.cycleState);
+  const setSystemOverlay = usePetStore((s) => s.setSystemOverlay);
+  const [permHint, setPermHint] = useState(false);
+
+  const charKey = resolveCharacterKey(cid, name);
+  const android = Platform.OS === 'android';
+
+  const toggleOverlay = async (v: boolean) => {
+    if (!android) return;
+    if (v) {
+      const granted = await hasSystemOverlayPermission();
+      if (!granted) {
+        setPermHint(true);
+        requestSystemOverlayPermission();
+        return;
+      }
+      setPermHint(false);
+      const ok = await startSystemOverlay({ character: charKey, state: prefs.state, text: prefs.line });
+      setSystemOverlay(ok);
+      return;
+    }
+    setPermHint(false);
+    await stopSystemOverlay();
+    setSystemOverlay(false);
+  };
 
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
@@ -81,12 +112,12 @@ export function PetPanel({ visible, onClose, cid, name }: PetPanelProps) {
                 <View style={styles.rowText}>
                   <Text style={[type.body, { color: theme.text }]}>当前状态</Text>
                   <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
-                    {PET_MOOD_LABEL[prefs.mood]}
+                    {PET_STATE_LABEL[prefs.state]}
                     {prefs.line ? ` · ${prefs.line}` : ''}
                   </Text>
                 </View>
                 <Pressable
-                  onPress={cycleMood}
+                  onPress={cycleState}
                   accessibilityRole="button"
                   accessibilityLabel="切换桌宠状态"
                   style={[styles.btn, { borderColor: theme.accent, backgroundColor: theme.accentSoft }]}
@@ -99,7 +130,7 @@ export function PetPanel({ visible, onClose, cid, name }: PetPanelProps) {
                 <View style={styles.rowText}>
                   <Text style={[type.body, { color: theme.text }]}>收起形态</Text>
                   <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
-                    {prefs.minimized ? '已收起为小图标，轻点可展开' : '收起后只留一个小图标'}
+                    {prefs.minimized ? '已收起为小立绘，轻点可展开' : '收起后只留一个小立绘'}
                   </Text>
                 </View>
                 <Pressable
@@ -114,8 +145,25 @@ export function PetPanel({ visible, onClose, cid, name }: PetPanelProps) {
             </>
           ) : null}
 
+          {android ? (
+            <View style={styles.row}>
+              <View style={styles.rowText}>
+                <Text style={[type.body, { color: theme.text }]}>显示在手机桌面</Text>
+                <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
+                  {permHint ? '已跳转到权限设置，授权后回到这里再次开启' : '挂到系统桌面，离开 App 也能看到她'}
+                </Text>
+              </View>
+              <Switch
+                value={prefs.systemOverlay}
+                onValueChange={toggleOverlay}
+                trackColor={{ true: theme.accent, false: theme.line }}
+                thumbColor={theme.surface}
+              />
+            </View>
+          ) : null}
+
           <Text style={[styles.note, type.meta, { color: theme.text3 }]}>
-            桌宠在 App 内悬浮，可拖动、轻点互动。跨应用的系统桌面悬浮窗为原生能力，当前版本未实现。
+            系统桌面悬浮窗已支持（需要悬浮窗权限）。App 内悬浮可拖动、轻点互动；双击进入聊天，长按打开菜单。
           </Text>
         </View>
       </View>
@@ -144,7 +192,14 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
   rowText: { flex: 1 },
-  btn: { height: 36, paddingHorizontal: space.lg, borderRadius: radius.button, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  btn: {
+    minHeight: touch.min,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   note: { lineHeight: 18 },
 });
 

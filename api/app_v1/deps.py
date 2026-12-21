@@ -170,7 +170,12 @@ def character_card(character_id: str) -> dict[str, Any]:
     if is_builtin(character_id):
         from api.routers.character_routes import _builtin_default_card
 
-        return _builtin_default_card()
+        cached = _CARD_CACHE.get(character_id)
+        if cached and cached[2] is not None:
+            return cached[2]
+        builtin = _builtin_default_card()
+        _CARD_CACHE[character_id] = (0, 0, builtin)
+        return builtin
     from api.routers.character_routes import _load_character
 
     cached = _CARD_CACHE.get(character_id)

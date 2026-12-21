@@ -128,6 +128,24 @@ class PluginPatch(BaseModel):
     config: dict[str, Any] | None = None
 
 
+def _runtime_fields(plugin_id: str) -> dict[str, Any]:
+    """运行位置标注：模块读 manifest 的 runtime/engine；内置工具默认服务端 native。"""
+    if plugin_id.startswith("module_"):
+        try:
+            from agent_modules import registry as module_registry
+
+            mod = module_registry.get_registry().by_id(plugin_id)
+            if mod is not None:
+                return {
+                    "engine": mod.engine,
+                    "runtime": mod.runtime,
+                    "server_executable": bool(mod.server_executable),
+                }
+        except Exception:  # noqa: BLE001 —— 清单读取失败按服务端默认
+            pass
+    return {"engine": "native", "runtime": "server", "server_executable": True}
+
+
 def _project_item(plugin_id: str, entry: dict[str, Any]) -> dict[str, Any]:
     spec = _CATALOG_BY_ID[plugin_id]
     config = entry.get("config") or {}
@@ -140,6 +158,7 @@ def _project_item(plugin_id: str, entry: dict[str, Any]) -> dict[str, Any]:
         "enabled": bool(entry.get("enabled", True)),
         "configurable": False,
         "config": dict(config) if isinstance(config, dict) else {},
+        **_runtime_fields(plugin_id),
     }
 
 

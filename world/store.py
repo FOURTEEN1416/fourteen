@@ -50,9 +50,11 @@ CREATE TABLE IF NOT EXISTS world_event(
   visibility TEXT NOT NULL,
   source TEXT NOT NULL,
   character_id TEXT,
-  room_id TEXT
+  room_id TEXT,
+  turn_id TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_evt_user_day ON world_event(user_id, day, ts DESC);
+CREATE INDEX IF NOT EXISTS ix_evt_turn ON world_event(user_id, character_id, turn_id);
 
 CREATE TABLE IF NOT EXISTS world_state(
   user_id INTEGER NOT NULL,

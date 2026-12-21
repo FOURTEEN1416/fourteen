@@ -109,12 +109,14 @@ class MessageBody(BaseModel):
 
 
 class MediaUploadBody(BaseModel):
-    """媒体上传请求（契约 §2）。"""
+    """媒体上传请求（契约 §2）；``kind="file"`` 承载聊天文档（txt/md/csv/json/pdf/docx/doc）。"""
 
-    kind: str = Field(..., pattern="^(image|voice|video)$")
+    kind: str = Field(..., pattern="^(image|voice|video|file)$")
     mime: str = Field(..., max_length=128)
     data_base64: str = Field(..., min_length=1)
     duration_ms: int = Field(0, ge=0)
+    # 原始文件名（含扩展名）；file 类型用于解析判定与上下文展示。
+    filename: str = Field("", max_length=255)
 
 
 class VoicePayload(BaseModel):

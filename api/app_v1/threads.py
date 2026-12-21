@@ -35,6 +35,12 @@ from api.app_v1 import _db, store
 _LOCK = threading.Lock()
 _INIT: set[str] = set()
 
+# 会话绑定在 reset/purge 之前对 (user, kind, target) 稳定不变：进程内只读缓存，
+# 避免线程加载 / 发消息重复 SELECT app_thread；失效点仅 reset / purge。
+_SESSION_CACHE: dict[tuple[int, str, str], str] = {}
+# 角色风格配置：外观页改动后才变；读路径 write-through 缓存，put_style 同步刷新。
+_STYLE_CACHE: dict[tuple[int, str], dict[str, Any] | None] = {}
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS app_thread(
   user_id INTEGER NOT NULL,
@@ -106,6 +112,7 @@ _META_COLUMNS: dict[str, str] = {
     "voice_mime": "TEXT NOT NULL DEFAULT ''",
     "voice_duration_ms": "INTEGER NOT NULL DEFAULT 0",
     "voice_segments": "TEXT NOT NULL DEFAULT ''",
+    "media_filename": "TEXT NOT NULL DEFAULT ''",
 }
 
 
@@ -127,6 +134,13 @@ def _ensure() -> None:
                     conn.execute(
                         f"ALTER TABLE app_message_meta ADD COLUMN {column} {ddl}"
                     )
+            media_cols = {
+                row[1] for row in conn.execute("PRAGMA table_info(app_media)")
+            }
+            if "filename" not in media_cols:
+                conn.execute(
+                    "ALTER TABLE app_media ADD COLUMN filename TEXT NOT NULL DEFAULT ''"
+                )
             conn.commit()
         _INIT.add(key)
 
@@ -148,12 +162,30 @@ def thread_id(kind: str, target: str) -> str:
 
 def get_session(user_id: int, kind: str, target: str) -> str:
     """只读：已绑定的 session（没有则空串）。"""
+    cached = _SESSION_CACHE.get((user_id, kind, target))
+    if cached:
+        return cached
     with _connect() as conn:
         row = conn.execute(
             "SELECT session_id FROM app_thread WHERE user_id=? AND kind=? AND target=?",
             (user_id, kind, target),
         ).fetchone()
     return str(row["session_id"]) if row else ""
+
+
+def thread_id_for_session(user_id: int, session_id: str) -> str:
+    """按已绑定的 session_id 反查 thread_id（单条索引查询，不整表列举会话）。"""
+    sid = str(session_id or "").strip()
+    if not sid:
+        return ""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT kind, target FROM app_thread WHERE user_id=? AND session_id=?",
+            (user_id, sid),
+        ).fetchone()
+    if not row:
+        return ""
+    return thread_id(row["kind"], row["target"])
 
 
 def get_or_create(user_id: int, kind: str, target: str) -> str:
@@ -164,6 +196,7 @@ def get_or_create(user_id: int, kind: str, target: str) -> str:
     """
     existing = get_session(user_id, kind, target)
     if existing:
+        _SESSION_CACHE[(user_id, kind, target)] = existing
         return existing
 
     from api.app_v1 import deps
@@ -177,7 +210,9 @@ def get_or_create(user_id: int, kind: str, target: str) -> str:
             (user_id, kind, target, session_id, 1, now, now),
         )
     # 并发下可能被别人先插入，回读一次以库为准（保证所有请求见到同一个值）
-    return get_session(user_id, kind, target) or session_id
+    resolved = get_session(user_id, kind, target) or session_id
+    _SESSION_CACHE[(user_id, kind, target)] = resolved
+    return resolved
 
 
 def reset(user_id: int, kind: str, target: str) -> str:
@@ -194,6 +229,7 @@ def reset(user_id: int, kind: str, target: str) -> str:
             "session_id=excluded.session_id, gen=app_thread.gen+1, updated_at=excluded.updated_at",
             (user_id, kind, target, session_id, now, now),
         )
+    _SESSION_CACHE.pop((user_id, kind, target), None)
     return session_id
 
 
@@ -214,6 +250,7 @@ def purge(user_id: int, kind: str, target: str) -> dict[str, int]:
                 (user_id, tid),
             ).rowcount or 0
         )
+    _SESSION_CACHE.pop((user_id, kind, target), None)
     return receipt
 
 
@@ -284,6 +321,7 @@ def put_meta(
     voice_mime: str = "",
     voice_duration_ms: int = 0,
     voice_segments: str = "",
+    media_filename: str = "",
 ) -> None:
     if not message_id:
         return
@@ -292,8 +330,9 @@ def put_meta(
             "INSERT INTO app_message_meta(user_id,message_id,client_msg_id,thread_id,"
             "reply_to,reply_text,reply_sender,recalled_at,recalled_by,created_at,"
             "message_type,media_id,media_mime,media_duration_ms,sticker_id,"
-            "voice_text,voice_media_id,voice_mime,voice_duration_ms,voice_segments) "
-            "VALUES(?,?,?,?,?,?,?,0,'',?,?,?,?,?,?,?,?,?,?,?) "
+            "voice_text,voice_media_id,voice_mime,voice_duration_ms,voice_segments,"
+            "media_filename) "
+            "VALUES(?,?,?,?,?,?,?,0,'',?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(user_id,message_id) DO UPDATE SET "
             "client_msg_id=excluded.client_msg_id, thread_id=excluded.thread_id, "
             "reply_to=excluded.reply_to, reply_text=excluded.reply_text, "
@@ -303,7 +342,7 @@ def put_meta(
             "sticker_id=excluded.sticker_id, voice_text=excluded.voice_text, "
             "voice_media_id=excluded.voice_media_id, voice_mime=excluded.voice_mime, "
             "voice_duration_ms=excluded.voice_duration_ms, "
-            "voice_segments=excluded.voice_segments",
+            "voice_segments=excluded.voice_segments, media_filename=excluded.media_filename",
             (
                 user_id,
                 message_id,
@@ -323,6 +362,7 @@ def put_meta(
                 voice_mime or "",
                 int(voice_duration_ms or 0),
                 voice_segments or "",
+                media_filename or "",
             ),
         )
 
@@ -387,17 +427,20 @@ def save_media(
     mime: str,
     data: bytes,
     duration_ms: int = 0,
+    filename: str = "",
 ) -> dict[str, Any]:
     """落库一条媒体，返回上传响应（契约 §2）。"""
     import uuid
 
     media_id = f"md_{uuid.uuid4().hex[:12]}"
     now = int(time.time())
+    safe_name = str(filename or "").strip()[:255]
     with _connect() as conn:
         conn.execute(
             "INSERT INTO app_media(media_id,user_id,kind,mime,data,size,duration_ms,"
-            "created_at) VALUES(?,?,?,?,?,?,?,?)",
-            (media_id, user_id, kind, mime, data, len(data), int(duration_ms or 0), now),
+            "filename,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (media_id, user_id, kind, mime, data, len(data), int(duration_ms or 0),
+             safe_name, now),
         )
     return {
         "media_id": media_id,
@@ -405,6 +448,7 @@ def save_media(
         "mime": mime,
         "size": len(data),
         "duration_ms": int(duration_ms or 0),
+        "filename": safe_name,
     }
 
 
@@ -414,7 +458,7 @@ def get_media(user_id: int, media_id: str) -> dict[str, Any] | None:
         return None
     with _connect() as conn:
         row = conn.execute(
-            "SELECT media_id,user_id,kind,mime,data,size,duration_ms,created_at "
+            "SELECT media_id,user_id,kind,mime,data,size,duration_ms,filename,created_at "
             "FROM app_media WHERE media_id=?",
             (str(media_id),),
         ).fetchone()
@@ -429,17 +473,24 @@ def get_media(user_id: int, media_id: str) -> dict[str, Any] | None:
 def get_style(user_id: int, character_id: str) -> dict[str, Any] | None:
     import json
 
+    key = (user_id, character_id)
+    if key in _STYLE_CACHE:
+        cached = _STYLE_CACHE[key]
+        return dict(cached) if cached is not None else None
     with _connect() as conn:
         row = conn.execute(
             "SELECT payload FROM app_style_profile WHERE user_id=? AND character_id=?",
             (user_id, character_id),
         ).fetchone()
     if not row:
+        _STYLE_CACHE[key] = None
         return None
     try:
-        return json.loads(row["payload"])
+        parsed: dict[str, Any] | None = json.loads(row["payload"])
     except (TypeError, ValueError):
-        return None
+        parsed = None
+    _STYLE_CACHE[key] = parsed
+    return dict(parsed) if parsed is not None else None
 
 
 def put_style(user_id: int, character_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -451,4 +502,5 @@ def put_style(user_id: int, character_id: str, payload: dict[str, Any]) -> dict[
             " VALUES(?,?,?,?)",
             (user_id, character_id, json.dumps(payload, ensure_ascii=False), int(time.time())),
         )
+    _STYLE_CACHE[(user_id, character_id)] = dict(payload)
     return payload

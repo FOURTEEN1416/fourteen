@@ -24,6 +24,9 @@ from api.app_v1 import _db, store
 _DB_LOCK = threading.Lock()
 _DB_INIT: set[str] = set()
 
+# 记忆↔角色关联投影：按 user 只读缓存，bind/unbind/purge 时失效。
+_SCOPE_CACHE: dict[int, dict[str, list[str]]] = {}
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS app_v18_memory_favorite (
   user_id INTEGER NOT NULL,
@@ -117,6 +120,7 @@ def bind_scope(user_id: int, memory_id: str, kind: str, character_id: str) -> No
             "(user_id,memory_id,kind,character_id,created_at) VALUES(?,?,?,?,?)",
             (user_id, memory_id, kind, character_id, now),
         )
+    _SCOPE_CACHE.pop(user_id, None)
 
 
 def unbind_scope(user_id: int, memory_id: str, character_id: str) -> bool:
@@ -126,7 +130,8 @@ def unbind_scope(user_id: int, memory_id: str, character_id: str) -> bool:
             "WHERE user_id=? AND memory_id=? AND character_id=?",
             (user_id, memory_id, character_id),
         )
-        return cur.rowcount > 0
+    _SCOPE_CACHE.pop(user_id, None)
+    return cur.rowcount > 0
 
 
 def scope_memory_ids(user_id: int, character_id: str) -> set[str]:
@@ -141,6 +146,9 @@ def scope_memory_ids(user_id: int, character_id: str) -> set[str]:
 
 def scope_map(user_id: int) -> dict[str, list[str]]:
     """当前用户「记忆 id → 已关联角色 id 列表」（按 user_id 隔离；未关联不出现在 map）。"""
+    cached = _SCOPE_CACHE.get(user_id)
+    if cached is not None:
+        return {k: list(v) for k, v in cached.items()}
     with _connect() as conn:
         rows = conn.execute(
             "SELECT memory_id, character_id FROM app_v18_memory_scope "
@@ -150,7 +158,8 @@ def scope_map(user_id: int) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for r in rows:
         out.setdefault(str(r["memory_id"]), []).append(str(r["character_id"]))
-    return out
+    _SCOPE_CACHE[user_id] = out
+    return {k: list(v) for k, v in out.items()}
 
 
 def unbind_scope_character(user_id: int, character_id: str) -> int:
@@ -160,7 +169,8 @@ def unbind_scope_character(user_id: int, character_id: str) -> int:
             "DELETE FROM app_v18_memory_scope WHERE user_id=? AND character_id=?",
             (user_id, character_id),
         )
-        return int(cur.rowcount or 0)
+    _SCOPE_CACHE.pop(user_id, None)
+    return int(cur.rowcount or 0)
 
 
 def purge_user(user_id: int) -> None:
@@ -168,3 +178,4 @@ def purge_user(user_id: int) -> None:
     with _connect() as conn:
         conn.execute("DELETE FROM app_v18_memory_favorite WHERE user_id=?", (user_id,))
         conn.execute("DELETE FROM app_v18_memory_scope WHERE user_id=?", (user_id,))
+    _SCOPE_CACHE.pop(user_id, None)

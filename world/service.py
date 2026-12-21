@@ -63,6 +63,7 @@ def append_event(
     source: str = "world",
     character_id: str | None = None,
     room_id: str | None = None,
+    turn_id: str | None = None,
     ts: int | None = None,
 ) -> WorldEvent:
     """追加一条世界事件，并投影到状态/关系。
@@ -99,6 +100,7 @@ def append_event(
             source=source,
             character_id=character_id,
             room_id=room_id,
+            turn_id=turn_id,
             ts=ts,
         )
         _run_pipeline(conn, user_id, event)
@@ -112,15 +114,24 @@ def apply_user_message(
     text: str,
     ts: int | None = None,
     turn_id: str | None = None,
+    room_id: str | None = None,
 ) -> WorldEvent:
     """把一条用户消息落成账本事件，并推进话题状态机。
 
     ``turn_id`` 透传给话题状态机做同轮去重：编排器回写链以同一 turn_id 调用时，
     话题更新命中 replay 不再重复计数；缺省用账本事件 id（兼容旧调用方）。
+    同一 (user_id, character_id, turn_id) 重复调用直接返回既有事件，不重复落账。
     """
     text = str(text or "").strip()
     if not text:
         raise ValueError("用户消息不能为空")
+    character_id = str(character_id or "").strip()
+    if not character_id:
+        raise ValueError("角色 id 不能为空")
+
+    dedup = ledger.find_by_turn(user_id, character_id, turn_id) if turn_id else None
+    if dedup is not None:
+        return dedup
 
     state_obj = state_mod.load_state(user_id, character_id)
     skeleton = {
@@ -146,6 +157,8 @@ def apply_user_message(
             salience=salience,
             source="user",
             character_id=character_id,
+            room_id=room_id,
+            turn_id=turn_id,
             ts=ts,
         )
         _run_pipeline(conn, user_id, event)
@@ -161,6 +174,68 @@ def apply_user_message(
         turn_id=turn_id or event.id,
         now=_topic_now(event.ts),
     )
+    projection.invalidate_world(user_id, character_id)
+    return event
+
+
+def apply_group_speech(
+    user_id: int,
+    character_id: str,
+    text: str,
+    *,
+    trigger_text: str = "",
+    turn_id: str | None = None,
+    room_id: str | None = None,
+) -> WorldEvent:
+    """把群里某个角色的发言落到她自己的账本（角色 ↔ sender 映射，不串写他人）。
+
+    - 事件 actor 为该角色，witness 为用户；source 取 ``world``，不触发心情/社交兜底加成；
+    - 同一 (user_id, character_id, turn_id) 重复调用直接返回既有事件，幂等；
+    - character_id 为空时拒绝写入（安全降级：宁可跳过，不写错角色）。
+    """
+    text = str(text or "").strip()
+    if not text:
+        raise ValueError("角色发言不能为空")
+    character_id = str(character_id or "").strip()
+    if not character_id:
+        raise ValueError("角色 id 不能为空")
+
+    dedup = ledger.find_by_turn(user_id, character_id, turn_id) if turn_id else None
+    if dedup is not None:
+        return dedup
+
+    state_obj = state_mod.load_state(user_id, character_id)
+    cause = str(trigger_text or "").strip() or f"群里说到：{text}"
+    effect = f"群聊发言：{text}"
+    salience = appraisal.appraise(
+        {
+            "actors": [f"character:{character_id}"],
+            "witnesses": [f"user:{user_id}"],
+            "loc": state_obj.loc,
+            "action": "群聊发言",
+            "cause": cause,
+            "effect": effect,
+            "source": "world",
+        },
+        [],
+    )
+    with connection() as conn:
+        event = ledger.append_event(
+            conn,
+            user_id,
+            actors=[f"character:{character_id}"],
+            witnesses=[f"user:{user_id}"],
+            loc=state_obj.loc,
+            action="群聊发言",
+            cause=cause,
+            effect=effect,
+            salience=salience,
+            source="world",
+            character_id=character_id,
+            room_id=room_id,
+            turn_id=turn_id,
+        )
+        _run_pipeline(conn, user_id, event)
     projection.invalidate_world(user_id, character_id)
     return event
 

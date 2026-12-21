@@ -33,6 +33,9 @@ logger = logging.getLogger("api.app_v1.store_v18")
 _DB_LOCK = threading.Lock()
 _DB_INIT: set[str] = set()
 
+# 隐藏消息集合：线程级只读缓存，hide_message 时按线程失效。
+_HIDDEN_CACHE: dict[tuple[int, str], set[str]] = {}
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS app_v18_message_hidden (
   user_id INTEGER NOT NULL,
@@ -263,6 +266,7 @@ def clear_thread(user_id: int, cid: str) -> int:
             "DELETE FROM app_v18_message_hidden WHERE user_id=? AND thread_id=?",
             (user_id, f"chat:{cid}"),
         )
+    _HIDDEN_CACHE.pop((user_id, f"chat:{cid}"), None)
     return len(owned)
 
 
@@ -341,6 +345,7 @@ def hide_message(user_id: int, message_id: str, thread_id: str) -> None:
             "INSERT OR REPLACE INTO app_v18_message_hidden(user_id, message_id, thread_id, created_at) VALUES(?,?,?,?)",
             (user_id, str(message_id), thread_id, int(time.time())),
         )
+    _HIDDEN_CACHE.pop((user_id, thread_id), None)
 
 
 def hidden_message_ids(user_id: int, session_id: str = "") -> set[str]:
@@ -354,10 +359,11 @@ def hidden_message_ids(user_id: int, session_id: str = "") -> set[str]:
     thread_id = ""
     sid = str(session_id or "").strip()
     if sid:
-        for session in threads.list_sessions(user_id):
-            if str(session.get("session_id") or "") == sid:
-                thread_id = str(session.get("thread_id") or "")
-                break
+        thread_id = threads.thread_id_for_session(user_id, sid)
+    ck = (user_id, thread_id)
+    cached = _HIDDEN_CACHE.get(ck)
+    if cached is not None:
+        return set(cached)
     with _connect() as conn:
         if thread_id:
             rows = conn.execute(
@@ -369,7 +375,9 @@ def hidden_message_ids(user_id: int, session_id: str = "") -> set[str]:
                 "SELECT message_id FROM app_v18_message_hidden WHERE user_id=?",
                 (user_id,),
             ).fetchall()
-    return {str(r["message_id"]) for r in rows}
+    out = {str(r["message_id"]) for r in rows}
+    _HIDDEN_CACHE[ck] = out
+    return set(out)
 
 
 # ── 收藏 ─────────────────────────────────────────────────

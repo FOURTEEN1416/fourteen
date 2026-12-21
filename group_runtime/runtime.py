@@ -191,6 +191,55 @@ class GroupRuntime:
         except Exception as exc:  # noqa: BLE001
             logger.debug("记忆写入失败: %s", exc)
 
+    def _write_world(self, evt: GroupEvent, participant: Participant | None) -> None:
+        """群聊消息回写世界账本（按 sender/成员 character_id 映射，不跨角色串写）。
+
+        - 用户消息：被 @ 的成员优先；未 @ 时落到全体成员账本；
+        - 角色发言：只回写到发言人自己的账本；
+        - 角色为空 / 不在成员列表：安全跳过并记日志，不写错角色；
+        - 任一目标失败只记 debug，绝不阻断群聊回复；turn_id 幂等去重。
+        """
+        try:
+            from world import service as ws
+        except ImportError:
+            return
+
+        if evt.sender_id == "system":
+            return
+        if evt.is_character:
+            targets = [evt.character_id] if evt.character_id else []
+            trigger_text = ""
+        else:
+            targets = list(evt.mentions) or list(self.state.members)
+            trigger_text = evt.text
+
+        members = set(self.state.members)
+        for cid in targets:
+            cid = str(cid or "").strip()
+            if not cid or cid not in members:
+                logger.debug("世界账本回写跳过：角色 %r 不在群成员内", cid)
+                continue
+            try:
+                if evt.is_character:
+                    ws.apply_group_speech(
+                        self.user_id,
+                        cid,
+                        evt.text,
+                        trigger_text=trigger_text,
+                        turn_id=evt.id,
+                        room_id=self.state.room_id,
+                    )
+                else:
+                    ws.apply_user_message(
+                        self.user_id,
+                        cid,
+                        evt.text,
+                        turn_id=evt.id,
+                        room_id=self.state.room_id,
+                    )
+            except Exception as exc:  # noqa: BLE001 —— 回写失败不阻断回复
+                logger.debug("世界账本回写跳过（角色 %s）: %s", cid, exc)
+
     # ── 主循环 ───────────────────────────────────────────────────
 
     async def run(
@@ -207,6 +256,9 @@ class GroupRuntime:
             "event_id": ack_event_id or trigger.id,
             "client_msg_id": client_msg_id,
         }
+
+        # 触发事件（用户消息 / 上一条角色发言）先回写世界账本；失败不阻断后续流程。
+        self._write_world(trigger, None)
 
         spoke_total = 0
         rounds = 0
@@ -375,6 +427,7 @@ class GroupRuntime:
             )
             self._append(new_evt)
             self._write_memory(new_evt, winner)
+            self._write_world(new_evt, winner)
 
             winner.last_spoke_at = now
             winner.cooldown_until = now + 8

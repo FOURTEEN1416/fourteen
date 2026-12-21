@@ -216,16 +216,17 @@ export const sendMessage = (
 
 // ── 媒体（契约 08 §2）─────────────────────────────────
 
-/** 上传媒体：图片 ≤5MiB / 语音 ≤5MiB / 视频 ≤12MiB（超限服务端 422） */
+/** 上传媒体：图片 ≤5MiB / 语音 ≤5MiB / 视频 ≤12MiB / 文件 ≤12MiB（超限服务端 422） */
 export const uploadMedia = (
-  kind: 'image' | 'voice' | 'video',
+  kind: 'image' | 'voice' | 'video' | 'file',
   dataBase64: string,
   mime: string,
   durationMs = 0,
+  filename = '',
 ) =>
   request<MediaUploadResult>(`${V1}/media/upload`, {
     method: 'POST',
-    body: { kind, mime, data_base64: dataBase64, duration_ms: durationMs },
+    body: { kind, mime, data_base64: dataBase64, duration_ms: durationMs, filename },
     timeoutMs: 45000,
   });
 

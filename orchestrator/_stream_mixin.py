@@ -264,6 +264,35 @@ class _StreamPipelineMixin:
                     truncated = False
                     generation_interrupted = False
                     if not full_reply:
+                        # 聊天内多步工具循环（与非流式同一条链）：先跑工具、回灌人格，
+                        # 极轻事件经 SSE 透传；未出最终回复时再走上游 token 生成。
+                        agent_reply = ""
+                        try:
+                            agent_reply, _agent_ran, agent_events = await self._run_agent_turn(
+                                request_llm,
+                                query=user_msg_clean,
+                                system_prompt=system_prompt,
+                                history=chat_history,
+                                attachments=attachments,
+                                affinity_level=int(ctx.get("affinity_level") or 0),
+                                session_key=session_id,
+                                user_id=user_id,
+                                turn_id=pre_turn_id,
+                                character_id=str(character_id or ""),
+                                llm_deadline=llm_deadline,
+                                voice_decision=ctx.get("voice_decision"),
+                                temperature=0.85,
+                                max_tokens=2048,
+                            )
+                        except Exception as exc:  # noqa: BLE001
+                            logger.warning("[agent] 流式主链工具循环失败: %s", exc)
+                            agent_reply = ""
+                            agent_events = []
+                        for ev in agent_events:
+                            yield {"type": ev.get("type") or "tool_status", **ev}
+                        if agent_reply:
+                            full_reply = agent_reply
+                    if not full_reply:
                         generation_args = dict(
                             query=user_msg_clean, system_prompt=system_prompt,
                             history=chat_history, temperature=0.85, max_tokens=2048,

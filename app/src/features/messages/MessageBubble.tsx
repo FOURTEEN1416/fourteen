@@ -20,7 +20,7 @@ import type { AudioPlayer } from 'expo-audio';
 import { mediaUrl } from '../../api/appApi';
 import { authHeaders } from '../../api/client';
 import { playUrl, stopPlayback } from '../../api/audio';
-import type { VoiceSegment } from '../../shared/contracts';
+import type { SourceRef, VoiceSegment } from '../../shared/contracts';
 import type { ChatMessage } from './model';
 import { bodyText, isRecalled, stickerSource } from './model';
 import { queueStatusLabel } from './offlineSendState';
@@ -53,6 +53,16 @@ interface MessageBubbleProps {
 
 /** 语音条静态声波高度（0–1） */
 const VOICE_BARS = [0.5, 0.9, 0.7, 1, 0.6, 0.8, 0.4];
+
+/** 文件类型标签（按 mime 兜底文件名后缀） */
+function fileKindLabel(mime: string, filename: string): string {
+  const lower = `${mime} ${filename}`.toLowerCase();
+  if (lower.includes('pdf')) return 'PDF';
+  if (lower.includes('wordprocessingml') || lower.endsWith('.docx')) return 'Word 文档';
+  if (lower.includes('markdown') || lower.endsWith('.md')) return 'Markdown';
+  if (lower.includes('csv') || lower.endsWith('.csv')) return 'CSV 表格';
+  return '文本文件';
+}
 
 function formatDuration(durationMs: number): string {
   const sec = Math.max(1, Math.round((durationMs || 0) / 1000));
@@ -474,6 +484,64 @@ function MessageBubbleImpl({
     );
   }
 
+  // ── 文件：浅色纸感卡片（文档图标 + 文件名 + 类型），不套气泡底 ──
+  if (msg.messageType === 'file') {
+    const filename = msg.mediaFilename || msg.voiceText || '文档';
+    return (
+      <View
+        style={[
+          styles.row,
+          { justifyContent: mine ? 'flex-end' : 'flex-start', marginTop: tail ? 10 : 3 },
+        ]}
+      >
+        {!mine ? (
+          <View style={styles.avatarCol}>
+            <PortraitAvatar cid={msg.characterId} name={msg.name} size={40} />
+          </View>
+        ) : null}
+        <View style={[styles.bubbleCol, { alignItems: mine ? 'flex-end' : 'flex-start' }]}>
+          {renderQuote()}
+          <Pressable
+            onLongPress={() => onLongPress(msg)}
+            onPress={() => {
+              if (selectable) onToggleSelect?.();
+            }}
+            delayLongPress={280}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="文件"
+            accessibilityState={{ selected }}
+            style={[
+              styles.fileCard,
+              { backgroundColor: theme.surface2, borderColor: theme.line },
+              selected ? { backgroundColor: theme.accentSoft, borderColor: theme.accent } : null,
+            ]}
+          >
+            <View style={[styles.fileIcon, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+              <Ionicons name="document-outline" size={20} color={theme.text2} />
+            </View>
+            <View style={styles.fileBody}>
+              <Text style={[type.meta, styles.fileName, { color: theme.text }]} numberOfLines={2}>
+                {filename}
+              </Text>
+              <Text style={[type.meta, styles.fileMeta, { color: theme.text3 }]} numberOfLines={1}>
+                {fileKindLabel(msg.mediaMime, filename)}
+              </Text>
+            </View>
+          </Pressable>
+          {renderSelectBadge()}
+          {renderMentions()}
+          {renderStatus()}
+        </View>
+        {mine ? (
+          <View style={styles.avatarCol}>
+            <Image source={ME_AVATAR} style={styles.meAvatar} />
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
   // ── 文本：原纸间气泡（尾巴 / 描边不破坏）；每一段气泡单独成行并各带头像 ──
   return (
     <View style={styles.textGroup}>
@@ -615,6 +683,8 @@ function MessageBubbleImpl({
                     </Pressable>
                   ) : null}
 
+                  <SourcesBlock sources={msg.sources} />
+
                   {renderMentions()}
                   {renderStatus()}
                 </>
@@ -721,6 +791,48 @@ function VoiceSegments({ segments, mine }: { segments: VoiceSegment[]; mine: boo
           </Pressable>
         );
       })}
+    </View>
+  );
+}
+
+/** 依据 / 来源：气泡下方折叠小字，展开后列出标题与链接 */
+function SourcesBlock({ sources }: { sources: SourceRef[] }) {
+  const { theme, type } = useTheme();
+  const [open, setOpen] = useState(false);
+  if (!sources || sources.length === 0) return null;
+  return (
+    <View style={styles.sourcesBlock}>
+      <Pressable
+        onPress={() => setOpen((v) => !v)}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="查看依据"
+        style={styles.sourcesToggle}
+      >
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={12} color={theme.text3} />
+        <Text style={[type.meta, { color: theme.text3, fontSize: 11.5 }]}>
+          查看依据（{sources.length}）
+        </Text>
+      </Pressable>
+      {open ? (
+        <View style={styles.sourcesList}>
+          {sources.map((s, i) => (
+            <View key={i} style={styles.sourceRow}>
+              <Text
+                style={[type.meta, { color: theme.text2, fontSize: 12, flexShrink: 1, minWidth: 0 }]}
+                numberOfLines={1}
+              >
+                {s.title}
+              </Text>
+              {s.url ? (
+                <Text style={[type.meta, { color: theme.text3, fontSize: 11 }]} numberOfLines={1}>
+                  {s.url}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -898,6 +1010,30 @@ const styles = StyleSheet.create({
     bottom: 8,
     fontSize: 12,
   },
+  fileCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    maxWidth: 220,
+    padding: space.sm,
+    borderRadius: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  fileIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fileBody: { flex: 1, minWidth: 0, gap: 2 },
+  fileName: { fontSize: 13, flexShrink: 1 },
+  fileMeta: { fontSize: 11 },
+  sourcesBlock: { marginTop: 4, gap: 3 },
+  sourcesToggle: { flexDirection: 'row', alignItems: 'center', gap: 3, minHeight: 22 },
+  sourcesList: { gap: 4, paddingLeft: 15 },
+  sourceRow: { gap: 1 },
   previewBg: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   previewImage: { width: '92%', height: '86%' },
   previewVideo: { width: '100%', height: '100%' },

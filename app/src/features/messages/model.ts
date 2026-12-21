@@ -11,6 +11,7 @@ import type {
   MessageStatus,
   MessageType,
   QuoteSnippet,
+  SourceRef,
   VoicePayload,
 } from '../../shared/contracts';
 
@@ -65,6 +66,10 @@ export interface ChatMessage {
   mediaId: string | null;
   mediaMime: string;
   mediaDurationMs: number;
+  /** 文件名（文件消息） */
+  mediaFilename: string;
+  /** 回复附带的依据 / 来源（气泡下方折叠小字） */
+  sources: SourceRef[];
   stickerId: string | null;
   /** 语音转写文本；文本消息等同 bubbles 拼合 */
   voiceText: string;
@@ -116,6 +121,8 @@ function mediaSummary(m: ChatMessage): string {
       return m.voiceText || '[语音]';
     case 'video':
       return m.voiceText || '[视频]';
+    case 'file':
+      return m.voiceText || (m.mediaFilename ? `[文件：${m.mediaFilename}]` : '[文件]');
     default:
       return '';
   }
@@ -214,6 +221,8 @@ export function messageFromApp(msg: AppMessage): ChatMessage {
     mediaId: msg.media_id ?? null,
     mediaMime: msg.media_mime ?? '',
     mediaDurationMs: msg.media_duration_ms ?? 0,
+    mediaFilename: msg.media_filename ?? '',
+    sources: msg.sources ?? [],
     stickerId: msg.sticker_id ?? null,
     voiceText,
     voice: msg.voice ?? null,
@@ -271,6 +280,8 @@ export function lineFromGroupEvent(
     mediaId: null,
     mediaMime: '',
     mediaDurationMs: 0,
+    mediaFilename: '',
+    sources: [],
     stickerId: null,
     voiceText: '',
     voice: null,

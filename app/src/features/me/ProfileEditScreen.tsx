@@ -5,7 +5,7 @@
  * - 三组字段：我是谁（昵称 / 城市 / 职业 / 自我介绍）、我的日常（作息 / 偏好 / 重要的人 / 最近在忙）、边界（边界与忌讳）。
  * - 只提交变更字段（局部 patch），不做整份覆盖。
  * - 键盘不挡输入：KeyboardAvoidingView + ScrollView + 字段级 placeholder。
- * - 底部固定保存条：保存中 / 已保存 / 保存失败三态；有未保存改动时离开要先确认。
+ * - 底部固定保存条：状态行 + 单一全宽保存按钮；保存中 / 已保存 / 保存失败三态；有未保存改动时离开要先确认。
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -169,6 +169,9 @@ export default function ProfileEditScreen({ onBack }: { onBack: () => void }) {
 
   const filled = ALL_FIELDS.filter((f) => draft[f.key].trim().length > 0).length;
 
+  const statusText = failed && dirty ? msg : dirty ? '有未保存的改动' : msg;
+  const statusColor = failed ? theme.danger : dirty ? theme.warning : theme.text3;
+
   return (
     <Screen padded={false}>
       <AppBar title="关于我" onBack={leave} />
@@ -187,7 +190,7 @@ export default function ProfileEditScreen({ onBack }: { onBack: () => void }) {
             showsVerticalScrollIndicator={false}
           >
             <Text style={[type.meta, { color: theme.text3, marginBottom: space.md }]}>
-              {`已填 ${filled}/${ALL_FIELDS.length} 项 · 只提交改动过的部分`}
+              {`已填 ${filled}/${ALL_FIELDS.length} 项`}
             </Text>
 
             {PROFILE_GROUPS.map((group) => (
@@ -231,18 +234,11 @@ export default function ProfileEditScreen({ onBack }: { onBack: () => void }) {
         )}
 
         <View style={[styles.saveBar, { backgroundColor: theme.surface, borderTopColor: theme.line }]}>
-          <Text
-            style={[
-              type.meta,
-              {
-                flex: 1,
-                color: failed ? theme.danger : dirty ? theme.warning : theme.text3,
-              },
-            ]}
-            numberOfLines={2}
-          >
-            {dirty ? (msg && failed ? msg : '有未保存的改动') : msg ?? '这些只用来让她更懂你'}
-          </Text>
+          {statusText ? (
+            <Text style={[type.meta, { color: statusColor }]} numberOfLines={2}>
+              {statusText}
+            </Text>
+          ) : null}
           <Pressable
             onPress={() => void save()}
             disabled={!dirty || saving}
@@ -292,16 +288,15 @@ const styles = StyleSheet.create({
   inputMulti: { minHeight: 72, textAlignVertical: 'top' },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
   saveBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
+    flexDirection: 'column',
+    gap: space.sm,
     paddingHorizontal: space.lg,
     paddingTop: 12,
     paddingBottom: 18,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   saveBtn: {
-    minWidth: 96,
+    width: '100%',
     height: 44,
     borderRadius: radius.sm,
     alignItems: 'center',

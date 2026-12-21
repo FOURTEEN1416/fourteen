@@ -1,117 +1,191 @@
 /**
  * App 内桌宠悬浮层（全局可复用）。
  *
- * 能力：
- *  - 拖动换位（边界钳制，位置持久化）；
- *  - 轻点互动：状态循环（发呆 / 看书 / 听歌 / 睡觉 / 聊天）+ 气泡短句；
- *  - 收起为小图标、关闭总开关；
- *  - 素材复用现有头像 / 立绘管线，不生成新图；
- *  - 减少动效开启时不跑回弹动画；手势与动画全部走 RN 原生能力，不引重依赖。
+ * 视觉：透明底 Q 版全身立绘精灵（无方形头像 tile / 无边框卡片 / 无图标徽章），
+ * 站立待机呼吸 + 轻微摇摆 + 椭圆落影；头顶气泡短句自动消失。
  *
- * 注意：本组件只在 App 内悬浮（z-index 叠在当前屏之上）。
- * 系统级桌面悬浮窗（跨应用 OVERLAY）的可行性评估见交付报告 D。
+ * 交互：
+ *  - 拖动带阻尼 / 限位，松手吸附左右边缘；保留安全区（minTop=insets.top+52）、
+ *    首帧 0 尺寸不落盘、旧位置迁移、预览态不写全局；
+ *  - 轻点摸头：happy 精灵 + 随机台词 + 轻触觉，短时回落；
+ *  - 双击打开聊天；长按呼出小菜单（状态 / 外观 / 设置 / 隐藏）；
+ *  - 收起态为小立绘（44dp），轻点展开；reduce-motion 关闭呼吸 / 摇摆。
+ *
+ * 世界联动：优先读真实接口（world now / me status）拿心情、精力、亲密度档位，
+ * 映射精灵状态与台词；失败本地降级，不阻塞、不弹错误层。
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  AppState,
+  Easing,
+  Image,
+  Modal,
   PanResponder,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
   type GestureResponderEvent,
+  type ImageSourcePropType,
   type PanResponderGestureState,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Avatar } from '../../components/Avatar';
-import { useApp } from '../../store/appStore';
-import { useTheme } from '../../theme/ThemeProvider';
-import { radius, space } from '../../theme/tokens';
+import { getNow, getStatus } from '../../api/appApi';
 import { light as lightHaptic } from '../../lib/haptics';
+import { useAppNavigate } from '../../navigation/appNavigate';
+import { useApp } from '../../store/appStore';
+import { hairline, radius, space, touch } from '../../theme/tokens';
+import { useTheme } from '../../theme/ThemeProvider';
 
 import { usePetStore } from './petStore';
-import { PET_MOOD_LABEL, PET_SIZE, clampPosition, type PetMood, type PetPosition } from './petLogic';
+import {
+  DOUBLE_TAP_MS,
+  LONG_PRESS_MS,
+  PET_SIZE,
+  PET_SPRITE_RATIO,
+  PET_STATE_LABEL,
+  PET_STATE_ORDER,
+  TAP_MOVE_PX,
+  affinityTier,
+  clampPosition,
+  defaultPosition,
+  isLegacyPosition,
+  isLongPress,
+  isTap,
+  pickLine,
+  resolveCharacterKey,
+  resolveSpriteState,
+  selectStateFromWorld,
+  type PetCharacter,
+  type PetPosition,
+  type PetState,
+} from './petLogic';
+import {
+  stopSystemOverlay,
+  updateSystemOverlay,
+} from './petOverlayNative';
 
 interface PetOverlayProps {
   characterId?: string;
   name?: string;
-  /** 轻点主体时回调（如打开聊天）；不传则只做状态循环 */
+  /** 双击主体时回调（打开聊天）；不传则只做摸头互动 */
   onOpenChat?: () => void;
-  /** 预览模式：不显示关闭按钮（世界页面板内自用） */
+  /** 预览模式：不挂手势、不写全局偏好（世界页面板内自用） */
   preview?: boolean;
 }
 
-const MOOD_ICON: Record<PetMood, keyof typeof Ionicons.glyphMap> = {
-  idle: 'happy-outline',
-  reading: 'book-outline',
-  music: 'musical-notes-outline',
-  sleeping: 'moon-outline',
-  chatting: 'chatbubble-ellipses-outline',
+const SPRITES: Record<PetCharacter, Record<PetState, ImageSourcePropType>> = {
+  shisi: {
+    idle: require('../../../assets/pets/shisi/idle.png'),
+    happy: require('../../../assets/pets/shisi/happy.png'),
+    sleep: require('../../../assets/pets/shisi/sleep.png'),
+    read: require('../../../assets/pets/shisi/read.png'),
+    listen: require('../../../assets/pets/shisi/listen.png'),
+  },
+  alan: {
+    idle: require('../../../assets/pets/alan/idle.png'),
+    happy: require('../../../assets/pets/alan/happy.png'),
+    sleep: require('../../../assets/pets/alan/sleep.png'),
+    read: require('../../../assets/pets/alan/read.png'),
+    listen: require('../../../assets/pets/alan/listen.png'),
+  },
+  xiaoman: {
+    idle: require('../../../assets/pets/xiaoman/idle.png'),
+    happy: require('../../../assets/pets/xiaoman/happy.png'),
+    sleep: require('../../../assets/pets/xiaoman/sleep.png'),
+    read: require('../../../assets/pets/xiaoman/read.png'),
+    listen: require('../../../assets/pets/xiaoman/listen.png'),
+  },
+  generic: {
+    idle: require('../../../assets/pets/generic/idle.png'),
+    happy: require('../../../assets/pets/generic/happy.png'),
+    sleep: require('../../../assets/pets/generic/sleep.png'),
+    read: require('../../../assets/pets/generic/read.png'),
+    listen: require('../../../assets/pets/generic/listen.png'),
+  },
 };
 
+const CHARACTERS: Array<{ key: PetCharacter; label: string }> = [
+  { key: 'shisi', label: '十四' },
+  { key: 'alan', label: '阿岚' },
+  { key: 'xiaoman', label: '小满' },
+  { key: 'generic', label: '挽夏' },
+];
+
 const LINE_VISIBLE_MS = 4500;
+const PETTING_MS = 1600;
 
 export function PetOverlay({ characterId, name, onOpenChat, preview = false }: PetOverlayProps) {
   const { theme, type } = useTheme();
   const reduceMotion = useApp((s) => s.settings.reduce_motion);
+  const boot = useApp((s) => s.boot);
+  const go = useAppNavigate();
+
   const prefs = usePetStore((s) => s.prefs);
   const hydrate = usePetStore((s) => s.hydrate);
   const setMinimized = usePetStore((s) => s.setMinimized);
   const setPosition = usePetStore((s) => s.setPosition);
-  const cycleMood = usePetStore((s) => s.cycleMood);
+  const setState = usePetStore((s) => s.setState);
+  const say = usePetStore((s) => s.say);
   const dismiss = usePetStore((s) => s.dismiss);
 
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  /** 允许落区顶部：避开状态栏 + 二级页标题栏/返回键，避免桌宠盖住标题。 */
   const minTop = insets.top + 52;
-  /** 默认落在右下角安全区（避开状态栏 / 顶部操作栏 / 底部手势条）。 */
-  const defaultPosition = useCallback<() => PetPosition>(() => ({
-    x: Math.max(8, width - PET_SIZE - 12),
-    y: Math.max(minTop, height - insets.bottom - PET_SIZE - 88),
-  }), [width, height, insets.bottom, minTop]);
-  const [position, setLocalPosition] = useState<PetPosition>(() => defaultPosition());
+
+  const fallbackId = characterId ?? boot?.active_character_id ?? boot?.characters?.[0]?.id ?? null;
+  const fallbackName = name ?? boot?.characters.find((c) => c.id === fallbackId)?.name ?? null;
+  const currentId = fallbackId ?? '';
+  const resolvedChar = resolveCharacterKey(fallbackId, fallbackName);
+  const [charOverride, setCharOverride] = useState<PetCharacter | null>(null);
+  const charKey = charOverride ?? resolvedChar;
+
+  const [position, setLocalPosition] = useState<PetPosition>(() =>
+    defaultPosition(width, height, insets.top, insets.bottom, PET_SIZE),
+  );
   const [lineVisible, setLineVisible] = useState(false);
-  const bounce = useRef(new Animated.Value(1)).current;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [petting, setPetting] = useState(false);
+
+  const breathe = useRef(new Animated.Value(1)).current;
+  const sway = useRef(new Animated.Value(0)).current;
+  const dragRef = useRef({
+    dragging: false,
+    moved: false,
+    baseX: 0,
+    baseY: 0,
+    grantTs: 0,
+    longFired: false,
+    lastTapTs: 0,
+  });
   const lineTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const dragRef = useRef({ dragging: false, moved: false, startX: 0, startY: 0, baseX: 0, baseY: 0 });
+  const petTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // 首次挂载拉取持久化偏好；之后由 store 动作同步。
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
 
-  // 尺寸变化 / 偏好位置越界时回收到可视区内；未自定义过位置(0,0)或被旧版
-  // 落在标题栏高度的位置，给右下角默认落点。预览态只读，绝不回写全局偏好。
+  // 尺寸变化 / 偏好位置越界时回收到可视区内；旧位置迁移到默认落点。
+  // 预览态只读，绝不回写全局偏好。
   useEffect(() => {
     if (preview || !prefs.enabled || width <= 0 || height <= 0) return;
-    const legacyPosition = (prefs.position.x === 0 && prefs.position.y === 0)
-      || prefs.position.y < minTop;
-    const raw = legacyPosition ? defaultPosition() : prefs.position;
-    const clampedRaw = clampPosition(raw.x, raw.y, PET_SIZE, width, height - insets.bottom);
-    const clamped = {
-      x: clampedRaw.x,
-      y: Math.max(minTop, clampedRaw.y),
-    };
+    const legacy = isLegacyPosition(prefs.position, minTop);
+    const raw = legacy
+      ? defaultPosition(width, height, insets.top, insets.bottom, PET_SIZE)
+      : prefs.position;
+    const clamped = clampPosition(raw.x, raw.y, PET_SIZE, width, height - insets.bottom, minTop);
     setLocalPosition(clamped);
     if (clamped.x !== prefs.position.x || clamped.y !== prefs.position.y) {
       setPosition(clamped);
     }
-  }, [
-    preview,
-    prefs.enabled,
-    width,
-    height,
-    minTop,
-    insets.bottom,
-    prefs.position,
-    setPosition,
-    defaultPosition,
-  ]);
+  }, [preview, prefs.enabled, width, height, minTop, insets.bottom, prefs.position, setPosition]);
 
   // 气泡短句自动隐藏。
   useEffect(() => {
@@ -127,54 +201,170 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
     };
   }, [prefs.line]);
 
-  useEffect(() => () => {
-    if (lineTimer.current) clearTimeout(lineTimer.current);
-  }, []);
+  // 呼吸 / 摇摆循环；reduce-motion 或预览态静态显示。
+  useEffect(() => {
+    if (reduceMotion || preview) {
+      breathe.setValue(1);
+      sway.setValue(0);
+      return;
+    }
+    const breatheLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(breathe, { toValue: 1.04, duration: 900, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
+        Animated.timing(breathe, { toValue: 1, duration: 900, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
+      ]),
+    );
+    const swayLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(sway, { toValue: 1.5, duration: 1100, useNativeDriver: true }),
+        Animated.timing(sway, { toValue: -1.5, duration: 1100, useNativeDriver: true }),
+      ]),
+    );
+    breatheLoop.start();
+    swayLoop.start();
+    return () => {
+      breatheLoop.stop();
+      swayLoop.stop();
+    };
+  }, [reduceMotion, preview, breathe, sway]);
 
-  const bounceIn = useCallback(() => {
-    if (reduceMotion) return;
-    bounce.setValue(0.92);
-    Animated.spring(bounce, { toValue: 1, useNativeDriver: true, stiffness: 280, damping: 18 }).start();
-  }, [bounce, reduceMotion]);
+  // 世界状态 / 亲密度联动：读真实接口，失败本地降级（保留当前状态与台词）。
+  const refreshWorld = useCallback(async () => {
+    if (preview || !currentId) return;
+    try {
+      const [now, status] = await Promise.all([getNow(currentId), getStatus(currentId)]);
+      const hint = {
+        mood: now?.mood?.value ?? null,
+        energy: now?.energy ?? null,
+        action: now?.action?.text ?? null,
+        place: now?.place?.name ?? null,
+      };
+      const state = selectStateFromWorld(hint);
+      const tier = affinityTier(status?.intimacy?.stage, status?.intimacy?.days_together);
+      setState(state);
+      say(pickLine(state, Date.now(), tier));
+    } catch {
+      /* 接口不可用：本地兜底，不弹错误层 */
+    }
+  }, [preview, currentId, setState, say]);
+
+  useEffect(() => {
+    void refreshWorld();
+  }, [refreshWorld]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refreshWorld();
+    });
+    return () => sub.remove();
+  }, [refreshWorld]);
+
+  // 卸载清理定时器。
+  useEffect(
+    () => () => {
+      if (lineTimer.current) clearTimeout(lineTimer.current);
+      if (petTimer.current) clearTimeout(petTimer.current);
+      if (longTimer.current) clearTimeout(longTimer.current);
+    },
+    [],
+  );
+
+  const shownState: PetState = petting ? 'happy' : resolveSpriteState(charKey, prefs.state);
+  const source = SPRITES[charKey][shownState];
+
+  // 系统桌面悬浮窗同步：仅开启且桌宠在运行时更新；关闭时停止。
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    if (!prefs.systemOverlay) {
+      void stopSystemOverlay();
+      return;
+    }
+    if (!prefs.enabled) return;
+    void updateSystemOverlay({ character: charKey, state: shownState, text: prefs.line });
+  }, [prefs.systemOverlay, prefs.enabled, charKey, shownState, prefs.line]);
 
   const onGrant = useCallback(
     (_: GestureResponderEvent, g: PanResponderGestureState) => {
-      dragRef.current = {
-        dragging: true,
-        moved: false,
-        startX: g.dx,
-        startY: g.dy,
-        baseX: position.x,
-        baseY: position.y,
-      };
+      const d = dragRef.current;
+      d.dragging = true;
+      d.moved = false;
+      d.longFired = false;
+      d.baseX = position.x;
+      d.baseY = position.y;
+      d.grantTs = Date.now();
+      if (longTimer.current) clearTimeout(longTimer.current);
+      longTimer.current = setTimeout(() => {
+        if (!d.moved) {
+          d.longFired = true;
+          setMenuOpen(true);
+        }
+      }, LONG_PRESS_MS);
+      void g;
     },
     [position.x, position.y],
   );
 
   const onMove = useCallback(
     (_: GestureResponderEvent, g: PanResponderGestureState) => {
-      const drag = dragRef.current;
-      if (!drag.dragging) return;
-      if (Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6) drag.moved = true;
-      const bounded = clampPosition(drag.baseX + g.dx, drag.baseY + g.dy, PET_SIZE, width, height - insets.bottom);
-      setLocalPosition({ x: bounded.x, y: Math.max(minTop, bounded.y) });
+      const d = dragRef.current;
+      if (!d.dragging) return;
+      if (Math.abs(g.dx) > TAP_MOVE_PX || Math.abs(g.dy) > TAP_MOVE_PX) {
+        d.moved = true;
+        if (longTimer.current) clearTimeout(longTimer.current);
+      }
+      if (!d.moved) return;
+      const bounded = clampPosition(d.baseX + g.dx, d.baseY + g.dy, PET_SIZE, width, height - insets.bottom, minTop);
+      setLocalPosition(bounded);
     },
-    [width, height, minTop, insets.bottom],
+    [width, height, insets.bottom, minTop],
   );
 
-  const onRelease = useCallback(() => {
-    const drag = dragRef.current;
-    drag.dragging = false;
-    if (drag.moved) {
-      setPosition(position);
-    } else {
-      // 轻点：状态循环 + 短句 + 触觉反馈；有 onOpenChat 时先触发打开回调。
+  const onRelease = useCallback(
+    (_: GestureResponderEvent, g: PanResponderGestureState) => {
+      const d = dragRef.current;
+      d.dragging = false;
+      if (longTimer.current) clearTimeout(longTimer.current);
+
+      if (d.moved) {
+        // 松手吸附最近左右边缘；y 保持在安全区内。
+        const targetX = position.x < width / 2 ? 8 : Math.max(8, width - PET_SIZE - 12);
+        const snapped = clampPosition(targetX, position.y, PET_SIZE, width, height - insets.bottom, minTop);
+        setLocalPosition(snapped);
+        if (!preview) setPosition(snapped);
+        return;
+      }
+      if (d.longFired) return;
+
+      const now = Date.now();
+      if (isLongPress(now - d.grantTs)) {
+        setMenuOpen(true);
+        return;
+      }
+      if (!isTap(g.dx, g.dy)) return;
+
+      // 双击：打开聊天；取消摸头回落。
+      if (now - d.lastTapTs < DOUBLE_TAP_MS) {
+        d.lastTapTs = 0;
+        if (petTimer.current) clearTimeout(petTimer.current);
+        setPetting(false);
+        if (onOpenChat) {
+          onOpenChat();
+        } else if (currentId) {
+          go(`/chat/${currentId}`, () => undefined);
+        }
+        return;
+      }
+      d.lastTapTs = now;
+
+      // 单击摸头：happy 精灵 + 随机台词 + 轻触觉，短时回落待机。
       void lightHaptic();
-      bounceIn();
-      cycleMood();
-      if (onOpenChat) onOpenChat();
-    }
-  }, [position, setPosition, cycleMood, bounceIn, onOpenChat]);
+      setPetting(true);
+      say(pickLine('happy', now, 1));
+      if (petTimer.current) clearTimeout(petTimer.current);
+      petTimer.current = setTimeout(() => setPetting(false), PETTING_MS);
+    },
+    [position.x, position.y, width, height, insets.bottom, minTop, preview, setPosition, onOpenChat, currentId, go, say],
+  );
 
   const responder = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
@@ -187,7 +377,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
 
   if (!prefs.enabled) return null;
 
-  // 收起态：小图标，轻点展开。
+  // 收起态：小立绘，轻点展开（无方形 tile）。
   if (prefs.minimized) {
     return (
       <View
@@ -202,26 +392,27 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
           accessibilityRole="button"
           accessibilityLabel={`展开桌宠${name ? `（${name}）` : ''}`}
           hitSlop={8}
-          style={[styles.miniChip, { backgroundColor: theme.surface, borderColor: theme.line }]}
         >
-          <Ionicons name="happy-outline" size={22} color={theme.her} />
+          <Image source={SPRITES[charKey].idle} style={styles.miniSprite} resizeMode="contain" />
         </Pressable>
       </View>
     );
   }
 
-  const moodIcon = MOOD_ICON[prefs.mood] ?? MOOD_ICON.idle;
+  const spriteHeight = PET_SIZE * PET_SPRITE_RATIO;
 
   return (
     <View style={[styles.overlay, preview && styles.previewOverlay]} pointerEvents="box-none">
       <Animated.View
         style={[
-          styles.bubble,
-          preview ? styles.previewBubble : { left: position.x, top: position.y },
-          { transform: [{ scale: bounce }] },
+          styles.petBox,
+          preview ? styles.previewPetBox : { left: position.x, top: position.y },
+          { height: spriteHeight, transform: [{ scaleY: breathe }, { rotate: `${sway}deg` }] },
         ]}
+        {...(preview ? {} : responder.panHandlers)}
+        accessibilityRole="button"
+        accessibilityLabel={`桌宠${name ? `（${name}）` : ''}，当前${PET_STATE_LABEL[shownState]}，轻点摸头，双击聊天，长按菜单`}
       >
-        {/* 气泡短句 */}
         {lineVisible && prefs.line ? (
           <View style={[styles.speech, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Text style={[type.meta, { color: theme.text }]} numberOfLines={3}>
@@ -230,57 +421,92 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
           </View>
         ) : null}
 
-        {/* 头像体：拖动 / 轻点手势挂在这里，避免劫持旁边的收起 / 关闭按钮 */}
-        <View
-          style={[styles.avatarTile, { backgroundColor: theme.surface2, borderColor: theme.line }]}
-          {...(preview ? {} : responder.panHandlers)}
-          onTouchEnd={preview ? () => { void lightHaptic(); bounceIn(); cycleMood(); } : undefined}
-          accessibilityRole="button"
-          accessibilityLabel={`桌宠${name ? `（${name}）` : ''}，当前${PET_MOOD_LABEL[prefs.mood]}，轻点互动`}
-        >
-          <Avatar id={characterId ?? ''} name={name} size={PET_SIZE - 16} radius={(PET_SIZE - 16) / 2} />
-        </View>
+        {/* 柔和椭圆落影 */}
+        <View style={[styles.shadow, { backgroundColor: theme.shadow }]} />
 
-        {/* 状态徽章 */}
-        <View style={[styles.moodBadge, { backgroundColor: theme.her, borderColor: theme.bg }]}>
-          <Ionicons name={moodIcon} size={12} color={theme.surface} />
-        </View>
-
-        {/* 收起 / 关闭：预览态不挂操作，避免面板内误改全局偏好 */}
-        {!preview ? (
-          <View style={styles.actions}>
-            <Pressable
-              onPress={() => {
-                void lightHaptic();
-                setMinimized(true);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="收起桌宠"
-              hitSlop={9}
-              style={[styles.actionBtn, { backgroundColor: theme.surface, borderColor: theme.line }]}
-            >
-              <Ionicons name="chevron-down" size={14} color={theme.text2} />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                void lightHaptic();
-                dismiss();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="关闭桌宠"
-              hitSlop={9}
-              style={[styles.actionBtn, { backgroundColor: theme.surface, borderColor: theme.line }]}
-            >
-              <Ionicons name="close" size={14} color={theme.danger} />
-            </Pressable>
-          </View>
-        ) : null}
-
-        {/* 状态名（读屏 / 可辨） */}
-        <Text style={[styles.moodLabel, type.meta, { color: theme.text3 }]} numberOfLines={1}>
-          {PET_MOOD_LABEL[prefs.mood]}
-        </Text>
+        <Image source={source} style={styles.sprite} resizeMode="contain" />
       </Animated.View>
+
+      {!preview ? (
+        <Modal visible={menuOpen} animationType="fade" transparent onRequestClose={() => setMenuOpen(false)}>
+          <View style={[styles.menuBackdrop, { backgroundColor: theme.overlay }]}>
+            <View style={[styles.menuCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+              <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>桌宠</Text>
+
+              <Text style={[type.meta, styles.menuSection, { color: theme.text3 }]}>状态</Text>
+              <View style={styles.menuRow}>
+                {PET_STATE_ORDER.map((st) => {
+                  const active = shownState === st;
+                  return (
+                    <Pressable
+                      key={st}
+                      onPress={() => {
+                        setState(st);
+                        setMenuOpen(false);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      style={[
+                        styles.menuChip,
+                        { borderColor: theme.line },
+                        active && { borderColor: theme.accent, backgroundColor: theme.accentSoft },
+                      ]}
+                    >
+                      <Text style={[type.meta, { color: active ? theme.accent : theme.text2 }]}>
+                        {PET_STATE_LABEL[st]}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Text style={[type.meta, styles.menuSection, { color: theme.text3 }]}>外观</Text>
+              <View style={styles.menuRow}>
+                {CHARACTERS.map((c) => {
+                  const active = charKey === c.key;
+                  return (
+                    <Pressable
+                      key={c.key}
+                      onPress={() => setCharOverride(c.key)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      style={[
+                        styles.menuChip,
+                        { borderColor: theme.line },
+                        active && { borderColor: theme.accent, backgroundColor: theme.accentSoft },
+                      ]}
+                    >
+                      <Text style={[type.meta, { color: active ? theme.accent : theme.text2 }]}>
+                        {c.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={styles.menuActions}>
+                <Pressable
+                  onPress={() => go('/settings', () => undefined)}
+                  accessibilityRole="button"
+                  style={styles.menuAction}
+                >
+                  <Text style={[type.meta, { color: theme.text2 }]}>设置</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setMenuOpen(false);
+                    dismiss();
+                  }}
+                  accessibilityRole="button"
+                  style={styles.menuAction}
+                >
+                  <Text style={[type.meta, { color: theme.danger }]}>隐藏桌宠</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
     </View>
   );
 }
@@ -294,68 +520,45 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  miniWrap: { position: 'absolute' },
-  previewMini: { position: 'relative' },
-  previewBubble: { position: 'relative', left: 0, top: 0 },
-  miniChip: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bubble: {
-    position: 'absolute',
-    width: PET_SIZE,
-    alignItems: 'center',
-  },
-  avatarTile: {
-    width: PET_SIZE - 8,
-    height: PET_SIZE - 8,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  petBox: { position: 'absolute', width: PET_SIZE, alignItems: 'flex-end' },
+  previewPetBox: { position: 'relative' },
+  sprite: { width: '100%', height: '100%' },
+  shadow: { position: 'absolute', bottom: 4, width: '72%', height: 14, borderRadius: radius.pill },
   speech: {
     position: 'absolute',
-    bottom: PET_SIZE - 4,
+    bottom: '100%',
     left: 0,
     maxWidth: 180,
     borderRadius: radius.bubble,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: hairline.width,
     paddingHorizontal: space.sm,
     paddingVertical: space.xs,
     marginBottom: 6,
   },
-  moodBadge: {
-    position: 'absolute',
-    top: -2,
-    right: 2,
-    width: 18,
-    height: 18,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
+  miniWrap: { position: 'absolute' },
+  previewMini: { position: 'relative' },
+  miniSprite: { width: 46, height: 46 },
+  menuBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
+  menuCard: {
+    width: '100%',
+    maxWidth: 320,
+    borderRadius: radius.card,
+    borderWidth: hairline.width,
+    padding: space.lg,
+    gap: space.md,
+  },
+  menuSection: { marginTop: space.xs },
+  menuRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  menuChip: {
+    minHeight: touch.min,
+    paddingHorizontal: space.md,
+    borderRadius: radius.button,
+    borderWidth: hairline.width,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  actions: {
-    position: 'absolute',
-    top: 2,
-    left: 0,
-    flexDirection: 'row',
-    gap: space.xxs,
-  },
-  actionBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  moodLabel: { marginTop: space.xxs, fontSize: 10 },
+  menuActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.md },
+  menuAction: { minHeight: touch.min, paddingHorizontal: space.md, alignItems: 'center', justifyContent: 'center' },
 });
 
 export default PetOverlay;

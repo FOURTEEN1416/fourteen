@@ -53,29 +53,38 @@ def _display_name(user: User) -> str:
     return str(getattr(user, "display_name", "") or getattr(user, "username", "") or "我").strip() or "我"
 
 
-def _liker_pool(user: User) -> list[str]:
-    names: list[str] = []
+def _visible_cards(user: User) -> dict[str, dict[str, Any]]:
+    """一次性解析可见角色卡（cid → card），动态流内逐条复用，避免重复读卡。"""
+    cards: dict[str, dict[str, Any]] = {}
     try:
         for cid in deps.visible_character_ids(user):
             try:
-                card = deps.character_card(cid)
+                cards[cid] = deps.character_card(cid)
             except Exception:  # noqa: BLE001 —— 坏卡跳过
                 continue
-            name = str(card.get("name") or "").strip()
-            if name and name not in names:
-                names.append(name)
     except Exception:  # noqa: BLE001 —— 角色目录不可用时不挡朋友圈
         pass
+    return cards
+
+
+def _liker_pool(cards: dict[str, dict[str, Any]]) -> list[str]:
+    names: list[str] = []
+    for card in cards.values():
+        name = str(card.get("name") or "").strip()
+        if name and name not in names:
+            names.append(name)
     for name in _FALLBACK_LIKERS:
         if name not in names:
             names.append(name)
     return names
 
 
-def _attach_likers(user: User, items: list[dict[str, Any]]) -> None:
+def _attach_likers(
+    user: User, items: list[dict[str, Any]], cards: dict[str, dict[str, Any]]
+) -> None:
     """按点赞数补出点赞人名单（自己点过赞排第一），供微信式「♡ A，B，C」展示。"""
     me = _display_name(user)
-    pool = _liker_pool(user)
+    pool = _liker_pool(cards)
     for item in items:
         likes = max(0, int(item.get("likes") or 0))
         names: list[str] = []
@@ -83,11 +92,9 @@ def _attach_likers(user: User, items: list[dict[str, Any]]) -> None:
             names.append(me)
         author = ""
         if item.get("author_kind") != "user":
-            try:
-                card = deps.character_card(str(item.get("character_id") or ""))
+            card = cards.get(str(item.get("character_id") or ""))
+            if card is not None:
                 author = str(card.get("name") or "").strip()
-            except Exception:  # noqa: BLE001
-                author = ""
         for name in pool:
             if len(names) >= likes:
                 break
@@ -125,7 +132,7 @@ async def moments(
         ) from exc
     for item in items:
         item["image_url"] = assets.media_url(request, item.get("character_id") or "", item.get("image_key"))
-    _attach_likers(user, items)
+    _attach_likers(user, items, _visible_cards(user))
     next_before_ts = int(items[-1]["ts"]) if len(items) >= limit else None
     return {"items": items, "next_before_ts": next_before_ts}
 
@@ -157,7 +164,7 @@ async def create_moment(
         str(body.get("mood") or ""),
     )
     item["image_url"] = assets.media_url(request, character_id, item.get("image_key"))
-    _attach_likers(user, [item])
+    _attach_likers(user, [item], _visible_cards(user))
     return item
 
 

@@ -1,20 +1,23 @@
 /**
  * 桌宠 · 纯逻辑（无 React / 无动画依赖，便于单测）。
  *
- * 状态机：发呆 → 看书 → 听歌 → 睡觉 → 聊天 → 循环；
- * 每种状态配一组短句，按种子确定性抽取，避免每次点击乱跳。
+ * 状态：待机 idle / 开心 happy / 睡觉 sleep / 看书 read / 倾听 listen；
+ * 角色素材键：shisi / alan / xiaoman / generic。
+ * 世界状态、亲密度 → 状态与台词的映射全部走这里，失败由调用方本地降级。
  */
 
-export type PetMood = 'idle' | 'reading' | 'music' | 'sleeping' | 'chatting';
+export type PetState = 'idle' | 'happy' | 'sleep' | 'read' | 'listen';
 
-export const PET_MOOD_ORDER: PetMood[] = ['idle', 'reading', 'music', 'sleeping', 'chatting'];
+export type PetCharacter = 'shisi' | 'alan' | 'xiaoman' | 'generic';
 
-export const PET_MOOD_LABEL: Record<PetMood, string> = {
-  idle: '发呆',
-  reading: '看书',
-  music: '听歌',
-  sleeping: '睡觉',
-  chatting: '聊天',
+export const PET_STATE_ORDER: PetState[] = ['idle', 'happy', 'sleep', 'read', 'listen'];
+
+export const PET_STATE_LABEL: Record<PetState, string> = {
+  idle: '待机',
+  happy: '开心',
+  sleep: '睡觉',
+  read: '看书',
+  listen: '倾听',
 };
 
 export interface PetPosition {
@@ -25,64 +28,179 @@ export interface PetPosition {
 export interface PetPrefs {
   /** 桌宠总开关（默认关，用户主动开启） */
   enabled: boolean;
-  /** 收起为小图标（不卸载，可展开） */
+  /** 收起为小立绘（不卸载，可展开） */
   minimized: boolean;
-  mood: PetMood;
+  state: PetState;
   /** 当前气泡短句（空串＝不显示） */
   line: string;
   position: PetPosition;
+  /** 是否挂在系统桌面悬浮窗（仅 Android） */
+  systemOverlay: boolean;
 }
 
-/** 桌宠主体尺寸（px），拖动边界按此尺寸钳制。 */
-export const PET_SIZE = 64;
-
-/** 各状态的短句库；抽取规则见 pickLine。 */
-export const PET_LINES: Record<PetMood, string[]> = {
-  idle: ['在窗边发了会儿呆', '随手翻了翻手边的书'],
-  reading: ['这本书读到一半了', '安静看会儿书'],
-  music: ['放了首喜欢的歌', '跟着节奏轻轻晃'],
-  sleeping: ['蜷起来眯一会儿', '有点困，打个盹'],
-  chatting: ['想和你说说话', '你终于来啦'],
-};
+/** 桌宠主体显示宽（dp）；高按精灵画布比例 640/512。 */
+export const PET_SIZE = 120;
+export const PET_SPRITE_RATIO = 640 / 512;
 
 export const DEFAULT_PET_PREFS: PetPrefs = {
   enabled: false,
   minimized: false,
-  mood: 'idle',
+  state: 'idle',
   line: '',
   position: { x: 0, y: 0 },
+  systemOverlay: false,
 };
+
+/** 手势判定阈值（纯常量，便于单测）。 */
+export const TAP_MOVE_PX = 8;
+export const LONG_PRESS_MS = 500;
+export const DOUBLE_TAP_MS = 300;
+
+// ── 角色解析 ────────────────────────────────────────────
+
+const ID_ALIAS: Record<string, PetCharacter> = {
+  default: 'shisi',
+  shisi: 'shisi',
+  fourteen: 'shisi',
+  alan: 'alan',
+  xiaoman: 'xiaoman',
+  generic: 'generic',
+};
+
+const NAME_ALIAS: Array<[RegExp, PetCharacter]> = [
+  [/十四|shisi/i, 'shisi'],
+  [/阿岚|alan/i, 'alan'],
+  [/小满|xiaoman/i, 'xiaoman'],
+  [/林挽夏|挽夏|generic/i, 'generic'],
+];
+
+/**
+ * 角色 id / 显示名 → 素材键。
+ * 读不到或未收录时回落 generic（默认形象），绝不抛错。
+ */
+export function resolveCharacterKey(
+  characterId?: string | null,
+  name?: string | null,
+): PetCharacter {
+  const id = (characterId ?? '').trim().toLowerCase();
+  if (ID_ALIAS[id]) return ID_ALIAS[id];
+  const nm = (name ?? '').trim();
+  for (const [re, key] of NAME_ALIAS) {
+    if (re.test(nm)) return key;
+  }
+  return 'generic';
+}
+
+/** 各角色当前可用状态；缺失状态由 resolveSpriteState 回落 idle。 */
+const AVAILABLE_STATES: Record<PetCharacter, PetState[]> = {  shisi: ['idle', 'happy', 'sleep', 'read', 'listen'],
+  alan: ['idle', 'happy', 'sleep', 'read', 'listen'],
+  xiaoman: ['idle', 'happy', 'sleep', 'read', 'listen'],
+  generic: ['idle', 'happy', 'sleep', 'read', 'listen'],
+};
+
+/** 状态素材解析：该角色缺素材时回落 idle。 */
+export function resolveSpriteState(char: PetCharacter, state: PetState): PetState {
+  return AVAILABLE_STATES[char].includes(state) ? state : 'idle';
+}
+
+// ── 台词池 ──────────────────────────────────────────────
+
+/** 各状态基础短句；抽取规则见 pickLine。 */
+export const PET_LINES: Record<PetState, string[]> = {
+  idle: ['在窗边发了会儿呆', '随手翻了翻手边的书', '等着你的消息'],
+  happy: ['见到你真开心', '嘿嘿，被你摸头了', '今天心情不错'],
+  sleep: ['蜷起来眯一会儿', '有点困，打个盹', '嘘，她睡着了'],
+  read: ['这本书读到一半了', '安静看会儿书', '陪我一起看书吧'],
+  listen: ['我在认真听你说', '你说的我都记着', '靠近一点说吧'],
+};
+
+/** 亲密度高档位的亲昵短句；缺省回落基础池。 */
+const AFFECTIONATE_LINES: Record<PetState, string[]> = {
+  idle: ['有你在旁边就很安心', '今天也想见你'],
+  happy: ['最喜欢你啦', '一直在等你'],
+  sleep: ['靠着你睡一会儿就好', '梦里也有你'],
+  read: ['读给你听好不好', '我们一起慢慢看'],
+  listen: ['只听你一个人说', '你的心事我都接住'],
+};
+
+/**
+ * 按种子确定性抽一句状态台词。
+ * affinityTier ≥2 走亲昵池；非法种子回落 0；空库返回空串。
+ */
+export function pickLine(
+  state: PetState,
+  seed: number,
+  affinityTier = 1,
+): string {
+  const base = PET_LINES[state] ?? PET_LINES.idle;
+  const pool = affinityTier >= 2 ? AFFECTIONATE_LINES[state] ?? base : base;
+  if (pool.length === 0) return '';
+  const s = Number.isFinite(seed) ? Math.floor(Math.abs(seed)) : 0;
+  return pool[s % pool.length];
+}
+
+// ── 世界 / 亲密度 → 状态映射 ────────────────────────────
+
+/** 世界快照可读字段；字段缺失一律按本地兜底，不伪造接口。 */
+export interface WorldHint {
+  mood?: number | null;
+  energy?: number | null;
+  action?: string | null;
+  place?: string | null;
+}
+
+/**
+ * 把世界快照映射到桌宠状态。
+ * 动作 / 地点关键词优先；其次心情 ≥70 → happy，精力 ≤25 → sleep；兜底 idle。
+ * 入参为 null/undefined 时直接 idle（本地降级路径）。
+ */
+export function selectStateFromWorld(hint: WorldHint | null | undefined): PetState {
+  if (!hint) return 'idle';
+  const text = `${hint.action ?? ''} ${hint.place ?? ''}`.toLowerCase();
+  if (/sleep|nap|困|睡|打盹/.test(text)) return 'sleep';
+  if (/read|book|study|书|读|学/.test(text)) return 'read';
+  if (/listen|music|song|hear|听|歌|音乐/.test(text)) return 'listen';
+  const mood = typeof hint.mood === 'number' && Number.isFinite(hint.mood) ? hint.mood : null;
+  const energy = typeof hint.energy === 'number' && Number.isFinite(hint.energy) ? hint.energy : null;
+  if (mood !== null && mood >= 70) return 'happy';
+  if (energy !== null && energy <= 25) return 'sleep';
+  return 'idle';
+}
+
+/**
+ * 亲密度档位：1 初识 / 2 亲近 / 3 亲密。
+ * stage 文案与相伴天数任一命中即可；读不到按 1 兜底。
+ */
+export function affinityTier(stage?: string | null, daysTogether?: number | null): number {
+  const s = (stage ?? '').toLowerCase();
+  if (/lover|恋人|亲密|深爱|stage.?3/.test(s)) return 3;
+  if (/close|亲近|喜欢|stage.?2/.test(s)) return 2;
+  const days = typeof daysTogether === 'number' && Number.isFinite(daysTogether) ? daysTogether : 0;
+  if (days >= 30) return 2;
+  return 1;
+}
+
+// ── 位置 / 归一化 ──────────────────────────────────────
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
 /** 校验未知值是否为合法状态。 */
-export function isPetMood(v: unknown): v is PetMood {
-  return typeof v === 'string' && (PET_MOOD_ORDER as string[]).includes(v);
+export function isPetState(v: unknown): v is PetState {
+  return typeof v === 'string' && (PET_STATE_ORDER as string[]).includes(v);
 }
 
 /** 状态机下一步：按顺序循环，非法当前值回到首项。 */
-export function nextMood(current: PetMood): PetMood {
-  const index = PET_MOOD_ORDER.indexOf(current);
+export function nextState(current: PetState): PetState {
+  const index = PET_STATE_ORDER.indexOf(current);
   const safe = index < 0 ? 0 : index;
-  return PET_MOOD_ORDER[(safe + 1) % PET_MOOD_ORDER.length];
+  return PET_STATE_ORDER[(safe + 1) % PET_STATE_ORDER.length];
 }
 
 /**
- * 按种子确定性抽一句状态短句。种子建议用 Date.now() / 点击计数；
- * 非法种子回落 0；空库返回空串。
- */
-export function pickLine(mood: PetMood, seed: number): string {
-  const lines = PET_LINES[mood] ?? PET_LINES.idle;
-  if (lines.length === 0) return '';
-  const s = Number.isFinite(seed) ? Math.floor(Math.abs(seed)) : 0;
-  return lines[s % lines.length];
-}
-
-/**
- * 把拖动位置钳制在可视区域内：主体不超出宽高边界。
- * 宽高 <=0 时回落原点，避免 NaN 位置。
+ * 把拖动位置钳制在可视区域内：主体不超出宽高边界，顶部不低于 minTop。
+ * 宽高 <=0 时回落安全区原点，避免 NaN 位置。
  */
 export function clampPosition(
   x: number,
@@ -90,30 +208,66 @@ export function clampPosition(
   size: number,
   width: number,
   height: number,
+  minTop = 0,
 ): PetPosition {
   const s = Number.isFinite(size) && size > 0 ? size : PET_SIZE;
   const maxX = Number.isFinite(width) && width > 0 ? Math.max(0, width - s) : 0;
-  const maxY = Number.isFinite(height) && height > 0 ? Math.max(0, height - s) : 0;
+  const maxY = Number.isFinite(height) && height > 0 ? Math.max(minTop, height - s) : minTop;
   const nx = Number.isFinite(x) ? x : 0;
-  const ny = Number.isFinite(y) ? y : 0;
-  return { x: clamp(nx, 0, maxX), y: clamp(ny, 0, maxY) };
+  const ny = Number.isFinite(y) ? y : minTop;
+  return { x: clamp(nx, 0, maxX), y: clamp(ny, minTop, maxY) };
 }
 
-/** 归一化持久化偏好：缺省补默认、非法状态回落 idle、位置数字钳制。 */
+/** 默认落点：右下角安全区（避开状态栏 / 顶部标题栏 / 底部手势条）。 */
+export function defaultPosition(
+  width: number,
+  height: number,
+  insetsTop: number,
+  insetsBottom: number,
+  size: number,
+): PetPosition {
+  const w = Number.isFinite(width) ? width : 0;
+  const h = Number.isFinite(height) ? height : 0;
+  const s = Number.isFinite(size) && size > 0 ? size : PET_SIZE;
+  return {
+    x: Math.max(8, w - s - 12),
+    y: Math.max(insetsTop + 52, h - insetsBottom - s - 8),
+  };
+}
+
+/** 旧位置迁移判定：原点或被旧版压在标题栏高度的位置，给默认落点。 */
+export function isLegacyPosition(p: PetPosition, minTop: number): boolean {
+  return (p.x === 0 && p.y === 0) || p.y < minTop;
+}
+
+/** 手势：位移是否在轻点范围内。 */
+export function isTap(dx: number, dy: number): boolean {
+  return Math.abs(dx) <= TAP_MOVE_PX && Math.abs(dy) <= TAP_MOVE_PX;
+}
+
+/** 手势：按住时长是否达到长按阈值。 */
+export function isLongPress(durationMs: number): boolean {
+  return Number.isFinite(durationMs) && durationMs >= LONG_PRESS_MS;
+}
+
+/** 归一化持久化偏好：缺省补默认、非法状态回落 idle、位置数字钳制、布尔严格归一。 */
 export function normalizePetPrefs(raw: Partial<PetPrefs> | null | undefined): PetPrefs {
   const r = raw && typeof raw === 'object' ? raw : {};
-  const mood = isPetMood(r.mood) ? r.mood : 'idle';
+  const legacy = r as { state?: unknown; mood?: unknown; system_overlay?: unknown };
+  const rawState = legacy.state ?? legacy.mood;
+  const state = isPetState(rawState) ? rawState : 'idle';
   const px = Number(r.position?.x);
   const py = Number(r.position?.y);
   const asBool = (v: unknown): boolean => v === true || v === 1;
   return {
     enabled: asBool(r.enabled),
     minimized: asBool(r.minimized),
-    mood,
+    state,
     line: typeof r.line === 'string' ? r.line : '',
     position: {
       x: Number.isFinite(px) ? px : 0,
       y: Number.isFinite(py) ? py : 0,
     },
+    systemOverlay: asBool(r.systemOverlay ?? legacy.system_overlay),
   };
 }

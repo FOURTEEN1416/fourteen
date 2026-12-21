@@ -14,6 +14,7 @@ import logging
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
+from agent_runtime import file_parser
 from api.app_v1 import deps, stickers, threads
 from api.app_v1.contracts import ERR_INPUT, AppError, MediaUploadBody
 from api.database import User
@@ -27,6 +28,7 @@ _LIMITS: dict[str, int] = {
     "image": 5 * 1024 * 1024,
     "voice": 5 * 1024 * 1024,
     "video": 12 * 1024 * 1024,
+    "file": 12 * 1024 * 1024,
 }
 _MIME_PREFIX: dict[str, str] = {
     "image": "image/",
@@ -45,8 +47,14 @@ async def upload_media(
     user: User = Depends(deps.require_consent),
 ) -> dict[str, object]:
     mime = str(body.mime or "").strip()
-    if not mime.startswith(_MIME_PREFIX[body.kind]):
-        raise _reject("媒体类型不支持")
+    if body.kind != "file":
+        if not mime.startswith(_MIME_PREFIX[body.kind]):
+            raise _reject("媒体类型不支持")
+    else:
+        # 聊天文档：按扩展名 / mime 双重放行，拒绝可执行 / 二进制；存原始字节。
+        filename = str(body.filename or "").strip()
+        if not file_parser.allowed_file(filename, mime):
+            raise _reject("文件类型不支持")
     try:
         data = base64.b64decode(body.data_base64, validate=False)
     except (binascii.Error, ValueError) as exc:
@@ -62,6 +70,7 @@ async def upload_media(
         mime,
         data,
         duration_ms=int(body.duration_ms or 0),
+        filename=str(body.filename or "").strip(),
     )
 
 

@@ -67,13 +67,13 @@ def test_apply_user_message_writes_event_with_character() -> None:
 
 
 def test_apply_user_message_turn_id_passthrough() -> None:
-    """同 turn_id 二次调用不抛错、可重复调用（账本 append-only）。"""
+    """同 turn_id 二次调用命中 replay：返回既有事件，不重复落账（幂等）。"""
     from world import service
 
     uid, cid = 205, "shisi"
     first = service.apply_user_message(uid, cid, "再来一句", turn_id="w2-dup")
     second = service.apply_user_message(uid, cid, "再来一句", turn_id="w2-dup")
-    assert first.id != second.id
+    assert first.id == second.id
     assert second.character_id == cid
 
 

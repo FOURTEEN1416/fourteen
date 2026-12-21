@@ -1,9 +1,10 @@
 /**
  * 插件与能力（1.7.0）：真实调用 GET /settings/plugins。
  *
- * - 按 category 分组展示名称 / 描述 / 图标；Switch 开关真实 PATCH，乐观更新 + 失败回滚。
+ * - 按 category 分组展示名称 / 描述 / 图标；共享 Toggle 开关真实 PATCH，乐观更新 + 失败回滚。
  * - configurable 且带 config_schema 时渲染真实配置项（文本 / 开关 / 数字 / 下拉），保存 config；
  *   无 schema 不造假配置框。
+ * - 有 runtime/engine 信号时标注「云端执行 / 本机执行」中文位置，不暴露英文 runtime 字段。
  * - 下拉刷新 / 错误重试 / 空态 / loading 齐全；头部展示已启用数量。
  */
 
@@ -16,7 +17,6 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -24,10 +24,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 
 import { getPlugins, patchPlugin } from '../../api/appApi';
-import { AppBar, EmptyState, ErrorState, Loading, Screen } from '../../components/ui';
+import { AppBar, EmptyState, ErrorState, Loading, Screen, Toggle } from '../../components/ui';
 import type { PluginConfigSchemaField, PluginItem } from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
+import { runtimeLocationLabel } from '../../lib/runtimeLocation';
 import { groupPluginsByCategory, pluginIconName } from './lib';
 
 type ConfigDraft = Record<string, unknown>;
@@ -218,6 +219,7 @@ function PluginRow({
   const { theme, type } = useTheme();
   const fields = plugin.config_schema?.fields ?? [];
   const hasConfig = plugin.configurable && fields.length > 0;
+  const location = runtimeLocationLabel(plugin);
 
   return (
     <View>
@@ -235,19 +237,31 @@ function PluginRow({
               {plugin.description}
             </Text>
           ) : null}
+          {location ? (
+            <View
+              style={[styles.runtimeChip, { backgroundColor: theme.surface2, borderColor: theme.line }]}
+            >
+              <Text style={[type.meta, { color: theme.text3 }]}>{location}</Text>
+            </View>
+          ) : null}
         </View>
-        <Switch
+        <Toggle
           value={plugin.enabled}
           disabled={saving}
-          onValueChange={onToggle}
-          trackColor={{ true: theme.accent, false: theme.line }}
-          thumbColor={theme.surface}
+          onChange={onToggle}
+          accessibilityLabel={`${plugin.name}开关`}
         />
       </View>
 
       {hasConfig ? (
         <View style={styles.configWrap}>
-          <Pressable onPress={onOpenConfig} style={styles.configToggle} accessibilityRole="button">
+          <Pressable
+            onPress={onOpenConfig}
+            style={styles.configToggle}
+            accessibilityRole="button"
+            accessibilityLabel={openConfig ? `收起 ${plugin.name} 配置` : `展开 ${plugin.name} 配置`}
+            accessibilityState={{ expanded: openConfig }}
+          >
             <Text style={[type.meta, { color: theme.text2 }]}>配置</Text>
             <Ionicons name={openConfig ? 'chevron-up' : 'chevron-forward'} size={14} color={theme.text3} />
           </Pressable>
@@ -293,11 +307,10 @@ function ConfigField({
     return (
       <View style={styles.fieldRow}>
         <Text style={[type.meta, { color: theme.text2, flex: 1 }]}>{label}</Text>
-        <Switch
+        <Toggle
           value={Boolean(value)}
-          onValueChange={(v) => onChange(v)}
-          trackColor={{ true: theme.accent, false: theme.line }}
-          thumbColor={theme.surface}
+          onChange={(v) => onChange(v)}
+          accessibilityLabel={`${label}开关`}
         />
       </View>
     );
@@ -399,11 +412,21 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   saveBtn: {
-    height: 42,
+    height: 44,
     borderRadius: radius.button,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     marginTop: space.sm,
+  },
+  runtimeChip: {
+    alignSelf: 'flex-start',
+    marginTop: space.xs,
+    paddingHorizontal: space.sm,
+    height: 24,
+    borderRadius: radius.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

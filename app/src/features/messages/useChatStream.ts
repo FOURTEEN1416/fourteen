@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { streamPath } from '../../api/appApi';
 import { ApiError } from '../../api/client';
 import { streamRequest, type StreamHandle } from '../../api/sse';
-import type { ChatStreamEvent, VoicePayload } from '../../shared/contracts';
+import type { ChatStreamEvent, SourceRef, VoicePayload } from '../../shared/contracts';
 import { sanitizeReasoningText } from './model';
 
 export interface StreamCallbacks {
@@ -31,7 +31,7 @@ export interface StreamCallbacks {
   onBubble: (messageId: string, index: number, text: string, delayMs: number) => void;
   /** emotion：回复气泡情绪标签 */
   onEmotion: (messageId: string, label: string) => void;
-  /** done：权威 bubbles 校准，ts 用服务端时间；sticker/voice 为本轮回复附带媒体 */
+  /** done：权威 bubbles 校准，ts 用服务端时间；sticker/voice 为本轮回复附带媒体；sources 为依据 / 来源 */
   onDone: (
     messageId: string,
     bubbles: string[],
@@ -40,11 +40,16 @@ export interface StreamCallbacks {
     sessionId: string,
     stickerId?: string | null,
     voice?: VoicePayload | null,
+    sources?: SourceRef[],
   ) => void;
   /** 表情包回复事件（契约 08 §4） */
   onSticker: (messageId: string, stickerId: string, label: string) => void;
   /** 语音回复事件；audioBase64 存在时可直放，否则按 media_id 走 /media/{id}；segments 为多段短语音 */
   onVoice: (messageId: string, voice: VoicePayload, audioBase64?: string) => void;
+  /** 工具执行状态：极轻状态文案；phase=done 时文案消失 */
+  onToolStatus: (messageId: string | undefined, phase: 'start' | 'done', label: string) => void;
+  /** 敏感操作待确认：弹浅色轻量确认框（后端确认接口就绪前只渲染并预留回调） */
+  onToolConfirm: (id: string, label: string, detail: string) => void;
   /** error：本地气泡置 failed，携带是否可重试 */
   onError: (localId: string, detail: string, retryable: boolean) => void;
 }
@@ -54,6 +59,7 @@ export interface StreamOpenOptions {
   replyTo?: string | null;
   messageType?: string;
   mediaId?: string;
+  mediaFilename?: string;
   stickerId?: string;
   durationMs?: number;
 }
@@ -93,6 +99,7 @@ export function useChatStream(cid: string, callbacks: StreamCallbacks): ChatStre
           session_id: opts.sessionId ?? '',
           reply_to: opts.replyTo ?? '',
           media_id: opts.mediaId ?? '',
+          media_filename: opts.mediaFilename ?? '',
           sticker_id: opts.stickerId ?? '',
           duration_ms: opts.durationMs ?? 0,
         },
@@ -132,6 +139,12 @@ export function useChatStream(cid: string, callbacks: StreamCallbacks): ChatStre
                 ev.audio_base64,
               );
               break;
+            case 'tool_status':
+              cb.onToolStatus(ev.message_id, ev.phase, ev.label);
+              break;
+            case 'tool_confirm':
+              cb.onToolConfirm(ev.id, ev.label, ev.detail);
+              break;
             case 'done':
               cb.onDone(
                 ev.message_id,
@@ -141,6 +154,7 @@ export function useChatStream(cid: string, callbacks: StreamCallbacks): ChatStre
                 ev.session_id,
                 ev.sticker_id ?? null,
                 ev.voice ?? null,
+                ev.sources ?? [],
               );
               break;
             case 'error':

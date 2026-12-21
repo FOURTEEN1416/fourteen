@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 import uuid
 from typing import Any
 from urllib.parse import urlparse
@@ -40,6 +41,26 @@ _UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 )
+
+# 来源快照短 TTL 缓存：列表页每次读 SourceStore 都是一次文件打开 + JSON 解析；
+# 写路径（入库 / 编辑 / 删除）即时失效，TTL 仅兜底进程外写入造成的滞后。
+_SOURCE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_SOURCE_TTL_SEC = 5.0
+
+
+def _read_source_snapshot(character_id: str) -> dict[str, Any]:
+    service = get_knowledge_service()
+    cached = _SOURCE_CACHE.get(character_id)
+    now = time.monotonic()
+    if cached is not None and now - cached[0] < _SOURCE_TTL_SEC:
+        return cached[1]
+    data = service._source_store.read(character_id)  # noqa: SLF001
+    _SOURCE_CACHE[character_id] = (now, data)
+    return data
+
+
+def _evict_source(character_id: str) -> None:
+    _SOURCE_CACHE.pop(character_id, None)
 
 
 class KnowledgeDocumentBody(BaseModel):
@@ -228,8 +249,7 @@ async def list_knowledge(
 ) -> dict[str, Any]:
     """列当前角色知识库的真实来源 / 文档。"""
     deps.character_card(character_id)
-    service = get_knowledge_service()
-    data = service._source_store.read(character_id)  # noqa: SLF001
+    data = _read_source_snapshot(character_id)
     sources = data.get("sources", {}) or {}
     items = [_source_summary(key, src) for key, src in sources.items()]
     total_chunks = sum(item["count"] for item in items)
@@ -264,6 +284,7 @@ async def add_document(
     _annotate_source(
         body.character_id, source_key, title=title, url="", kind="document"
     )
+    _evict_source(body.character_id)
     return {
         "ok": True,
         "source": {
@@ -379,6 +400,7 @@ async def _run_crawl_task(
             character_id, source_key, "web", uuid.uuid4().hex, chunks
         )
         _annotate_source(character_id, source_key, title=title, url=url, kind="web")
+        _evict_source(character_id)
         tasks.finish_task(task_id, user_id, "done", source_id=source_key)
     except AppError as exc:
         tasks.finish_task(task_id, user_id, "failed", error=exc.detail)
@@ -452,6 +474,7 @@ async def edit_source(
         _annotate_source(body.character_id, source_id, title=title, url=url, kind=kind)
     else:
         _annotate_source(body.character_id, source_id, title=title, url=url, kind=kind)
+    _evict_source(body.character_id)
 
     latest = store.read(body.character_id).get("sources", {}).get(source_id) or {}
     source = _source_summary(source_id, latest)
@@ -472,6 +495,7 @@ async def remove_source(
     deps.character_card(character_id)
     service = get_knowledge_service()
     removed = service.remove_source(character_id, source_id)
+    _evict_source(character_id)
     data = service._source_store.read(character_id)  # noqa: SLF001
     remaining = sum(len(src.get("chunks", []) or []) for src in (data.get("sources", {}) or {}).values())
     return {"deleted": removed > 0, "total_chunks": remaining}

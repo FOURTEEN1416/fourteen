@@ -28,6 +28,7 @@ def _sub_routers() -> list[tuple[str, object]]:
     """按域聚合。顺序即路由优先级；`/chat` 必须在 `/characters` 之后，避免前缀吞并。"""
     from api.app_v1 import (
         routes_account_v18,
+        routes_agent_v2,
         routes_calls,
         routes_characters,
         routes_chat,
@@ -80,6 +81,7 @@ def _sub_routers() -> list[tuple[str, object]]:
         ("moments", routes_moments.router),
         ("me", routes_me.router),
         ("portal", routes_portal.router),
+        ("agent_v2", routes_agent_v2.router),
     ]
 
 

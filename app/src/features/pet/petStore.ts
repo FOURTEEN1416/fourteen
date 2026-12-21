@@ -7,7 +7,14 @@
 
 import { create } from 'zustand';
 
-import { DEFAULT_PET_PREFS, nextMood, pickLine, type PetPosition, type PetPrefs } from './petLogic';
+import {
+  DEFAULT_PET_PREFS,
+  nextState,
+  pickLine,
+  type PetPosition,
+  type PetPrefs,
+  type PetState,
+} from './petLogic';
 import { loadPetPrefs, savePetPrefs } from './petPrefs';
 
 interface PetStore {
@@ -17,10 +24,12 @@ interface PetStore {
   hydrate: () => Promise<void>;
   setEnabled: (v: boolean) => void;
   setMinimized: (v: boolean) => void;
+  setState: (state: PetState) => void;
   /** 循环到下一状态并抽一句短句 */
-  cycleMood: () => void;
+  cycleState: () => void;
   say: (line: string) => void;
   setPosition: (p: PetPosition) => void;
+  setSystemOverlay: (v: boolean) => void;
   /** 关闭桌宠：总开关置关、清空气泡与收起态 */
   dismiss: () => void;
 }
@@ -46,10 +55,16 @@ export const usePetStore = create<PetStore>((set, get) => ({
     void savePetPrefs(next).catch(() => undefined);
   },
 
-  cycleMood: () => {
-    const mood = nextMood(get().prefs.mood);
-    const line = pickLine(mood, Date.now());
-    const next = { ...get().prefs, mood, line };
+  setState: (state) => {
+    const next = { ...get().prefs, state };
+    set({ prefs: next });
+    void savePetPrefs(next).catch(() => undefined);
+  },
+
+  cycleState: () => {
+    const state = nextState(get().prefs.state);
+    const line = pickLine(state, Date.now());
+    const next = { ...get().prefs, state, line };
     set({ prefs: next });
     void savePetPrefs(next).catch(() => undefined);
   },
@@ -62,6 +77,12 @@ export const usePetStore = create<PetStore>((set, get) => ({
 
   setPosition: (p) => {
     const next = { ...get().prefs, position: p };
+    set({ prefs: next });
+    void savePetPrefs(next).catch(() => undefined);
+  },
+
+  setSystemOverlay: (v) => {
+    const next = { ...get().prefs, systemOverlay: v };
     set({ prefs: next });
     void savePetPrefs(next).catch(() => undefined);
   },
