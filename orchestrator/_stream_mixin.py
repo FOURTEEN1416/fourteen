@@ -431,6 +431,7 @@ class _StreamPipelineMixin:
                             reply_id=str(ctx.get("ax_reply_id") or ""),
                             memory_fact_sources=ctx.get("memory_fact_sources"),
                             knowledge_snippets=ctx.get("knowledge_snippets"),
+                            user_id=user_id,
                         ))
                         try:
                             await asyncio.shield(finish)
