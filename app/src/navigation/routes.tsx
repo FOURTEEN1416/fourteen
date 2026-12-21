@@ -71,6 +71,7 @@ import { useApp, type SessionStatus } from '../store/appStore';
 import type { Bootstrap } from '../shared/contracts';
 import { useTheme } from '../theme/ThemeProvider';
 import { floatingTabBarStyle } from './tabBar';
+import { setRootNavigation } from './appNavigate';
 
 // ---------------------------------------------------------------------------
 // 参数表：根栈 + 深层路由。深链路径见下方 linking.config。
@@ -620,6 +621,22 @@ export function Routes({ status }: { status: SessionStatus }) {
   const { theme } = useTheme();
   const navigationRef = useNavigationContainerRef<RootStackParamList>();
   const lastBackRef = useRef(0);
+
+  // 桌宠等根级浮层不在 NavigationContainer 内，借根引用跳转。
+  useEffect(() => {
+    setRootNavigation({
+      navigate: (name, params) => {
+        if (navigationRef.current) {
+          (
+            navigationRef.current as unknown as {
+              navigate: (name: string, params?: Record<string, unknown>) => void;
+            }
+          ).navigate(name, params);
+        }
+      },
+    });
+    return () => setRootNavigation(null);
+  }, [navigationRef]);
 
   const navTheme: NavTheme = {
     ...DefaultTheme,

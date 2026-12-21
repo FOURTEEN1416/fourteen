@@ -9,8 +9,8 @@
  * 传路径字符串会抛错，被 catch 掉就变成「页面还没准备好」。
  */
 
-import { useCallback } from 'react';
-import { useNavigation } from '@react-navigation/native';
+import { useCallback, useContext } from 'react';
+import { NavigationContext } from '@react-navigation/native';
 
 export type Resolved = { name: string; params?: Record<string, unknown> };
 
@@ -82,6 +82,13 @@ export function resolveRoute(path: string): Resolved | null {
 
 type NavLike = { navigate: (name: string, params?: Record<string, unknown>) => void };
 
+/** 根导航引用：供 NavigationContainer 之外的浮层（桌宠）使用。 */
+let rootNavigation: NavLike | null = null;
+
+export function setRootNavigation(nav: NavLike | null): void {
+  rootNavigation = nav;
+}
+
 /** 命令式调用（不在组件里时用）：返回是否导航成功。 */
 export function navigatePath(navigation: NavLike, path: string): boolean {
   const resolved = resolveRoute(path);
@@ -94,12 +101,18 @@ export function navigatePath(navigation: NavLike, path: string): boolean {
   }
 }
 
-/** 组件内首选：`const go = useAppNavigate(); go('/chat/' + cid)`。 */
+/** 组件内首选：`const go = useAppNavigate(); go('/chat/' + cid)`。
+ *  根组件里、NavigationContainer 之外的浮层也能用（退回根导航引用）。 */
 export function useAppNavigate(): (path: string, fallback?: () => void) => boolean {
-  const navigation = useNavigation();
+  const navigation = useContext(NavigationContext) as NavLike | undefined;
   return useCallback(
     (path: string, fallback?: () => void) => {
-      const ok = navigatePath(navigation as unknown as NavLike, path);
+      const nav = navigation ?? rootNavigation;
+      if (!nav) {
+        fallback?.();
+        return false;
+      }
+      const ok = navigatePath(nav, path);
       if (!ok) fallback?.();
       return ok;
     },
