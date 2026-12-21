@@ -159,6 +159,8 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
     moved: false,
     baseX: 0,
     baseY: 0,
+    curX: 0,
+    curY: 0,
     grantTs: 0,
     longFired: false,
     lastTapTs: 0,
@@ -291,6 +293,8 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
       d.longFired = false;
       d.baseX = position.x;
       d.baseY = position.y;
+      d.curX = position.x;
+      d.curY = position.y;
       d.grantTs = Date.now();
       if (longTimer.current) clearTimeout(longTimer.current);
       longTimer.current = setTimeout(() => {
@@ -314,6 +318,8 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
       }
       if (!d.moved) return;
       const bounded = clampPosition(d.baseX + g.dx, d.baseY + g.dy, PET_SIZE, width, height - insets.bottom, minTop);
+      d.curX = bounded.x;
+      d.curY = bounded.y;
       setLocalPosition(bounded);
     },
     [width, height, insets.bottom, minTop],
@@ -326,9 +332,11 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
       if (longTimer.current) clearTimeout(longTimer.current);
 
       if (d.moved) {
-        // 松手吸附最近左右边缘；y 保持在安全区内。
-        const targetX = position.x < width / 2 ? 8 : Math.max(8, width - PET_SIZE - 12);
-        const snapped = clampPosition(targetX, position.y, PET_SIZE, width, height - insets.bottom, minTop);
+        // 松手吸附最近左右边缘；y 保持在安全区内（用拖动中的实时坐标，不用旧 state）。
+        const curX = d.curX || position.x;
+        const curY = d.curY || position.y;
+        const targetX = curX < width / 2 ? 8 : Math.max(8, width - PET_SIZE - 12);
+        const snapped = clampPosition(targetX, curY, PET_SIZE, width, height - insets.bottom, minTop);
         setLocalPosition(snapped);
         if (!preview) setPosition(snapped);
         return;
