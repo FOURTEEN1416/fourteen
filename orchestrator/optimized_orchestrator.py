@@ -1709,6 +1709,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                 "memory_recall": _memory_recall_available(self.components),
                 "voice_enabled": _voice_sending_available(self.components),
                 "tools_inline": _tools_inline_available(self.components),
+                "files_inline": "[文件：" in (user_msg_clean or ""),
             },
             reply_mode=turn_reply_mode,
             character_card=_card_for_prompt,

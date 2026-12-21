@@ -43,16 +43,24 @@ CAPABILITY_TOOLS_INLINE_LINE = (
     "**先直接调用对应工具**，再按工具结果自然回答（结果会回喂给你）；"
     "不要只凭印象编造天气 / 新闻 / 数据，也不要为了用工具而用工具。\n"
 )
+CAPABILITY_FILES_LINE = (
+    "- 对方发来的文件正文已经解析并附在本轮消息里（以「[文件：文件名]」开头）；"
+    "你可以直接阅读、总结、提取或整理，不要说「没法读取附件 / 文件内容」。\n"
+)
+
 def capability_block(
     memory_recall: bool = True,
     voice_enabled: bool = False,
     tools_inline: bool = False,
+    files_enabled: bool = False,
 ) -> str:
     block = CAPABILITY_DECLARATION + (CAPABILITY_RECALL_LINE if memory_recall else "")
     if voice_enabled:
         block += CAPABILITY_VOICE_LINE
     if tools_inline:
         block += CAPABILITY_TOOLS_INLINE_LINE
+    if files_enabled:
+        block += CAPABILITY_FILES_LINE
     return block
 class PersonaService:
     _EMOTION_MAP: dict[str, EmotionType] = {
@@ -219,11 +227,13 @@ class PersonaService:
         _memory_recall = _flags.get("memory_recall")
         _voice_enabled = bool(_flags.get("voice_enabled"))
         _tools_inline = bool(_flags.get("tools_inline"))
+        _files_enabled = bool(_flags.get("files_inline"))
         injection_parts.append(
             capability_block(
                 True if _memory_recall is None else bool(_memory_recall),
                 voice_enabled=_voice_enabled,
                 tools_inline=_tools_inline,
+                files_enabled=_files_enabled,
             ).strip()
         )
         _topic_state_text = ""
