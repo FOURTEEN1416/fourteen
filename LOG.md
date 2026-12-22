@@ -17,7 +17,8 @@
 - **W7/W8/W9 学术与默认配置**：`D:\Desktop\学术工作流\academic-toolkit\mcp_server\` 薄 HTTP MCP 8 工具（`academic_boot/probe/start/next/session_run/skill_read/audit/status`，白名单子命令、workspace 隔离、超时/截断、产物摘要+路径；stdlib JSON-RPC `/mcp` + `/healthz`；真实 `workflow_cli boot` 跑通，21 tests passed）；宿主 `config/plugins/{academic_mcp,xuexitong_mcp,bohrium_mcp,arxiv_skill}.json`、`config/skills/academic/{SKILL.md,manifest.json}`、`config/personas/{academic_mentor,study_reminder,companion}.json`、`config/characters/{academic_mentor,study_reminder,companion}.json`（系统卡本地）；`config/system.yaml` 追加 `integration`（ttl 600、aiy_test、webview fallback false）与 `runtime`（DSH embedded false、academic 127.0.0.1:8790、route default native），roleplay 不改语义；默认三角色为非图程 学术导师/学习提醒/通用搭子。测试 `test_wave8_academic_configs.py` 13 passed，seed/persona 21 passed。
 - **W10/W11**：`observability/guide_metrics.py` + `scripts/guide_metrics.py`（工具成功率/多步完成率/首字延迟/ticket 往返/深链成功率，无样本不伪造；MD+SVG 输出 `docs/app/2026-12-22-指南W10-指标汇总.*`），测试 2 passed；`/agent/audit` 可查 plugin.*/integration.*；W11 `docs/app/2026-12-22-指南W11-许可与匿名化清单.md`。
 - **门禁**：后端 `tests/rules` 37 passed；`tests/app_v1` 四块串行 128 + 115(+1 skip) + 120 + 113 = 476 passed + 1 skipped，加 guide_metrics 2 → **478 passed + 1 skipped**；ruff 改动全绿；App `tsc 0`、`jest 44/400`；学术 sidecar 21 passed。
-- **报告**：`docs/app/2026-12-22-指南W1-W11-交付报告.md`、`docs/app/2026-12-22-指南W1-基线冻结.md`。**未做/阻塞**：图程全部暂缓；W5/W6 真机 runtime 未构建/未编译；W7 未部署常驻；W8 真实凭据待填；App 市场/托盘未真机联调；本轮未部署生产。
+- **报告**：`docs/app/2026-12-22-指南W1-W11-交付报告.md`、`docs/app/2026-12-22-指南W1-基线冻结.md`。**未做/阻塞**：图程全部暂缓；W5/W6 真机 runtime 未构建/未编译；W7 未部署常驻；W8 真实凭据待填；App 市场/托盘未真机联调。
+- **提交与部署**：commit `b376d36` 已 push `origin/main`；生产 `/opt/ai-girlfriend` ff-only 到 `b376d36` + restart，health 200 `{"ok":true,"version":"2.0.0"}`，`market/index` 未登录 401（已挂载），journal 无 error；3 张系统角色卡已 scp 到生产 `config/characters/`（gitignored）；App 新页面未重打 APK、未真机联调。
 
 ---
 
