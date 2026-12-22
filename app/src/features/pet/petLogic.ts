@@ -42,6 +42,9 @@ export interface PetPrefs {
 export const PET_SIZE = 120;
 export const PET_SPRITE_RATIO = 640 / 512;
 
+/** 头顶气泡最大宽度（dp）；超出折行，最多三行。 */
+export const PET_BUBBLE_MAX_WIDTH = 184;
+
 export const DEFAULT_PET_PREFS: PetPrefs = {
   enabled: false,
   minimized: false,
@@ -107,20 +110,20 @@ export function resolveSpriteState(char: PetCharacter, state: PetState): PetStat
 
 /** 各状态基础短句；抽取规则见 pickLine。 */
 export const PET_LINES: Record<PetState, string[]> = {
-  idle: ['在窗边发了会儿呆', '随手翻了翻手边的书', '等着你的消息'],
-  happy: ['见到你真开心', '嘿嘿，被你摸头了', '今天心情不错'],
-  sleep: ['蜷起来眯一会儿', '有点困，打个盹', '嘘，她睡着了'],
-  read: ['这本书读到一半了', '安静看会儿书', '陪我一起看书吧'],
-  listen: ['我在认真听你说', '你说的我都记着', '靠近一点说吧'],
+  idle: ['在窗边发了会儿呆', '随手翻了翻手边的书', '等着你的消息', '把桌面收拾了一下', '抬头看了看窗外'],
+  happy: ['见到你真开心', '嘿嘿，被你摸头了', '今天心情不错', '尾巴都要摇起来了', '跟你待着就很舒服'],
+  sleep: ['蜷起来眯一会儿', '有点困，打个盹', '嘘，她睡着了', '眼皮有点沉，歇会儿', '抱着胳膊闭目养神'],
+  read: ['这本书读到一半了', '安静看会儿书', '陪我一起看书吧', '这一页写得挺有意思', '翻到新的一章了'],
+  listen: ['我在认真听你说', '你说的我都记着', '靠近一点说吧', '把声音调小，听你讲', '你慢慢说，我听着'],
 };
 
 /** 亲密度高档位的亲昵短句；缺省回落基础池。 */
 const AFFECTIONATE_LINES: Record<PetState, string[]> = {
-  idle: ['有你在旁边就很安心', '今天也想见你'],
-  happy: ['最喜欢你啦', '一直在等你'],
-  sleep: ['靠着你睡一会儿就好', '梦里也有你'],
-  read: ['读给你听好不好', '我们一起慢慢看'],
-  listen: ['只听你一个人说', '你的心事我都接住'],
+  idle: ['有你在旁边就很安心', '今天也想见你', '你来了，我就不孤单了'],
+  happy: ['最喜欢你啦', '一直在等你', '只想黏着你'],
+  sleep: ['靠着你睡一会儿就好', '梦里也有你', '你守着我，我才睡得稳'],
+  read: ['读给你听好不好', '我们一起慢慢看', '读到有趣的就讲给你'],
+  listen: ['只听你一个人说', '你的心事我都接住', '你说什么我都信'],
 };
 
 /**

@@ -1,23 +1,24 @@
 /**
  * 她的生活 ·「此刻」段（连续页的第一块，不自带滚动容器）。
  *
- * 内容：一张无脸生活照 + 一句人话 + 唯一的主操作（去找她）。
+ * 内容：一张无脸生活照 / 分层立绘 + 一句人话 + 唯一的主操作（去找她）。
  * 生活照下面的「今天」「她身边的人」由外层页面接着排，所以这里不画分隔条、不做 Tab。
  *
  * 数据链：GET /presence/{cid} → 不可用时降级 GET /world/{cid}/now 拼人话 →
  * 再不行只留一张生活照与一句兜底。本屏不出现心情/精力数值、需要项、进度条、仪表盘。
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { getNow } from '../../api/appApi';
 import { ApiError, request } from '../../api/client';
 import type { AppPresence, CharacterPhotoKey, WorldNow } from '../../shared/contracts';
-import { ErrorState, PrimaryButton, Skeleton } from '../../components/ui';
+import { ErrorState, Skeleton } from '../../components/ui';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
 import { characterImage } from '../../lib/characterImage';
+import { light as lightHaptic } from '../../lib/haptics';
 
 import { Pseudo3DCharacterCard } from './Pseudo3DCharacterCard';
 
@@ -90,6 +91,7 @@ function fallbackPresence(): PresenceView {
 export default function NowView({ cid, name, refreshKey = 0, onOpenChat }: Props) {
   const { theme, type } = useTheme();
   const [state, setState] = useState<LoadState>({ status: 'loading' });
+  const press = useRef(new Animated.Value(1)).current;
 
   const load = useCallback(async () => {
     setState({ status: 'loading' });
@@ -121,6 +123,14 @@ export default function NowView({ cid, name, refreshKey = 0, onOpenChat }: Props
     void load();
   }, [load, refreshKey]);
 
+  const onPressIn = useCallback(() => {
+    Animated.spring(press, { toValue: 0.98, useNativeDriver: true, speed: 320, bounciness: 0 }).start();
+  }, [press]);
+
+  const onPressOut = useCallback(() => {
+    Animated.spring(press, { toValue: 1, useNativeDriver: true, speed: 320, bounciness: 0 }).start();
+  }, [press]);
+
   if (state.status === 'loading') {
     return (
       <View style={styles.wrap}>
@@ -148,6 +158,11 @@ export default function NowView({ cid, name, refreshKey = 0, onOpenChat }: Props
       ? characterImage(cid, presence.photoKey)
       : null;
   const subLine = presence.place && !presence.sentence.includes(presence.place) ? presence.place : '';
+  const chips = [presence.moodWord, presence.energyWord].filter(Boolean);
+
+  const handleOpen = () => {
+    void lightHaptic().then(onOpenChat);
+  };
 
   return (
     <View style={styles.wrap}>
@@ -157,33 +172,52 @@ export default function NowView({ cid, name, refreshKey = 0, onOpenChat }: Props
           name={name}
           sceneSource={photoSource}
           caption={`${name} · 刚刚`}
-          onOpen={onOpenChat}
+          onOpen={handleOpen}
         />
       </View>
 
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-        <Text style={[styles.eyebrow, type.meta, { color: theme.text3 }]}>此刻</Text>
-        <Text style={[type.body, { color: theme.text, fontSize: 18, lineHeight: 25, fontWeight: '600' }]}>
+        <Text style={[type.meta, styles.eyebrow, { color: theme.text3 }]}>此刻</Text>
+        <Text style={[type.body, styles.sentence, { color: theme.text }]}>
           {presence.sentence}
         </Text>
         {subLine ? (
-          <Text
-            style={[type.meta, { color: theme.text2, fontSize: 13, lineHeight: 18, marginTop: space.xs }]}
-            numberOfLines={1}
-          >
+          <Text style={[type.meta, styles.subLine, { color: theme.text2 }]} numberOfLines={1}>
             {subLine}
           </Text>
         ) : null}
-        {presence.moodWord || presence.energyWord ? (
-          <Text style={[type.meta, { color: theme.text3, marginTop: space.sm }]} numberOfLines={1}>
-            {[presence.moodWord, presence.energyWord].filter(Boolean).join(' · ')}
-          </Text>
+        {chips.length > 0 ? (
+          <View style={styles.chipRow}>
+            {presence.moodWord ? (
+              <View style={[styles.chip, { backgroundColor: theme.her }]}>
+                <Text style={[type.meta, styles.chipText, { color: theme.onHer }]}>
+                  {presence.moodWord}
+                </Text>
+              </View>
+            ) : null}
+            {presence.energyWord ? (
+              <View style={[styles.chip, { backgroundColor: theme.accentSoft }]}>
+                <Text style={[type.meta, styles.chipText, { color: theme.accent }]}>
+                  {presence.energyWord}
+                </Text>
+              </View>
+            ) : null}
+          </View>
         ) : null}
       </View>
 
-      <View style={styles.action}>
-        <PrimaryButton label="去找她" onPress={onOpenChat} />
-      </View>
+      <Animated.View style={[styles.action, { transform: [{ scale: press }] }]}>
+        <Pressable
+          onPress={handleOpen}
+          onPressIn={onPressIn}
+          onPressOut={onPressOut}
+          accessibilityRole="button"
+          accessibilityLabel="去找她"
+          style={[styles.actionBtn, { backgroundColor: theme.accent, borderColor: theme.accent }]}
+        >
+          <Text style={[type.body, styles.actionText, { color: theme.onAccent }]}>去找她</Text>
+        </Pressable>
+      </Animated.View>
     </View>
   );
 }
@@ -192,13 +226,33 @@ const styles = StyleSheet.create({
   wrap: { gap: space.md },
   heroBlock: { aspectRatio: 4 / 3, width: '100%' },
   skeletonLines: { gap: space.sm, paddingHorizontal: space.lg },
-  hero: { width: '100%', overflow: 'hidden' },
+  hero: { width: '100%', paddingHorizontal: space.lg, overflow: 'hidden' },
   card: {
     borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,
     padding: space.lg,
     marginHorizontal: space.lg,
+    gap: space.xs,
   },
-  action: { paddingHorizontal: space.lg },
   eyebrow: { letterSpacing: 1.2, marginBottom: space.xs },
+  sentence: { fontSize: 18, lineHeight: 25, fontWeight: '600' },
+  subLine: { fontSize: 13, lineHeight: 18, marginTop: space.xs },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
+  chip: {
+    height: 26,
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipText: { fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  action: { paddingHorizontal: space.lg },
+  actionBtn: {
+    height: 48,
+    borderRadius: radius.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionText: { fontWeight: '600', fontSize: 16 },
 });

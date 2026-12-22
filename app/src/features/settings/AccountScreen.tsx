@@ -123,7 +123,7 @@ export default function AccountScreen({ onBack }: { onBack: () => void }) {
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <View style={styles.row}>
-              <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>你是</Text>
+              <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>当前账号</Text>
               <Text style={[type.meta, { color: theme.text2 }]} numberOfLines={1}>
                 {meName}
                 {meLogin ? `（${meLogin}）` : ''}
@@ -163,7 +163,7 @@ export default function AccountScreen({ onBack }: { onBack: () => void }) {
             />
           </View>
 
-          <Text style={[styles.section, type.meta, { color: theme.text3 }]}>邀请码注册</Text>
+          <Text style={[styles.section, type.eyebrow, { color: theme.text2 }]}>邀请码注册</Text>
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Pressable
               onPress={() => setShowRegister((v) => !v)}
@@ -206,7 +206,7 @@ export default function AccountScreen({ onBack }: { onBack: () => void }) {
             ) : null}
           </View>
 
-          <Text style={[styles.section, type.meta, { color: theme.danger }]}>危险操作</Text>
+          <Text style={[styles.section, type.eyebrow, { color: theme.danger }]}>危险操作</Text>
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Pressable
               onPress={confirmDeleteFlow}
@@ -334,7 +334,7 @@ function Divider() {
 
 const styles = StyleSheet.create({
   body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
-  section: { marginTop: space.lg, marginBottom: space.sm, paddingHorizontal: space.xs, letterSpacing: 0.2 },
+  section: { marginTop: space.lg, marginBottom: space.sm },
   card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: {
     flexDirection: 'row',

@@ -28,12 +28,12 @@ import * as SecureStore from 'expo-secure-store';
 
 import { getMemorySummary, getStatus, resetThread, settleWorld } from '../../api/appApi';
 import { getEmotionTrend, getPsychSnapshot, type PsychSnapshot } from '../../api/insightApi';
-import { EmptyState, ListRow, Screen } from '../../components/ui';
+import { EmptyState, ListRow, Screen, StatBar } from '../../components/ui';
 import { Avatar } from '../../components/Avatar';
 import { useAppNavigate } from '../../navigation/appNavigate';
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
-import { radius, serifFamily, space } from '../../theme/tokens';
+import { radius, serifFamily, shadow, space } from '../../theme/tokens';
 import type { StatusCenter } from '../../shared/contracts';
 
 import { categoryLine, type MemorySummary } from '../me';
@@ -272,6 +272,8 @@ export default function WorldScreen({
       >
         {characters.map((c) => {
           const selected = c.id === selectedCid;
+          const activated = Boolean(c.activated ?? c.chat_ready);
+          const badge = selected ? '当前选中' : activated ? '已激活' : '未激活';
           return (
             <Pressable
               key={c.id}
@@ -280,22 +282,25 @@ export default function WorldScreen({
               accessibilityState={{ selected }}
               style={[
                 styles.charChip,
-                {
-                  backgroundColor: selected ? theme.accentSoft : theme.surface,
-                  borderColor: selected ? theme.accent : theme.line,
-                },
+                selected
+                  ? { backgroundColor: theme.accentSoft, borderColor: theme.accent, ...shadow('card') }
+                  : { backgroundColor: theme.surface, borderColor: theme.line },
               ]}
             >
-              <Avatar id={c.id} name={c.name} size={36} online={Boolean(c.active)} />
+              <Avatar id={c.id} name={c.name} size={40} online={activated} />
               <View style={styles.charMeta}>
                 <Text style={[type.body, styles.charName, { color: theme.text }]} numberOfLines={1}>
                   {c.name}
                 </Text>
                 <Text
-                  style={[type.meta, styles.charBadge, { color: selected ? theme.accent : theme.text3 }]}
+                  style={[
+                    type.meta,
+                    styles.charBadge,
+                    { color: selected || activated ? theme.accent : theme.text3 },
+                  ]}
                   numberOfLines={1}
                 >
-                  {selected ? '当前选中' : c.active ? '已激活' : '未激活'}
+                  {badge}
                 </Text>
               </View>
             </Pressable>
@@ -340,30 +345,71 @@ export default function WorldScreen({
               </View>
             ) : (
               <>
-                <StatusRow
-                  label="情绪"
-                  value={status.emotion ? `${status.emotion.label} · ${status.emotion.energy}` : '暂时读不到'}
-                />
-                {status.emotion?.sentence ? (
-                  <Text style={[type.meta, { color: theme.text2, paddingHorizontal: space.lg, paddingBottom: space.md }]}>
-                    {status.emotion.sentence}
-                  </Text>
-                ) : null}
+                {/* 情绪 */}
+                <View style={styles.statusBlock}>
+                  <View style={styles.emotionHead}>
+                    <Text style={[type.body, styles.emotionLabel, { color: theme.text }]}>
+                      {status.emotion?.label || '情绪暂不可知'}
+                    </Text>
+                    {status.emotion?.energy ? (
+                      <View style={[styles.miniChip, { backgroundColor: theme.accentSoft }]}>
+                        <Text style={[type.meta, styles.miniChipText, { color: theme.accent }]}>
+                          {status.emotion.energy}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  {status.emotion?.sentence ? (
+                    <Text style={[type.meta, { color: theme.text2, marginTop: space.xs, lineHeight: 19 }]}>
+                      {status.emotion.sentence}
+                    </Text>
+                  ) : null}
+                </View>
+
                 <View style={[styles.divider, { backgroundColor: theme.line }]} />
-                <StatusRow
-                  label="亲密"
-                  value={
-                    status.intimacy
-                      ? `${status.intimacy.days_together} 天 · ${status.intimacy.message_count} 条 · ${status.intimacy.stage}`
-                      : '暂时读不到'
-                  }
-                />
+
+                {/* 亲密 */}
+                {status.intimacy ? (
+                  <View style={styles.statusBlock}>
+                    <View style={styles.emotionHead}>
+                      {status.intimacy.stage ? (
+                        <View style={[styles.miniChip, { backgroundColor: theme.her }]}>
+                          <Text style={[type.meta, styles.miniChipText, { color: theme.onHer }]}>
+                            {status.intimacy.stage}
+                          </Text>
+                        </View>
+                      ) : null}
+                      <Text style={[type.meta, { color: theme.text3 }]} numberOfLines={1}>
+                        {`相伴 ${status.intimacy.days_together} 天 · 聊天 ${status.intimacy.message_count} 条`}
+                      </Text>
+                    </View>
+                  </View>
+                ) : (
+                  <View style={styles.statusBlock}>
+                    <Text style={[type.meta, { color: theme.text3 }]}>亲密关系暂不可知</Text>
+                  </View>
+                )}
+
                 <View style={[styles.divider, { backgroundColor: theme.line }]} />
-                <StatusRow label="记忆" value={`${status.memory.total} 条`} />
-                <View style={[styles.divider, { backgroundColor: theme.line }]} />
-                <StatusRow label="画像" value={status.profile_filled ? '已填好' : '还没填'} />
-                <View style={[styles.divider, { backgroundColor: theme.line }]} />
-                <StatusRow label="主动消息" value={status.proactive.available ? '可用' : '暂不可用'} />
+
+                {/* 画像 / 记忆 / 主动消息：三格平铺 */}
+                <View style={styles.tileGrid}>
+                  <StatusTile
+                    icon="book-outline"
+                    label="记忆"
+                    value={`${status.memory.total} 条`}
+                  />
+                  <StatusTile
+                    icon="person-outline"
+                    label="画像"
+                    value={status.profile_filled ? '已填好' : '还没填'}
+                  />
+                  <StatusTile
+                    icon="chatbubble-outline"
+                    label="主动消息"
+                    value={status.proactive.available ? '可用' : '暂不可用'}
+                  />
+                </View>
               </>
             )}
           </View>
@@ -374,28 +420,42 @@ export default function WorldScreen({
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             {miniTrend.length > 0 ? (
               <View style={styles.miniChart}>
-                {miniTrend.slice(-7).map((p) => (
-                  <View key={p.day} style={styles.miniCol}>
-                    <View
-                      style={[
-                        styles.miniBar,
-                        {
-                          height: Math.max(4, 44 * Math.max(0, Math.min(1, (p.value + 100) / 200))),
-                          backgroundColor: p.value >= 0 ? theme.accent : theme.danger,
-                        },
-                      ]}
-                    />
-                  </View>
-                ))}
+                {miniTrend.slice(-7).map((p) => {
+                  const ratio = Math.max(0, Math.min(1, (p.value + 100) / 200));
+                  const barColor = p.value >= 0 ? theme.accent : theme.danger;
+                  return (
+                    <View key={p.day} style={styles.miniCol}>
+                      <View
+                        style={[
+                          styles.miniBar,
+                          { height: Math.max(5, 44 * ratio), backgroundColor: barColor },
+                        ]}
+                      />
+                      <Text style={[type.meta, styles.miniDay, { color: theme.text3 }]} numberOfLines={1}>
+                        {p.day.slice(8, 10) || p.label}
+                      </Text>
+                    </View>
+                  );
+                })}
               </View>
             ) : null}
             {snapshot?.summary ? (
               <Text
-                style={[type.meta, { color: theme.text2, paddingHorizontal: space.lg, paddingTop: miniTrend.length ? space.sm : space.md }]}
+                style={[
+                  type.meta,
+                  { color: theme.text2, paddingHorizontal: space.lg, paddingTop: miniTrend.length ? space.sm : space.md, lineHeight: 19 },
+                ]}
                 numberOfLines={2}
               >
                 {snapshot.summary}
               </Text>
+            ) : null}
+            {snapshot?.traits && snapshot.traits.length > 0 ? (
+              <View style={styles.traitList}>
+                {snapshot.traits.map((trait) => (
+                  <StatBar key={trait.key} label={trait.label} value={trait.value} />
+                ))}
+              </View>
             ) : null}
             <View style={[styles.divider, { backgroundColor: theme.line }]} />
             <ListRow
@@ -524,15 +584,18 @@ function SectionHeading({ title }: { title: string }) {
   );
 }
 
-function StatusRow({ label, value }: { label: string; value: string }) {
+/** 状态三格之一：图标 + 标签 + 当前值。 */
+function StatusTile({ icon, label, value }: { icon: string; label: string; value: string }) {
   const { theme, type } = useTheme();
   return (
-    <View style={styles.row}>
-      <View style={styles.rowLeft}>
-        <Ionicons name="ellipse-outline" size={16} color={theme.her} />
-        <Text style={[type.body, { color: theme.text, fontSize: 15 }]}>{label}</Text>
-      </View>
-      <Text style={[type.meta, { color: theme.text2 }]} numberOfLines={1}>{value}</Text>
+    <View style={styles.tile}>
+      <Ionicons name={icon as never} size={18} color={theme.her} />
+      <Text style={[type.meta, { color: theme.text3 }]} numberOfLines={1}>
+        {label}
+      </Text>
+      <Text style={[type.body, { color: theme.text, fontSize: 15 }]} numberOfLines={1}>
+        {value}
+      </Text>
     </View>
   );
 }
@@ -557,7 +620,7 @@ const styles = StyleSheet.create({
     padding: space.sm,
     borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,
-    minWidth: 132,
+    minWidth: 136,
   },
   charMeta: { flex: 1, minWidth: 0, gap: 2 },
   charName: { fontSize: 15, fontWeight: '600', fontFamily: serifFamily, letterSpacing: 0.4 },
@@ -574,17 +637,24 @@ const styles = StyleSheet.create({
   card: { width: '100%', overflow: 'hidden' },
   statusEmpty: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
-  row: {
-    height: 52,
-    paddingHorizontal: space.lg,
-    flexDirection: 'row',
+  statusBlock: { paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.xs },
+  emotionHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
+  emotionLabel: { fontSize: 16, fontWeight: '600' },
+  miniChip: {
+    height: 24,
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
   },
-  rowLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  miniChart: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, paddingHorizontal: space.lg, paddingTop: space.md, height: 44 },
-  miniCol: { flex: 1, alignItems: 'center' },
+  miniChipText: { fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  tileGrid: { flexDirection: 'row', padding: space.lg, gap: space.md },
+  tile: { flex: 1, gap: 4, alignItems: 'flex-start' },
+  miniChart: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, paddingHorizontal: space.lg, paddingTop: space.md },
+  miniCol: { flex: 1, alignItems: 'center', gap: 5 },
   miniBar: { width: '70%', borderRadius: radius.sm },
+  miniDay: { fontSize: 10, lineHeight: 13 },
+  traitList: { gap: space.md, paddingHorizontal: space.lg, paddingTop: space.md },
   memoryHead: {
     flexDirection: 'row',
     alignItems: 'center',

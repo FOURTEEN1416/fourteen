@@ -169,7 +169,7 @@ export default function PluginsScreen({ onBack }: { onBack: () => void }) {
           >
             {groups.map((group) => (
               <View key={group.category} style={{ marginBottom: space.lg }}>
-                <Text style={[styles.groupTitle, type.meta, { color: theme.text3 }]}>{group.category}</Text>
+                <Text style={[styles.groupTitle, type.eyebrow, { color: theme.text2 }]}>{group.category}</Text>
                 <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
                   {group.items.map((plugin, idx) => (
                     <PluginRow
@@ -368,7 +368,7 @@ function Divider() {
 
 const styles = StyleSheet.create({
   body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
-  groupTitle: { letterSpacing: 0.4, marginBottom: space.sm, marginLeft: space.xs },
+  groupTitle: { marginBottom: space.sm, marginLeft: space.xs },
   card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: {
     flexDirection: 'row',

@@ -2,6 +2,7 @@ import {
   DEFAULT_PET_PREFS,
   DOUBLE_TAP_MS,
   LONG_PRESS_MS,
+  PET_BUBBLE_MAX_WIDTH,
   PET_LINES,
   PET_STATE_ORDER,
   affinityTier,
@@ -204,5 +205,27 @@ describe('pet / normalizePetPrefs', () => {
     expect(isPetState('read')).toBe(true);
     expect(isPetState('nope')).toBe(false);
     expect(isPetState(3)).toBe(false);
+  });
+});
+
+describe('pet / 展示常量与台词池', () => {
+  it('气泡最大宽度为正整数', () => {
+    expect(PET_BUBBLE_MAX_WIDTH).toBeGreaterThan(0);
+  });
+
+  it('每个状态基础台词池非空，且抽句不为空串', () => {
+    for (const state of PET_STATE_ORDER) {
+      expect(PET_LINES[state].length).toBeGreaterThan(0);
+      expect(pickLine(state, 1)).not.toBe('');
+    }
+  });
+
+  it('四个角色的五个状态素材都可解析，不回落 idle', () => {
+    const chars = ['shisi', 'alan', 'xiaoman', 'generic'] as const;
+    for (const char of chars) {
+      for (const state of PET_STATE_ORDER) {
+        expect(resolveSpriteState(char, state)).toBe(state);
+      }
+    }
   });
 });

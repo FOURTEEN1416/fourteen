@@ -125,7 +125,7 @@ function categoryFromSource(source: string): string | null {
   if (/memory|fact|记忆|事实/.test(source)) return '记忆与回忆';
   if (/knowledge|知识/.test(source)) return '知识库';
   if (/world|storyline|世界/.test(source)) return '她的生活';
-  if (/wechat|ilink|微信|\bwx\b/.test(source)) return '微信消息';
+  if (/wechat|ilink|微信|\bwx\b/.test(source)) return '私信消息';
   if (/llm|provider|model|模型/.test(source)) return '聊天回复';
   if (/sqlite|database|\bdb\b|数据库/.test(source)) return '数据存储';
   return null;

@@ -145,15 +145,19 @@ export default function LifeView({ cid, inline = false, refreshKey = 0 }: Props)
     </>
   );
 
+  const dateBlock = (
+    <View style={styles.dateRow}>
+      <Text style={[type.meta, { color: theme.text3 }]} numberOfLines={1}>
+        {dateLabel}
+      </Text>
+    </View>
+  );
+
   // 内嵌：只出内容，滚动交给外层连续页；独立成页时才自己滚、自己下拉刷新。
   if (inline) {
     return (
-      <View>
-        <View style={styles.dateRow}>
-          <Text style={[type.meta, { color: theme.text3 }]} numberOfLines={1}>
-            {dateLabel}
-          </Text>
-        </View>
+      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+        {dateBlock}
         {content}
       </View>
     );
@@ -161,11 +165,7 @@ export default function LifeView({ cid, inline = false, refreshKey = 0 }: Props)
 
   return (
     <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-      <View style={styles.dateRow}>
-        <Text style={[type.meta, { color: theme.text3 }]} numberOfLines={1}>
-          {dateLabel}
-        </Text>
-      </View>
+      {dateBlock}
       {content}
     </ScrollView>
   );
@@ -175,20 +175,27 @@ const styles = StyleSheet.create({
   body: { paddingBottom: 122 },
   skeleton: { padding: space.lg, gap: space.md },
   skeletonPage: { paddingBottom: 122 },
-  dateRow: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8 },
-  summary: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.lg },
-  timeline: { paddingHorizontal: space.lg, gap: 16 },
-  tomorrow: { marginTop: space.xl },
-  tomorrowList: { gap: 16 },
+  card: {
+    marginHorizontal: space.lg,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: space.lg,
+    gap: space.md,
+  },
+  dateRow: { paddingTop: 0, paddingBottom: 0 },
+  summary: { paddingTop: 0, paddingBottom: space.xs },
+  timeline: { gap: 12 },
+  tomorrow: { marginTop: space.md },
+  tomorrowList: { gap: 12 },
   row: {
     flexDirection: 'row',
     gap: space.md,
-    minHeight: 44,
-    paddingVertical: space.sm,
+    minHeight: 40,
+    paddingVertical: space.xs,
     borderRadius: radius.list,
   },
   rail: { width: 12, alignItems: 'center' },
-  dot: { width: 12, height: 12, borderRadius: 6, marginTop: 5 },
+  dot: { width: 10, height: 10, borderRadius: 5, marginTop: 6 },
   railLine: { width: 1, flex: 1, marginTop: 3 },
   bodyRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md },
 });

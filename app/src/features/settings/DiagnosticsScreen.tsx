@@ -259,7 +259,7 @@ export default function DiagnosticsScreen({ onBack }: { onBack: () => void }) {
           ) : null}
 
           {/* 最近提醒 / 异常 */}
-          <Text style={[styles.section, type.meta, { color: theme.text3 }]}>最近提醒</Text>
+          <Text style={[styles.section, type.eyebrow, { color: theme.text2 }]}>最近提醒</Text>
           {visibleIssues.length === 0 ? (
             <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
               <View style={[styles.emptyIcon, { backgroundColor: theme.surface2 }]}>
@@ -430,7 +430,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  section: { marginTop: space.lg, marginBottom: space.sm, marginLeft: 2 },
+  section: { marginTop: space.lg, marginBottom: space.sm },
   emptyCard: {
     borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,

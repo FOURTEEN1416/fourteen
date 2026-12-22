@@ -42,6 +42,8 @@ interface LayeredCharacterProps {
   state: PetState;
   /** 说话中：嘴层切换开口型 */
   speaking?: boolean;
+  /** 摸头反馈：整帧轻轻弹一下再回落 */
+  petting?: boolean;
   /** 触摸 / 拖动归一化坐标 [-1,1]；不传保持中性 */
   lookX?: number;
   lookY?: number;
@@ -62,6 +64,7 @@ export function LayeredCharacter({
   charKey,
   state,
   speaking = false,
+  petting = false,
   lookX = 0,
   lookY = 0,
   reduceMotion = false,
@@ -76,6 +79,8 @@ export function LayeredCharacter({
   const breath = useRef(new Animated.Value(1)).current;
   const breathY = useRef(new Animated.Value(0)).current;
   const sway = useRef(new Animated.Value(0)).current;
+  // 摸头回弹缩放（1 = 常态）
+  const bounce = useRef(new Animated.Value(1)).current;
 
   // 头 / 前发 / 视线视差动画值
   const headX = useRef(new Animated.Value(0)).current;
@@ -131,6 +136,21 @@ export function LayeredCharacter({
       swayLoop.stop();
     };
   }, [motionDisabled, breath, breathY, sway]);
+
+  // 摸头回弹：轻轻顶起再落回；静态降级时保持常态。
+  useEffect(() => {
+    if (motionDisabled || !petting) {
+      bounce.setValue(1);
+      return;
+    }
+    bounce.setValue(1);
+    const bounceAnim = Animated.sequence([
+      Animated.timing(bounce, { toValue: 1.07, duration: 130, useNativeDriver: true }),
+      Animated.spring(bounce, { toValue: 1, stiffness: 220, damping: 14, useNativeDriver: true }),
+    ]);
+    bounceAnim.start();
+    return () => bounceAnim.stop();
+  }, [motionDisabled, petting, bounce]);
 
   // 眨眼调度：可眨眼状态下随机间隔闭眼 120ms。
   useEffect(() => {
@@ -248,23 +268,30 @@ export function LayeredCharacter({
         styles.root,
         { width, height },
         style,
-        { transform: [{ scaleY: breath }, { translateY: breathY }] },
+        { transform: [{ scaleX: bounce }, { scaleY: bounce }] },
       ]}
       pointerEvents="none"
     >
-      <Animated.View style={[styles.head, { transform: [{ rotate: `${sway}deg` }] }]}>
-        {LAYER_ORDER.map(renderLayer)}
-        {/* 伪光照：AO 软阴影 / 顶部高光 / 发丝流向，低透明度整帧叠加，随头层微视差 */}
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.lighting,
-            { transform: [{ translateX: headX }, { translateY: headY }] },
-          ]}
-        >
-          <Image source={LIGHTING_SOURCES.ao} style={styles.lightingImage} resizeMode="contain" />
-          <Image source={LIGHTING_SOURCES.highlight} style={styles.lightingImage} resizeMode="contain" />
-          <Image source={LIGHTING_SOURCES.hairFlow} style={styles.lightingImage} resizeMode="contain" />
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          { transform: [{ scaleY: breath }, { translateY: breathY }] },
+        ]}
+      >
+        <Animated.View style={[styles.head, { transform: [{ rotate: `${sway}deg` }] }]}>
+          {LAYER_ORDER.map(renderLayer)}
+          {/* 伪光照：AO 软阴影 / 顶部高光 / 发丝流向，低透明度整帧叠加，随头层微视差 */}
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.lighting,
+              { transform: [{ translateX: headX }, { translateY: headY }] },
+            ]}
+          >
+            <Image source={LIGHTING_SOURCES.ao} style={styles.lightingImage} resizeMode="contain" />
+            <Image source={LIGHTING_SOURCES.highlight} style={styles.lightingImage} resizeMode="contain" />
+            <Image source={LIGHTING_SOURCES.hairFlow} style={styles.lightingImage} resizeMode="contain" />
+          </Animated.View>
         </Animated.View>
       </Animated.View>
     </Animated.View>

@@ -46,6 +46,9 @@ import { revealTrayForOffset } from './tray';
 import { buildPlusMenuItems, type PlusMenuItem } from './plusMenuConfig';
 import { loadRecentApps, recordRecentApp, type RecentApp } from '../market/recentApps';
 
+/** 托盘浮层顶部偏移：顶栏 46 + 搜索区（paddingBottom space.sm + 搜索框 34）。 */
+const TRAY_TOP_OFFSET = 46 + space.sm + 34;
+
 /** 列表行视图模型（单聊 / 多人归一）。 */
 interface Row {
   key: string;
@@ -416,14 +419,24 @@ export default function MessagesScreen() {
         {header}
         {searchBox}
         {trayOpen ? (
-          <MessagesTray
-            query={query}
-            onQueryChange={setQuery}
-            recent={recent}
-            onLaunch={(app) => void launchRecent(app)}
-            onOpenMarket={openMarket}
-            onClose={closeTray}
-          />
+          <View style={styles.trayOverlay}>
+            <Pressable
+              style={[styles.trayBackdrop, { backgroundColor: theme.overlay }]}
+              onPress={closeTray}
+              accessibilityRole="button"
+              accessibilityLabel="收起托盘"
+            />
+            <View style={styles.trayPanelWrap}>
+              <MessagesTray
+                query={query}
+                onQueryChange={setQuery}
+                recent={recent}
+                onLaunch={(app) => void launchRecent(app)}
+                onOpenMarket={openMarket}
+                onClose={closeTray}
+              />
+            </View>
+          </View>
         ) : null}
         <ScrollView
           style={{ flex: 1 }}
@@ -612,6 +625,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   searchInput: { flex: 1, fontSize: 14.5, paddingVertical: 0 },
+
+  trayOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 20 },
+  trayBackdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  trayPanelWrap: { marginTop: TRAY_TOP_OFFSET },
 
   skeletonWrap: { paddingHorizontal: space.lg, paddingTop: space.sm },
   skeletonRow: {

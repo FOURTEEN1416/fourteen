@@ -15,3 +15,13 @@ export const TRAY_THRESHOLD_DP = 64;
 export function revealTrayForOffset(contentOffsetY: number, threshold: number = TRAY_THRESHOLD_DP): boolean {
   return Number.isFinite(contentOffsetY) && contentOffsetY <= -threshold;
 }
+
+/**
+ * 托盘网格可见条目：截断到上限，保持入参顺序。
+ * 上限由调用方传入（市场侧保证 8 条）；非数组 / 非法上限安全回落。
+ */
+export function visibleRecent<T>(items: T[], limit: number): T[] {
+  if (!Array.isArray(items)) return [];
+  const safe = Math.max(0, Math.floor(limit));
+  return items.slice(0, safe);
+}

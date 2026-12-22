@@ -1,7 +1,7 @@
 /**
  * 伪 3D 立绘卡（2D 分层视差）。
  *
- * 分层：背景硫酸纸衬 → 人物立绘 → 前景光晕 → 标签条。
+ * 分层：背景硫酸纸衬 → 氛围光晕 → 人物立绘 → 地面投影 → 前景顶光 → 标签条。
  * 交互：拖动产生 perspective 倾斜 + 分层视差；轻点回弹 + 触觉反馈；呼吸浮动。
  * 降级：
  *  - 关闭「减少动效」（settings.reduce_motion）或 `static`：静态卡，不挂手势、不跑呼吸循环；
@@ -170,6 +170,27 @@ export function Pseudo3DCharacterCard({
 
   const label = name?.trim() ? `${name} 的立绘` : '她的立绘';
 
+  // 各层视差系数：背景反向、光晕偏后、人物本位、前景放大。
+  const backParallax = {
+    transform: [
+      { translateX: Animated.multiply(px, -0.3) },
+      { translateY: Animated.multiply(py, -0.3) },
+    ],
+  };
+  const haloParallax = {
+    transform: [
+      { translateX: Animated.multiply(px, 0.6) },
+      { translateY: Animated.multiply(py, 0.6) },
+    ],
+  };
+  const characterParallax = { transform: [{ translateX: px }, { translateY: py }] };
+  const glowParallax = {
+    transform: [
+      { translateX: Animated.multiply(px, 1.3) },
+      { translateY: Animated.multiply(py, 1.3) },
+    ],
+  };
+
   const body = (
     <Animated.View
       style={[
@@ -180,22 +201,26 @@ export function Pseudo3DCharacterCard({
       onLayout={onLayout}
       {...(responderRef.current?.panHandlers ?? {})}
     >
-      {/* 背景硫酸纸衬：反向小视差 */}
-      <Animated.View
-        style={[
-          styles.backdrop,
-          { backgroundColor: theme.surface2 },
-          { transform: [{ translateX: Animated.multiply(px, -0.3) }, { translateY: Animated.multiply(py, -0.3) }] },
-        ]}
-      />
+      {/* 背景硫酸纸衬：竖向纸感渐变 + 反向小视差 */}
+      <Animated.View style={[styles.backdrop, { backgroundColor: theme.surface2 }, backParallax]}>
+        <LinearGradient
+          style={StyleSheet.absoluteFill}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          colors={[theme.surface, theme.surface2]}
+        />
+      </Animated.View>
+
+      {/* 氛围光晕：人物身后柔光，偏后视差 */}
+      <Animated.View pointerEvents="none" style={[styles.halo, haloParallax]}>
+        <View style={[styles.haloBlob, { backgroundColor: theme.brandSoft }]} />
+      </Animated.View>
+
+      {/* 地面投影：椭圆贴底，把人物从纸面上托起来 */}
+      <View pointerEvents="none" style={[styles.groundShadow, { backgroundColor: theme.shadow }]} />
 
       {/* 人物层：本位视差；生活照走原图，其余走分层立绘 */}
-      <Animated.View
-        style={[
-          styles.character,
-          { transform: [{ translateX: px }, { translateY: py }] },
-        ]}
-      >
+      <Animated.View style={[styles.character, characterParallax]}>
         {photoSource ? (
           <Image source={photoSource} style={styles.characterImage} resizeMode="cover" />
         ) : (
@@ -209,13 +234,7 @@ export function Pseudo3DCharacterCard({
       </Animated.View>
 
       {/* 前景光晕：放大视差，纸感顶光 */}
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.glow,
-          { transform: [{ translateX: Animated.multiply(px, 1.3) }, { translateY: Animated.multiply(py, 1.3) }] },
-        ]}
-      >
+      <Animated.View pointerEvents="none" style={[styles.glow, glowParallax]}>
         <LinearGradient
           style={StyleSheet.absoluteFill}
           start={{ x: 0.5, y: 0 }}
@@ -224,11 +243,11 @@ export function Pseudo3DCharacterCard({
         />
       </Animated.View>
 
-      {/* 标签条 */}
-      <View style={[styles.label, { backgroundColor: theme.overlay, borderColor: theme.line }]}>
+      {/* 标签条：半透纸带，描边走发丝线 */}
+      <View style={[styles.label, { backgroundColor: theme.surfaceGlass, borderColor: theme.line }]}>
         <Avatar id={cid} name={name} size={24} />
         {caption ? (
-          <Text style={[type.meta, { color: theme.surface }]} numberOfLines={1}>
+          <Text style={[type.meta, { color: theme.text2 }]} numberOfLines={1}>
             {caption}
           </Text>
         ) : null}
@@ -260,8 +279,26 @@ export function Pseudo3DCharacterCard({
 const styles = StyleSheet.create({
   tiltWrap: { width: '100%', overflow: 'hidden', borderRadius: radius.card },
   backdrop: StyleSheet.absoluteFill,
+  halo: StyleSheet.absoluteFill,
+  haloBlob: {
+    position: 'absolute',
+    width: '72%',
+    height: '58%',
+    left: '14%',
+    bottom: '10%',
+    borderRadius: radius.pill,
+  },
   character: { width: '100%', height: '100%' },
   characterImage: { width: '100%', height: '100%' },
+  groundShadow: {
+    position: 'absolute',
+    width: '52%',
+    height: '9%',
+    left: '24%',
+    bottom: '7%',
+    borderRadius: radius.pill,
+    opacity: 0.55,
+  },
   glow: StyleSheet.absoluteFill,
   label: {
     position: 'absolute',

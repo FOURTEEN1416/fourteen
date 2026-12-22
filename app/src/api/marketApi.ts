@@ -128,6 +128,14 @@ export interface InstallPluginPayload {
   install_type: string;
   source_url?: string;
   config?: Record<string, unknown>;
+  /** 清单透传字段：安装 / 更新时一并回写，避免描述、版本、能力面丢失。 */
+  name?: string;
+  title?: LocalizedText | string;
+  description?: string;
+  version?: string;
+  permissions?: string[];
+  install?: MarketInstall;
+  expose?: MarketExpose;
 }
 
 export function installPlugin(payload: InstallPluginPayload): Promise<{ item?: InstalledPlugin; [key: string]: unknown }> {

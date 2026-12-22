@@ -10,7 +10,7 @@ import React, { useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { radius, space, touch } from '../../theme/tokens';
+import { hairline, radius, rowH, shadow, space, touch } from '../../theme/tokens';
 import { useTheme } from '../../theme/ThemeProvider';
 
 import { PetOverlay } from './PetOverlay';
@@ -87,11 +87,16 @@ export function PetPanel({ visible, onClose, cid, name }: PetPanelProps) {
             {prefs.enabled ? (
               <PetOverlay characterId={cid} name={name} preview />
             ) : (
-              <Text style={[type.meta, { color: theme.text3 }]}>开启后，她会出现在这里</Text>
+              <View style={styles.empty}>
+                <Ionicons name="paw-outline" size={22} color={theme.text3} />
+                <Text style={[type.meta, { color: theme.text3, marginTop: space.xs }]}>
+                  开启后，她会出现在这里
+                </Text>
+              </View>
             )}
           </View>
 
-          <View style={styles.row}>
+          <View style={[styles.row, styles.rowDivider, { borderBottomColor: theme.line }]}>
             <View style={styles.rowText}>
               <Text style={[type.body, { color: theme.text }]}>开启桌宠</Text>
               <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
@@ -102,13 +107,13 @@ export function PetPanel({ visible, onClose, cid, name }: PetPanelProps) {
               value={prefs.enabled}
               onValueChange={setEnabled}
               trackColor={{ true: theme.accent, false: theme.line }}
-              thumbColor={theme.surface}
+              thumbColor={theme.switchThumb}
             />
           </View>
 
           {prefs.enabled ? (
             <>
-              <View style={styles.row}>
+              <View style={[styles.row, styles.rowDivider, { borderBottomColor: theme.line }]}>
                 <View style={styles.rowText}>
                   <Text style={[type.body, { color: theme.text }]}>当前状态</Text>
                   <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
@@ -126,7 +131,7 @@ export function PetPanel({ visible, onClose, cid, name }: PetPanelProps) {
                 </Pressable>
               </View>
 
-              <View style={styles.row}>
+              <View style={[styles.row, styles.rowDivider, { borderBottomColor: theme.line }]}>
                 <View style={styles.rowText}>
                   <Text style={[type.body, { color: theme.text }]}>收起形态</Text>
                   <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
@@ -146,7 +151,7 @@ export function PetPanel({ visible, onClose, cid, name }: PetPanelProps) {
           ) : null}
 
           {android ? (
-            <View style={styles.row}>
+            <View style={[styles.row, !prefs.enabled ? { ...styles.rowDivider, borderBottomColor: theme.line } : null]}>
               <View style={styles.rowText}>
                 <Text style={[type.body, { color: theme.text }]}>显示在手机桌面</Text>
                 <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
@@ -157,7 +162,7 @@ export function PetPanel({ visible, onClose, cid, name }: PetPanelProps) {
                 value={prefs.systemOverlay}
                 onValueChange={toggleOverlay}
                 trackColor={{ true: theme.accent, false: theme.line }}
-                thumbColor={theme.surface}
+                thumbColor={theme.switchThumb}
               />
             </View>
           ) : null}
@@ -177,30 +182,40 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 360,
     borderRadius: radius.card,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: hairline.width,
     padding: space.lg,
     gap: space.md,
+    ...shadow('card'),
   },
   head: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
   stage: {
     height: 170,
     borderRadius: radius.card,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: hairline.width,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
+  empty: { alignItems: 'center', justifyContent: 'center', padding: space.lg },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.md,
+    minHeight: rowH.setting,
+    paddingVertical: space.sm,
+  },
+  rowDivider: { borderBottomWidth: hairline.width },
   rowText: { flex: 1 },
   btn: {
     minHeight: touch.min,
     paddingHorizontal: space.lg,
     borderRadius: radius.button,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: hairline.width,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  note: { lineHeight: 18 },
+  note: { lineHeight: 18, marginTop: space.xs },
 });
 
 export default PetPanel;

@@ -324,7 +324,7 @@ export default function NoticeCenterScreen({ onBack }: { onBack: () => void }) {
             </>
           )}
 
-          <Text style={[styles.section, type.meta, { color: theme.text3 }]}>免打扰与角标</Text>
+          <Text style={[styles.section, type.eyebrow, { color: theme.text2 }]}>免打扰与角标</Text>
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <View style={styles.switchRow}>
               <View style={{ flex: 1 }}>
@@ -413,7 +413,7 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   dot: { width: 7, height: 7, borderRadius: 4 },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
-  section: { marginTop: space.lg, marginBottom: space.sm, paddingHorizontal: space.xs },
+  section: { marginTop: space.lg, marginBottom: space.sm },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',

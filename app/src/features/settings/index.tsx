@@ -1,12 +1,17 @@
 /**
- * 设置页（1.3.0 新增，真实生效，不做假开关）。
+ * 设置页（真实生效，不做假开关）。
  *
  * 分区：
  * - 显示：主题（日间 / 纸感，仅浅色）、字号（跟随 ThemeProvider 的 fontScale）。
- * - 动效：减少动效（气泡光标、待发转圈、面板动画立即降级）。
- * - 提醒：新消息提醒（后端 `features.push` 未开通时禁用并说明，不做看起来能开其实没用的开关）。
- * - 账号：当前账号名 + 退出登录（真退，回到登录页）。
- * - 关于：版本号、服务器地址、只属于你的地方。
+ * - 动效与提醒：减少动效、新消息提醒（后端推送未开通时禁用并说明）。
+ * - 设备感知：手机状态、端侧引擎。
+ * - 能力与记忆：插件与能力、记忆库、知识库。
+ * - 收藏：收藏的消息。
+ * - 守护模式：未成年人守护模式（默认关闭，开启才切守护对话分支）。
+ * - 账号与安全：账号总览、改密、应用锁、协议、导出、设备、退出登录。
+ * - 通知：通知中心。
+ * - 模型与语音：模型设置、语音供应商。
+ * - 支持与关于：运行状态、意见反馈、关于、服务器地址。
  */
 
 import React, { useEffect, useState } from 'react';
@@ -20,7 +25,7 @@ import { AppBar, Badge, Screen } from '../../components/ui';
 import { useApp } from '../../store/appStore';
 import { useAppNavigate } from '../../navigation/appNavigate';
 import { useTheme } from '../../theme/ThemeProvider';
-import { radius, space } from '../../theme/tokens';
+import { radius, rowH, space } from '../../theme/tokens';
 
 const THEMES: Array<{ key: 'daylight' | 'paper'; label: string }> = [
   { key: 'daylight', label: '日间' },
@@ -34,7 +39,7 @@ const FONTS: Array<{ value: number; label: string }> = [
 ];
 
 export default function SettingsScreen({ onBack }: { onBack: () => void }) {
-  const { theme, type, type: _t } = useTheme();
+  const { theme, type } = useTheme();
   const settings = useApp((s) => s.settings);
   const features = useApp((s) => s.features);
   const updateSettings = useApp((s) => s.updateSettings);
@@ -80,7 +85,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
     <Screen padded={false}>
       <AppBar title="设置" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>显示</Text>
+        <Section title="显示" />
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <PickGroup
             label="主题"
@@ -109,116 +114,92 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
           />
         </View>
 
-        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>动效与提醒</Text>
+        <Section title="动效与提醒" />
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>减少动效</Text>
-              <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
-                关掉闪烁与转圈，只留静态
-              </Text>
-            </View>
-            <Switch
-              value={settings.reduce_motion}
-              onValueChange={(v) => updateSettings({ reduce_motion: v })}
-              trackColor={{ true: theme.accent, false: theme.line }}
-              thumbColor={theme.surface}
-            />
-          </View>
+          <ToggleRow
+            title="减少动效"
+            subtitle="关闭动画与转圈，保留静态界面"
+            value={settings.reduce_motion}
+            onChange={(v) => updateSettings({ reduce_motion: v })}
+          />
           <Divider />
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>新消息提醒</Text>
-              <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
-                {features.push ? '她在想你的时候会提醒你' : '这台设备暂时还没有推送通道'}
-              </Text>
-            </View>
-            <Switch
-              value={settings.notifications_enabled && features.push}
-              disabled={!features.push}
-              onValueChange={(v) => updateSettings({ notifications_enabled: v })}
-              trackColor={{ true: theme.accent, false: theme.line }}
-              thumbColor={theme.surface}
-            />
-          </View>
+          <ToggleRow
+            title="新消息提醒"
+            subtitle={features.push ? '她在想你的时候会提醒你' : '当前设备暂不支持推送'}
+            value={settings.notifications_enabled && features.push}
+            disabled={!features.push}
+            onChange={(v) => updateSettings({ notifications_enabled: v })}
+          />
         </View>
 
-        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>设备感知</Text>
+        <Section title="设备感知" />
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <EntryRow
             icon="phone-portrait-outline"
             title="手机状态"
-            subtitle="电量、位置城市、应用使用摘要"
+            subtitle="电量、位置城市与应用使用摘要"
             onPress={() => go('/settings/device-sense', () => undefined)}
           />
           <Divider />
           <EntryRow
             icon="hardware-chip-outline"
             title="端侧引擎"
-            subtitle="重任务本地执行、审批与取消"
+            subtitle="本地执行重任务，可审批或取消"
             onPress={() => go('/settings/dsh-engine', () => undefined)}
           />
         </View>
 
-        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>能力与记忆</Text>
+        <Section title="能力与记忆" />
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <EntryRow
             icon="apps-outline"
             title="插件与能力"
-            subtitle="天气、搜索、提醒等能力开关"
+            subtitle="天气、搜索、提醒等能力"
             onPress={() => go('/settings/plugins', () => undefined)}
           />
           <Divider />
           <EntryRow
             icon="bookmark-outline"
             title="记忆库"
-            subtitle="她记得的事实与情景"
+            subtitle="她记得的事实与经历"
             onPress={() => go('/settings/memories', () => undefined)}
           />
           <Divider />
           <EntryRow
             icon="book-outline"
             title="知识库"
-            subtitle="入库资料，回答时引用"
+            subtitle="入库资料，回答时会引用"
             onPress={() => go('/settings/knowledge', () => undefined)}
           />
         </View>
 
-        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>收藏</Text>
+        <Section title="收藏" />
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <EntryRow
             icon="star-outline"
             title="收藏的消息"
-            subtitle="你收藏过的消息，都在这里"
+            subtitle="你收藏过的消息"
             onPress={() => go('/favorites', () => undefined)}
           />
         </View>
 
-        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>守护模式</Text>
+        <Section title="守护模式" />
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>未成年人守护模式</Text>
-              <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
-                默认关闭；开启后进入未成年人守护模式
-              </Text>
-            </View>
-            <Switch
-              value={guardian}
-              onValueChange={(v) => updateSettings({ roleplay_mode: v ? 'guard' : 'unguarded' })}
-              trackColor={{ true: theme.accent, false: theme.line }}
-              thumbColor={theme.surface}
-            />
-          </View>
+          <ToggleRow
+            title="未成年人守护模式"
+            subtitle="默认关闭；开启后切换为未成年人守护对话"
+            value={guardian}
+            onChange={(v) => updateSettings({ roleplay_mode: v ? 'guard' : 'unguarded' })}
+          />
         </View>
 
-        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>账号与安全</Text>
+        <Section title="账号与安全" />
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <View style={styles.row}>
             <View style={[styles.entryIcon, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
               <Ionicons name="person-outline" size={18} color={theme.accent} />
             </View>
-            <Text style={[type.body, { color: theme.text, fontSize: 16, flex: 1 }]}>你是</Text>
+            <Text style={[type.body, { color: theme.text, fontSize: 16, flex: 1 }]}>当前账号</Text>
             <Text style={[type.meta, { color: theme.text2 }]} numberOfLines={1}>
               {meName}
             </Text>
@@ -227,42 +208,42 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
           <EntryRow
             icon="person-circle-outline"
             title="账号总览"
-            subtitle="改密、协议、导出、设备与注销"
+            subtitle="账号资料、协议、导出与设备"
             onPress={() => go('/settings/account', () => undefined)}
           />
           <Divider />
           <EntryRow
             icon="key-outline"
             title="修改密码"
-            subtitle="定期换一个更安心"
+            subtitle="定期更换，保障账号安全"
             onPress={() => go('/settings/account/password', () => undefined)}
           />
           <Divider />
           <EntryRow
             icon="lock-closed-outline"
             title="应用锁"
-            subtitle="指纹 / 人脸或 6 位 PIN 解锁 App"
+            subtitle="指纹、人脸或 6 位 PIN 解锁"
             onPress={() => go('/settings/app-lock', () => undefined)}
           />
           <Divider />
           <EntryRow
             icon="document-text-outline"
             title="协议与同意"
-            subtitle="同意状态、版本与撤回"
+            subtitle="同意状态、版本与撤回操作"
             onPress={() => go('/settings/account/consent', () => undefined)}
           />
           <Divider />
           <EntryRow
             icon="download-outline"
             title="数据导出"
-            subtitle="清单与聊天记录分页查看"
+            subtitle="导出清单与聊天记录"
             onPress={() => go('/settings/account/export', () => undefined)}
           />
           <Divider />
           <EntryRow
             icon="hardware-chip-outline"
             title="已登录设备"
-            subtitle="查看并远程注销其他设备"
+            subtitle="查看并远程退出其他设备"
             onPress={() => go('/settings/account/devices', () => undefined)}
           />
           <Divider />
@@ -272,40 +253,40 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
           </Pressable>
         </View>
 
-        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>通知</Text>
+        <Section title="通知" />
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <EntryRow
             icon="notifications-outline"
             title="通知中心"
-            subtitle="公告、点赞评论与主动搭话"
+            subtitle="公告、通知与主动搭话"
             badge={unread}
             onPress={() => go('/notices', () => undefined)}
           />
         </View>
 
-        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>模型与语音</Text>
+        <Section title="模型与语音" />
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <EntryRow
             icon="sparkles-outline"
             title="模型设置"
-            subtitle="供应商、模型与自有密钥"
+            subtitle="供应商、模型与自定义密钥"
             onPress={() => go('/settings/ai', () => undefined)}
           />
           <Divider />
           <EntryRow
             icon="mic-outline"
             title="语音供应商"
-            subtitle="引擎、接口地址与音色"
+            subtitle="引擎、地址与音色"
             onPress={() => go('/settings/voice-ai', () => undefined)}
           />
         </View>
 
-        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>支持与关于</Text>
+        <Section title="支持与关于" />
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <EntryRow
             icon="stats-chart-outline"
             title="运行状态"
-            subtitle="服务状态与异常提示"
+            subtitle="服务状态与异常提醒"
             onPress={() => go('/settings/diagnostics', () => undefined)}
           />
           <Divider />
@@ -319,7 +300,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
           <EntryRow
             icon="information-circle-outline"
             title="关于"
-            subtitle={`版本 ${version} · 服务状态`}
+            subtitle={`版本 ${version}`}
             onPress={() => go('/settings/about', () => undefined)}
           />
           <Divider />
@@ -339,9 +320,16 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
   );
 }
 
+function Section({ title }: { title: string }) {
+  const { theme, type } = useTheme();
+  return (
+    <Text style={[styles.section, type.eyebrow, { color: theme.text2 }]}>{title}</Text>
+  );
+}
+
 /**
- * 一行「当前值 + 箭头」，点开就在卡片内展开选项列表（微信「设置」的层级做法：
- * 不是一排等权按钮，而是行 → 选项 → 勾选）。同一时间只展开一组，选完自动收起。
+ * 一行「当前值 + 箭头」，点开就在卡片内展开选项列表（行 → 选项 → 勾选）。
+ * 同一时间只展开一组，选完自动收起。
  */
 function PickGroup({
   label,
@@ -423,7 +411,9 @@ function EntryRow({
         <Ionicons name={icon} size={18} color={theme.accent} />
       </View>
       <View style={{ flex: 1 }}>
-        <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>{title}</Text>
+        <Text style={[type.body, { color: theme.text, fontSize: 16 }]} numberOfLines={1}>
+          {title}
+        </Text>
         <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]} numberOfLines={1}>
           {subtitle}
         </Text>
@@ -434,21 +424,65 @@ function EntryRow({
   );
 }
 
+function ToggleRow({
+  title,
+  subtitle,
+  value,
+  onChange,
+  disabled,
+}: {
+  title: string;
+  subtitle: string;
+  value: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+}) {
+  const { theme, type } = useTheme();
+  return (
+    <View style={styles.row}>
+      <View style={{ flex: 1 }}>
+        <Text style={[type.body, { color: theme.text, fontSize: 16 }]} numberOfLines={1}>
+          {title}
+        </Text>
+        <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]} numberOfLines={1}>
+          {subtitle}
+        </Text>
+      </View>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        disabled={disabled}
+        trackColor={{ true: theme.accent, false: theme.line }}
+        thumbColor={theme.switchThumb}
+      />
+    </View>
+  );
+}
+
 function Divider() {
   const { theme } = useTheme();
   return <View style={[styles.divider, { backgroundColor: theme.line }]} />;
 }
 
 const styles = StyleSheet.create({
-  body: { paddingBottom: 122 },
-  section: { marginTop: 16, marginBottom: 6, paddingHorizontal: space.lg, letterSpacing: 0.2 },
-  card: { width: '100%', marginBottom: 8, overflow: 'hidden' },
+  body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 122 },
+  section: {
+    marginTop: space.lg,
+    marginBottom: space.sm,
+  },
+  card: {
+    width: '100%',
+    marginBottom: space.sm,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: space.md,
-    minHeight: 54,
+    minHeight: rowH.setting,
     paddingHorizontal: space.lg,
     paddingVertical: 10,
   },

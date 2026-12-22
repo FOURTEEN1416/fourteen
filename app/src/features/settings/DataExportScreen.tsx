@@ -187,7 +187,7 @@ export default function DataExportScreen({ onBack }: { onBack: () => void }) {
             />
           }
         >
-          <Text style={[styles.section, type.meta, { color: theme.text3 }]}>导出清单</Text>
+          <Text style={[styles.section, type.eyebrow, { color: theme.text2 }]}>导出清单</Text>
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             {(manifest?.sections ?? []).map((section, idx) => (
               <View key={section.key} style={styles.row}>
@@ -201,7 +201,7 @@ export default function DataExportScreen({ onBack }: { onBack: () => void }) {
             ) : null}
           </View>
 
-          <Text style={[styles.section, type.meta, { color: theme.text3 }]}>导出为文件</Text>
+          <Text style={[styles.section, type.eyebrow, { color: theme.text2 }]}>导出为文件</Text>
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <Pressable
               onPress={() => void doExportFile('md')}
@@ -253,7 +253,7 @@ export default function DataExportScreen({ onBack }: { onBack: () => void }) {
 
           {sessionKeys.length > 1 ? (
             <>
-              <Text style={[styles.section, type.meta, { color: theme.text3 }]}>会话</Text>
+              <Text style={[styles.section, type.eyebrow, { color: theme.text2 }]}>会话</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
                 <View style={styles.chipRow}>
                   {sessionKeys.map((key, idx) => {
@@ -284,7 +284,7 @@ export default function DataExportScreen({ onBack }: { onBack: () => void }) {
             </>
           ) : null}
 
-          <Text style={[styles.section, type.meta, { color: theme.text3 }]}>聊天记录</Text>
+          <Text style={[styles.section, type.eyebrow, { color: theme.text2 }]}>聊天记录</Text>
           {chats.length === 0 ? (
             <EmptyState
               title="还没有聊天记录"
@@ -341,7 +341,7 @@ function Divider() {
 
 const styles = StyleSheet.create({
   body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
-  section: { marginTop: space.lg, marginBottom: space.sm, paddingHorizontal: space.xs, letterSpacing: 0.2 },
+  section: { marginTop: space.lg, marginBottom: space.sm },
   card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: {
     flexDirection: 'row',

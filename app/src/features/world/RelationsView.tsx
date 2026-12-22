@@ -160,6 +160,7 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
 
   return (
     <View>
+      <View style={[styles.relWrap, { backgroundColor: theme.surface, borderColor: theme.line }]}>
       {/* 你和她的关系：描述 + 标签，可编辑保存后回读 */}
       <Card style={styles.relCard}>
         <View style={styles.relHead}>
@@ -250,6 +251,7 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
             </Pressable>
           );
         })}
+      </View>
       </View>
 
       {/* 选中浮层卡片：谁 · 什么关系 · 最近一次互动 */}
@@ -360,6 +362,12 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
 
 const styles = StyleSheet.create({
   skeleton: { padding: space.lg, gap: space.sm },
+  relWrap: {
+    marginHorizontal: space.lg,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
   orbitWrap: {
     width: '100%',
     height: BOX,
@@ -383,16 +391,23 @@ const styles = StyleSheet.create({
   },
   detailCard: {
     gap: space.sm,
-    borderRadius: 0,
-    borderLeftWidth: 0,
-    borderRightWidth: 0,
+    marginHorizontal: space.lg,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: 16,
-    marginTop: 8,
+    marginTop: space.md,
   },
   detailRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   track: { flex: 1, height: 6, borderRadius: radius.pill, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: radius.pill },
-  relCard: { gap: space.xs, borderRadius: 0, borderLeftWidth: 0, borderRightWidth: 0, padding: 16, marginBottom: 8 },
+  relCard: {
+    gap: space.xs,
+    borderRadius: 0,
+    borderWidth: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    padding: 16,
+    marginBottom: 0,
+  },
   relHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
   tagChip: { paddingHorizontal: space.sm, height: 24, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },

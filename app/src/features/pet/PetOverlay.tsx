@@ -19,6 +19,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   AppState,
+  Easing,
   Image,
   Modal,
   PanResponder,
@@ -38,13 +39,14 @@ import { getNow, getStatus } from '../../api/appApi';
 import { light as lightHaptic } from '../../lib/haptics';
 import { useAppNavigate } from '../../navigation/appNavigate';
 import { useApp } from '../../store/appStore';
-import { hairline, radius, space, touch } from '../../theme/tokens';
+import { hairline, motion, radius, space, touch } from '../../theme/tokens';
 import { useTheme } from '../../theme/ThemeProvider';
 
 import { usePetStore } from './petStore';
 import {
   DOUBLE_TAP_MS,
   LONG_PRESS_MS,
+  PET_BUBBLE_MAX_WIDTH,
   PET_SIZE,
   PET_SPRITE_RATIO,
   PET_STATE_LABEL,
@@ -147,10 +149,32 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
   const petTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // 入场 / 按压 / 气泡动画值（reduce-motion 下回落静态）。
+  const appear = useRef(new Animated.Value(0)).current;
+  const press = useRef(new Animated.Value(1)).current;
+  const bubbleAnim = useRef(new Animated.Value(0)).current;
+
   // 首次挂载拉取持久化偏好；之后由 store 动作同步。
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+
+  // 入场：淡入 + 轻微抬升 + 回弹缩放；减少动效时直接落到常态。
+  useEffect(() => {
+    if (reduceMotion) {
+      appear.setValue(1);
+      return;
+    }
+    appear.setValue(0);
+    const anim = Animated.timing(appear, {
+      toValue: 1,
+      duration: motion.slow,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [appear, reduceMotion]);
 
   // 尺寸变化 / 偏好位置越界时回收到可视区内；旧位置迁移到默认落点。
   // 预览态只读，绝不回写全局偏好。
@@ -180,6 +204,24 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
       if (lineTimer.current) clearTimeout(lineTimer.current);
     };
   }, [prefs.line]);
+
+  // 气泡入场：淡入 + 微微上浮；减少动效时直接显现。
+  useEffect(() => {
+    if (lineVisible && Boolean(prefs.line)) {
+      if (reduceMotion) {
+        bubbleAnim.setValue(1);
+      } else {
+        Animated.timing(bubbleAnim, {
+          toValue: 1,
+          duration: motion.fast,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }).start();
+      }
+    } else {
+      bubbleAnim.setValue(0);
+    }
+  }, [lineVisible, prefs.line, bubbleAnim, reduceMotion]);
 
   // 系统悬浮窗被 × 关闭：原生事件回写 prefs.systemOverlay=false 并停止同步；
   // 进程死亡 / 事件丢失时，App 回到前台消费关闭标志位兜底。
@@ -267,6 +309,13 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
       d.curX = position.x;
       d.curY = position.y;
       d.grantTs = Date.now();
+      if (!reduceMotion) {
+        Animated.timing(press, {
+          toValue: 0.95,
+          duration: motion.fast,
+          useNativeDriver: true,
+        }).start();
+      }
       if (longTimer.current) clearTimeout(longTimer.current);
       longTimer.current = setTimeout(() => {
         if (!d.moved) {
@@ -276,7 +325,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
       }, LONG_PRESS_MS);
       void g;
     },
-    [position.x, position.y],
+    [position.x, position.y, press, reduceMotion],
   );
 
   const onMove = useCallback(
@@ -300,6 +349,12 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
     (_: GestureResponderEvent, g: PanResponderGestureState) => {
       const d = dragRef.current;
       d.dragging = false;
+      Animated.spring(press, {
+        toValue: 1,
+        stiffness: 260,
+        damping: 18,
+        useNativeDriver: true,
+      }).start();
       if (longTimer.current) clearTimeout(longTimer.current);
 
       if (d.moved) {
@@ -342,7 +397,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
       if (petTimer.current) clearTimeout(petTimer.current);
       petTimer.current = setTimeout(() => setPetting(false), PETTING_MS);
     },
-    [position.x, position.y, width, height, insets.bottom, minTop, preview, setPosition, onOpenChat, currentId, go, say],
+    [position.x, position.y, width, height, insets.bottom, minTop, preview, setPosition, onOpenChat, currentId, go, say, press],
   );
 
   const responder = PanResponder.create({
@@ -372,13 +427,18 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
           accessibilityLabel={`展开桌宠${name ? `（${name}）` : ''}`}
           hitSlop={8}
         >
-          <Image source={IDLE_SPRITES[charKey]} style={styles.miniSprite} resizeMode="contain" />
+          <View>
+            <View style={[styles.miniShadow, { backgroundColor: theme.shadow }]} />
+            <Image source={IDLE_SPRITES[charKey]} style={styles.miniSprite} resizeMode="contain" />
+          </View>
         </Pressable>
       </View>
     );
   }
 
   const spriteHeight = PET_SIZE * PET_SPRITE_RATIO;
+  const appearY = appear.interpolate({ inputRange: [0, 1], outputRange: [motion.enterOffsetY, 0] });
+  const bubbleY = bubbleAnim.interpolate({ inputRange: [0, 1], outputRange: [6, 0] });
 
   return (
     <View style={[styles.overlay, preview && styles.previewOverlay]} pointerEvents="box-none">
@@ -386,27 +446,32 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
         style={[
           styles.petBox,
           preview ? styles.previewPetBox : { left: position.x, top: position.y },
-          { height: spriteHeight },
+          { height: spriteHeight, opacity: appear, transform: [{ scale: press }, { translateY: appearY }] },
         ]}
         {...(preview ? {} : responder.panHandlers)}
         accessibilityRole="button"
         accessibilityLabel={`桌宠${name ? `（${name}）` : ''}，当前${PET_STATE_LABEL[shownState]}，轻点摸头，双击聊天，长按菜单`}
       >
         {lineVisible && prefs.line ? (
-          <View style={[styles.speech, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-            <Text style={[type.meta, { color: theme.text }]} numberOfLines={3}>
-              {prefs.line}
-            </Text>
-          </View>
+          <Animated.View style={[styles.speechWrap, { opacity: bubbleAnim, transform: [{ translateY: bubbleY }] }]}>
+            <View style={[styles.speech, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+              <Text style={[type.meta, { color: theme.text }]} numberOfLines={3}>
+                {prefs.line}
+              </Text>
+            </View>
+            <View style={[styles.speechTail, { backgroundColor: theme.surface }]} />
+          </Animated.View>
         ) : null}
 
-        {/* 柔和椭圆落影 */}
+        {/* 纸感光晕衬底 + 柔和椭圆落影 */}
+        <View style={[styles.halo, { backgroundColor: theme.surface2 }]} />
         <View style={[styles.shadow, { backgroundColor: theme.shadow }]} />
 
         <LayeredCharacter
           charKey={charKey}
           state={shownState}
           speaking={speaking}
+          petting={petting}
           reduceMotion={reduceMotion}
           preview={preview}
           width={PET_SIZE}
@@ -508,22 +573,44 @@ const styles = StyleSheet.create({
   },
   petBox: { position: 'absolute', width: PET_SIZE, alignItems: 'flex-end' },
   previewPetBox: { position: 'relative' },
-  sprite: { width: '100%', height: '100%' },
-  shadow: { position: 'absolute', bottom: 4, width: '72%', height: 14, borderRadius: radius.pill },
-  speech: {
+  halo: {
     position: 'absolute',
-    bottom: '100%',
-    left: 0,
-    maxWidth: 180,
+    bottom: 2,
+    alignSelf: 'center',
+    width: '92%',
+    height: '22%',
+    borderRadius: radius.pill,
+    opacity: 0.8,
+  },
+  shadow: { position: 'absolute', bottom: 4, width: '72%', height: 12, borderRadius: radius.pill },
+  speechWrap: { position: 'absolute', bottom: '100%', left: 0, alignItems: 'flex-start', marginBottom: 8 },
+  speech: {
+    maxWidth: PET_BUBBLE_MAX_WIDTH,
     borderRadius: radius.bubble,
     borderWidth: hairline.width,
     paddingHorizontal: space.sm,
     paddingVertical: space.xs,
-    marginBottom: 6,
+  },
+  speechTail: {
+    width: 10,
+    height: 10,
+    marginTop: -5,
+    marginLeft: space.lg,
+    borderRadius: 2,
+    transform: [{ rotate: '45deg' }],
+    overflow: 'hidden',
   },
   miniWrap: { position: 'absolute' },
   previewMini: { position: 'relative' },
   miniSprite: { width: 46, height: 46 },
+  miniShadow: {
+    position: 'absolute',
+    bottom: 2,
+    alignSelf: 'center',
+    width: 34,
+    height: 8,
+    borderRadius: radius.pill,
+  },
   menuBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
   menuCard: {
     width: '100%',
@@ -543,7 +630,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  menuActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.md },
+  menuActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.md, marginTop: space.xs },
   menuAction: { minHeight: touch.min, paddingHorizontal: space.md, alignItems: 'center', justifyContent: 'center' },
 });
 

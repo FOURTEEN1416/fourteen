@@ -92,7 +92,7 @@ export default function DshEngineScreen({ onBack }: { onBack: () => void }) {
     setApproval(null);
   }, [approval, run]);
 
-  const pill = status.state === 'ready' ? '#1F9D55' : status.state === 'failed' ? '#D14343' : theme.text3;
+  const pill = status.state === 'ready' ? theme.success : status.state === 'failed' ? theme.danger : theme.text3;
 
   return (
     <Screen>
@@ -143,7 +143,7 @@ export default function DshEngineScreen({ onBack }: { onBack: () => void }) {
         </View>
 
         {approval ? (
-          <View style={[styles.approval, { backgroundColor: theme.surface, borderColor: '#D19A2A' }]}>
+          <View style={[styles.approval, { backgroundColor: theme.surface, borderColor: theme.warning }]}>
             <Text style={[type.body, { color: theme.text, fontWeight: '700' }]}>{approval.title}</Text>
             <Text style={[type.meta, { color: theme.text2, marginTop: 4 }]}>{approval.summary}</Text>
             <View style={styles.row}>

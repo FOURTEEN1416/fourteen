@@ -146,7 +146,7 @@ class PetOverlayService : android.app.Service() {
             background = GradientDrawable().apply {
                 cornerRadius = dp(12).toFloat()
                 setColor(Color.parseColor("#FFFDF9"))
-                setStroke(dp(1), Color.parseColor("#E0D7C8"))
+                setStroke(dp(1), Color.parseColor("#E5DFD2"))
             }
             visibility = if (lastText.isBlank()) View.GONE else View.VISIBLE
             text = lastText
@@ -160,8 +160,18 @@ class PetOverlayService : android.app.Service() {
         )
         bubble = bubbleView
 
-        // 立绘 + 关闭按钮
+        // 立绘 + 落影 + 关闭按钮
         val spriteWrap = FrameLayout(this)
+        val shadowView = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(36, 45, 43, 39))
+            }
+        }
+        spriteWrap.addView(
+            shadowView,
+            FrameLayout.LayoutParams(dp(78), dp(14), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL),
+        )
         val img = ImageView(this).apply {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER

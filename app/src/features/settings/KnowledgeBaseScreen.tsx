@@ -427,7 +427,7 @@ export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) 
             </View>
 
             {/* 来源列表 */}
-            <Text style={[styles.sectionTitle, type.meta, { color: theme.text3 }]}>已入库来源</Text>
+            <Text style={[styles.sectionTitle, type.eyebrow, { color: theme.text2 }]}>已入库来源</Text>
             {sources.length === 0 ? (
               <EmptyState
                 title="知识库还是空的"
@@ -449,7 +449,7 @@ export default function KnowledgeBaseScreen({ onBack }: { onBack: () => void }) 
             )}
 
             {/* 检索测试（命中带块定位，可展开原文） */}
-            <Text style={[styles.sectionTitle, type.meta, { color: theme.text3 }]}>检索测试</Text>
+            <Text style={[styles.sectionTitle, type.eyebrow, { color: theme.text2 }]}>检索测试</Text>
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
               <TextInput
                 value={query}
@@ -610,7 +610,7 @@ const styles = StyleSheet.create({
   body: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 80 },
   card: { marginTop: space.lg, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
   cardTitle: { letterSpacing: 0.4 },
-  sectionTitle: { marginTop: space.xl, marginBottom: space.sm, marginLeft: space.xs },
+  sectionTitle: { marginTop: space.lg, marginBottom: space.sm },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
   chip: {
     paddingHorizontal: space.md,

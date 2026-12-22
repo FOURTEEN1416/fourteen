@@ -4,7 +4,7 @@
  * 以及已安装、最近使用两种来源的状态补齐与缺省回退。
  */
 
-import { buildCardVM } from '../src/features/market/vm';
+import { buildCardVM, compareVersions, isUpdateAvailable } from '../src/features/market/vm';
 import type { InstalledPlugin, MarketItem } from '../src/api/marketApi';
 import type { RecentApp } from '../src/features/market/recentApps';
 
@@ -86,5 +86,43 @@ describe('buildCardVM（已安装 / 最近使用补齐）', () => {
     const vm = buildCardVM({ id: 'plugin-1', kind: 'tool', title: '天气工具' }, undefined, recent);
     expect(vm.icon).toBe('https://example.com/icon.png');
     expect(vm.installed).toBe(false);
+  });
+});
+
+describe('compareVersions / isUpdateAvailable（版本比较）', () => {
+  it('相等版本返回 0，段数不齐按 0 补齐', () => {
+    expect(compareVersions('1.2.0', '1.2.0')).toBe(0);
+    expect(compareVersions('1.0', '1.0.0')).toBe(0);
+  });
+
+  it('市场更新返回 1，市场更旧返回 -1', () => {
+    expect(compareVersions('1.2.0', '1.1.9')).toBe(1);
+    expect(compareVersions('2.0', '2.1.3')).toBe(-1);
+  });
+
+  it('可更新判定：市场版本更高为 true，相等/更旧/无市场版本为 false', () => {
+    expect(isUpdateAvailable('1.2.0', '1.1.0')).toBe(true);
+    expect(isUpdateAvailable('1.1.0', '1.1.0')).toBe(false);
+    expect(isUpdateAvailable('1.0.0', '1.1.0')).toBe(false);
+    expect(isUpdateAvailable('', '1.1.0')).toBe(false);
+  });
+
+  it('已安装条目缺版本时视为可更新', () => {
+    expect(isUpdateAvailable('1.0.0', '')).toBe(true);
+  });
+
+  it('buildCardVM 回写 updateAvailable：市场版本高于已安装为 true', () => {
+    const installed: InstalledPlugin = {
+      id: 'plugin-1',
+      kind: 'tool',
+      name: '天气工具',
+      enabled: true,
+      version: '1.1.0',
+    };
+    const newer = buildCardVM({ ...ITEM, version: '1.2.0' }, installed);
+    expect(newer.updateAvailable).toBe(true);
+
+    const same = buildCardVM({ ...ITEM, version: '1.1.0' }, installed);
+    expect(same.updateAvailable).toBe(false);
   });
 });
