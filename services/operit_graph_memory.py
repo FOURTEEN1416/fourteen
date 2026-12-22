@@ -111,8 +111,20 @@ class GraphMemory:
                 k = (s, r, d)
                 w = e["edges"].get(k, 0) + 1
                 e["edges"][k] = w
-                e["out"].setdefault(s, []).append((r, d, w))
-                e["inn"].setdefault(d, []).append((s, r, w))
+                out_list = e["out"].setdefault(s, [])
+                for i, (er, ed, _ew) in enumerate(out_list):
+                    if er == r and ed == d:
+                        out_list[i] = (r, d, w)
+                        break
+                else:
+                    out_list.append((r, d, w))
+                in_list = e["inn"].setdefault(d, [])
+                for i, (es, er, _ew) in enumerate(in_list):
+                    if es == s and er == r:
+                        in_list[i] = (s, r, w)
+                        break
+                else:
+                    in_list.append((s, r, w))
             e["ver"] = self._connect().execute("PRAGMA data_version").fetchone()[0]
             e.pop("results", None)
         return {"user_id": uid, "triples": len(triples), "episode_id": eid}

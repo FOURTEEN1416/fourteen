@@ -263,7 +263,7 @@ def put_settings(user_id: int, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def roleplay_mode_str(user_id: int) -> str:
-    """用户尺度分支，归一到 ``guard`` / ``unguarded``。
+    """用户角色扮演模式分支，归一到 ``guard`` / ``unguarded``。
 
     旧字段 ``on`` / ``off`` 迁移：on→unguarded，off→guard；未知值落回完整真人沉浸。
     """

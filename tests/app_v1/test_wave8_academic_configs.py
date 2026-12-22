@@ -46,7 +46,8 @@ def _load_json(path: Path) -> dict:
 
 def _plugin_files() -> list[Path]:
     return sorted(
-        p for p in PLUGIN_DIR.glob("*.json") if _load_json(p)["id"] in MY_PLUGIN_IDS
+        p for p in PLUGIN_DIR.glob("*.json")
+        if not p.name.startswith(".") and _load_json(p).get("id") in MY_PLUGIN_IDS
     )
 
 

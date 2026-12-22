@@ -14,12 +14,13 @@ DEFAULT_DIRS = (ROOT / "config" / "operit" / "toolpkg", ROOT / "data" / "operit"
 _ALLOWED = frozenset({"workspace.read", "workspace.write", "clipboard.read", "notify", "net.read"})
 
 _RUNNER = r"""
-const fs=require('fs'),vm=require('vm');const a=JSON.parse(process.argv[1]),L=[];
-const s={args:a,console:{log:(...x)=>L.push(x.map(String).join(' '))}};vm.createContext(s);
+const fs=require('fs'),vm=require('vm');const raw=process.argv[1]||'{}',L=[];
+const s=Object.create(null);s.__raw=raw;vm.createContext(s,{codeGeneration:{strings:false,wasm:false}});
 const d=(o,r,e)=>process.stdout.write(JSON.stringify({ok:o,result:r,error:e,logs:L}));
-try{vm.runInContext(fs.readFileSync(0,'utf8'),s,{timeout:2e3});const f=s.main;
+try{vm.runInContext("globalThis.args=JSON.parse(__raw);delete globalThis.__raw;globalThis.__logs=[];globalThis.console=Object.freeze({log:function(){for(var i=0;i<arguments.length;i++)globalThis.__logs.push(String(arguments[i]));}});",s,{timeout:1e3});
+vm.runInContext(fs.readFileSync(0,'utf8'),s,{timeout:2e3});const f=s.main;
 if(typeof f!=='function')throw Error('main(args) not defined');
-Promise.resolve(f(a)).then(v=>d(true,v,null)).catch(e=>d(false,null,String(e&&e.message||e)));}
+Promise.resolve(f(s.args)).then(v=>{try{L.push.apply(L,JSON.parse(vm.runInContext('JSON.stringify(__logs)',s,{timeout:500})))}catch(_){}d(true,v,null)}).catch(e=>d(false,null,String(e&&e.message||e)));}
 catch(e){d(false,null,String(e&&e.message||e));}
 """
 
@@ -96,8 +97,11 @@ class ToolPkgRegistry:
         pkg = self.get(pkg_id)
         if not pkg.script_path.is_file():
             raise ToolPkgError(f"script missing for {pkg_id}: {pkg.main}")
-        env = os.environ.copy()
-        env["NODE_OPTIONS"] = ""
+        env = {"PATH": os.environ.get("PATH", ""), "NODE_OPTIONS": ""}
+        if os.name == "nt":
+            for key in ("SystemRoot", "TEMP", "TMP"):
+                if os.environ.get(key):
+                    env[key] = os.environ[key]
         try:
             proc = subprocess.run([os.environ.get("AGF_NODE_BIN") or "node", "-e", _RUNNER, json.dumps(args or {}, ensure_ascii=False)],
                 input=pkg.script_path.read_text(encoding="utf-8"), capture_output=True, text=True, timeout=timeout_s, env=env)

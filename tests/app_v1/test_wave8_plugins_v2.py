@@ -182,11 +182,22 @@ def test_plugin_install_toggle_uninstall_and_audit(isolated_plugin_dir: Any) -> 
             assert config["base_url"] == "https://updated.test"
             assert config["mcp_url"] == "http://x/mcp"
             h2, _uid2 = await _login(client)
-            other = {
-                i["id"]: i
-                for i in (await client.get(f"{API_PREFIX}/plugins", headers=h2)).json()["items"]
-            }[pid]
-            assert other["config"]["base_url"] == "https://example.test"
+            # 用户级安装隔离：他人看不到该条目，也不能对其启停/改配置/卸载
+            items2 = {
+                i["id"] for i in (await client.get(f"{API_PREFIX}/plugins", headers=h2)).json()["items"]
+            }
+            assert pid not in items2
+            assert (await client.post(f"{API_PREFIX}/plugins/{pid}/disable", headers=h2)).status_code == 404
+            assert (
+                await client.put(f"{API_PREFIX}/plugins/{pid}/config", headers=h2, json={"config": {"base_url": "https://x"}})
+            ).status_code == 404
+            assert (await client.delete(f"{API_PREFIX}/plugins/{pid}", headers=h2)).status_code == 404
+            # 安装清单不落全局目录，仅落该用户覆盖层
+            import os
+
+            plugin_dir = Path(os.environ["AGF_PLUGINS_DIR"])
+            assert not (plugin_dir / f"{pid}.json").exists()
+            assert (plugin_dir / f".installed.user-{uid}.json").exists()
 
             # 审计可查
             resp = await client.get(f"{API_PREFIX}/agent/audit?limit=200", headers=headers)
@@ -261,5 +272,38 @@ def test_plugin_toggle_isolated_per_user_and_kernel_view_reachable(
             resp = await client.get(f"{API_PREFIX}/plugins/kernel", headers=h1)
             assert resp.status_code == 200, resp.text
             assert {"core_world", "core_memory"} <= {p["id"] for p in resp.json()["items"]}
+
+    asyncio.run(_run())
+
+
+def test_plugin_uninstall_is_user_scoped(isolated_plugin_dir: Any) -> None:
+    """用户卸载只影响自己：自装条目互不影响，内置条目按用户隐藏。"""
+    async def _run() -> None:
+        async with await _client() as client:
+            h1, _ = await _login(client)
+            h2, _ = await _login(client)
+            pid = f"demo_scope_{uuid.uuid4().hex[:8]}"
+            for headers, base in ((h1, "https://a.test"), (h2, "https://b.test")):
+                payload = _install_payload(pid)
+                payload["config"] = {"base_url": base}
+                resp = await client.post(f"{API_PREFIX}/plugins/install", headers=headers, json=payload)
+                assert resp.status_code == 200, resp.text
+
+            assert (await client.delete(f"{API_PREFIX}/plugins/{pid}", headers=h1)).status_code == 200
+            ids1 = {i["id"] for i in (await client.get(f"{API_PREFIX}/plugins", headers=h1)).json()["items"]}
+            ids2 = {i["id"] for i in (await client.get(f"{API_PREFIX}/plugins", headers=h2)).json()["items"]}
+            assert pid not in ids1
+            assert pid in ids2
+
+            # 内置条目卸载：仅当前用户隐藏，不删共享文件
+            assert (await client.delete(f"{API_PREFIX}/plugins/note", headers=h1)).status_code == 200
+            ids1 = {i["id"] for i in (await client.get(f"{API_PREFIX}/plugins", headers=h1)).json()["items"]}
+            ids2 = {i["id"] for i in (await client.get(f"{API_PREFIX}/plugins", headers=h2)).json()["items"]}
+            assert "note" not in ids1 and "note" in ids2
+            assert (await client.post(f"{API_PREFIX}/plugins/note/enable", headers=h2)).status_code == 200
+            # 隐藏后再次显式启用可恢复
+            assert (await client.post(f"{API_PREFIX}/plugins/note/enable", headers=h1)).status_code == 200
+            ids1 = {i["id"] for i in (await client.get(f"{API_PREFIX}/plugins", headers=h1)).json()["items"]}
+            assert "note" in ids1
 
     asyncio.run(_run())

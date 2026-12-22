@@ -102,15 +102,21 @@ class DshEngine(private val context: Context) {
                         var entry = tar.nextEntry
                         while (entry != null) {
                             val name = entry.name.trimStart('/').trimEnd('/')
-                            if (name.isNotEmpty() && !name.contains("..")) {
+                            val parts = name.split('/')
+                            if (name.isNotEmpty() && !name.contains("..") && !name.contains('\\')) {
                                 val out = File(root, name)
-                                if (!out.canonicalPath.startsWith(root.path)) throw IllegalStateException("unsafe tar entry: $name")
+                                val canonicalRoot = root.path + File.separator
+                                if (!out.canonicalPath.startsWith(canonicalRoot)) throw IllegalStateException("unsafe tar entry: $name")
                                 when {
                                     entry.isDirectory -> out.mkdirs()
                                     entry.isSymbolicLink -> {
+                                        val link = entry.linkName
+                                        if (link.startsWith('/') || link.contains("..") || link.contains('\\')) {
+                                            throw IllegalStateException("unsafe symlink: $name -> $link")
+                                        }
                                         out.parentFile?.mkdirs()
                                         runCatching { Files.deleteIfExists(out.toPath()) }
-                                        Files.createSymbolicLink(out.toPath(), File(entry.linkName).toPath())
+                                        Files.createSymbolicLink(out.toPath(), File(link).toPath())
                                     }
                                     entry.isFile -> {
                                         out.parentFile?.mkdirs()

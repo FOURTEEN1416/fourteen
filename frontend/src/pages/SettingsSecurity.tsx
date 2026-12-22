@@ -14,7 +14,7 @@ export default function SettingsSecurity() {
         if (!cancelled) setGuardOn(Boolean(res.data?.mode === 'guard'))
       })
       .catch(() => {
-        if (!cancelled) setError('无法读取尺度设置')
+        if (!cancelled) setError('无法读取未成年人守护设置')
       })
     return () => { cancelled = true }
   }, [])
@@ -41,7 +41,7 @@ export default function SettingsSecurity() {
   return (
     <div className="space-y-6">
       <section>
-        <h3 className="mb-3 text-sm font-semibold text-gray-700">角色扮演尺度</h3>
+        <h3 className="mb-3 text-sm font-semibold text-gray-700">未成年人守护模式</h3>
         <div className="rounded-xl border border-gray-200/60 bg-white/60 p-5 space-y-4">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1">

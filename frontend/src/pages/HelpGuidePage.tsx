@@ -88,8 +88,8 @@ const GUIDE_ITEMS: GuideItem[] = [
   },
   {
     to: '/settings/security',
-    title: '角色扮演 · 尺度分支',
-    desc: '默认完整真人沉浸；开启「未成年人守护模式」后角色第一人称在场并守住内容边界。',
+    title: '角色扮演 · 未成年人守护模式',
+    desc: '默认完整真人陪伴模式；开启「未成年人守护模式」后角色第一人称在场并守住内容边界。',
   },
   {
     to: '/settings/logs',

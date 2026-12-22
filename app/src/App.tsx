@@ -23,6 +23,7 @@ import {
   authenticateBiometric,
   biometricAvailable,
   isLockEnabled,
+  lockGateView,
   verifyPin,
 } from './lib/appLock';
 import { useDynamicFontScale } from './lib/a11y';
@@ -146,7 +147,12 @@ function LockGate({ status, children }: { status: SessionStatus; children: React
   const backgroundAtRef = useRef(0);
 
   useEffect(() => {
-    if (status !== 'ready') return;
+    if (status !== 'ready') {
+      // 登录 / 协议 / 启动阶段不经过应用锁：否则 checking 空 View 会挡住登录页。
+      unlockedRef.current = true;
+      setPhase('unlocked');
+      return;
+    }
     let cancelled = false;
     void (async () => {
       const enabled = await isLockEnabled();
@@ -215,11 +221,12 @@ function LockGate({ status, children }: { status: SessionStatus; children: React
     }
   };
 
-  if (phase === 'checking') {
+  const gate = lockGateView(status, phase);
+  if (gate === 'checking') {
     return <View style={[styles.root, { backgroundColor: theme.bg }]} />;
   }
 
-  if (phase === 'locked') {
+  if (gate === 'locked') {
     return (
       <View style={[styles.root, styles.lockWrap, { backgroundColor: theme.bg }]}>
         <Text style={[type.body, { color: theme.text, marginBottom: 8 }]}>请解锁「唯一的你」</Text>

@@ -85,12 +85,15 @@ def _kernel_mirror(uid: int, cid: str, plugin_id: str, enabled: bool) -> None:
         kernel.set_enabled(uid, cid, plugin_id, enabled)
 
 
-def _require_plugin(plugin_id: str) -> None:
+def _require_plugin(plugin_id: str, user_id: int | None = None) -> None:
     registry = module_registry.get_registry()
     from plugin_kernel import get_kernel
 
     kernel = get_kernel()
-    if registry.by_id(plugin_id) is None and plugin_id not in kernel._descriptors:  # noqa: SLF001
+    if (
+        registry.by_id(plugin_id, user_id=user_id) is None
+        and plugin_id not in kernel._descriptors  # noqa: SLF001
+    ):
         raise AppError(ERR_MODULE, "这个插件还没装上", status_code=404)
 
 
@@ -133,7 +136,7 @@ async def list_plugins(user: User = Depends(deps.current_user)) -> dict[str, Any
 
     kernel = get_kernel()
     for k in kernel.list_plugins(int(user.id), deps.active_character_id()):
-        if k["id"] in merged:
+        if k["id"] in merged or registry.is_hidden(k["id"], int(user.id)):
             continue
         merged[k["id"]] = {
             "id": k["id"],
@@ -173,6 +176,7 @@ async def install_plugin(
             install_type=body.install_type,
             source="market",
             config=body.config or None,
+            user_id=int(user.id),
         )
     except ValueError as exc:
         raise AppError(ERR_INPUT, str(exc), status_code=400) from exc
@@ -188,9 +192,9 @@ async def enable_plugin(
     plugin_id: str,
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
-    _require_plugin(plugin_id)
+    _require_plugin(plugin_id, int(user.id))
     registry = module_registry.get_registry()
-    if registry.by_id(plugin_id) is not None:
+    if registry.by_id(plugin_id, user_id=int(user.id)) is not None:
         module_registry.set_enabled(plugin_id, True, user_id=int(user.id))
     _kernel_mirror(int(user.id), deps.active_character_id(), plugin_id, True)
     service_registry.get_service_registry().fire("on_enable", plugin_id)
@@ -203,9 +207,9 @@ async def disable_plugin(
     plugin_id: str,
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
-    _require_plugin(plugin_id)
+    _require_plugin(plugin_id, int(user.id))
     registry = module_registry.get_registry()
-    if registry.by_id(plugin_id) is not None:
+    if registry.by_id(plugin_id, user_id=int(user.id)) is not None:
         module_registry.set_enabled(plugin_id, False, user_id=int(user.id))
     _kernel_mirror(int(user.id), deps.active_character_id(), plugin_id, False)
     service_registry.get_service_registry().fire("on_disable", plugin_id)
@@ -218,14 +222,15 @@ async def uninstall_plugin(
     plugin_id: str,
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
-    _require_plugin(plugin_id)
+    _require_plugin(plugin_id, int(user.id))
+    uid = int(user.id)
     registry = module_registry.get_registry()
-    if registry.by_id(plugin_id) is not None:
-        module_registry.uninstall(plugin_id)
-    svc = service_registry.get_service_registry()
-    svc.fire("on_uninstall", plugin_id)
-    svc.cleanup(plugin_id)
-    _audit(int(user.id), plugin_id, "plugin.uninstall")
+    if registry.by_id(plugin_id, user_id=uid) is not None:
+        module_registry.uninstall(plugin_id, user_id=uid)
+    else:
+        module_registry.hide_plugin(plugin_id, uid)
+        _kernel_mirror(uid, deps.active_character_id(), plugin_id, False)
+    _audit(uid, plugin_id, "plugin.uninstall")
     return {"ok": True, "id": plugin_id, "uninstalled": True}
 
 
@@ -235,9 +240,9 @@ async def update_plugin_config(
     body: ConfigBody,
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
-    _require_plugin(plugin_id)
+    _require_plugin(plugin_id, int(user.id))
     registry = module_registry.get_registry()
-    if registry.by_id(plugin_id) is None:
+    if registry.by_id(plugin_id, user_id=int(user.id)) is None:
         raise AppError(ERR_MODULE, "这个插件还没装上", status_code=404)
     config = module_registry.update_config(plugin_id, body.config, user_id=int(user.id))
     service_registry.get_service_registry().fire("on_config_change", plugin_id)

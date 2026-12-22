@@ -60,7 +60,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
   const version = Constants.expoConfig?.version ?? '—';
   const serverUrl = getBaseUrl().replace(/^https?:\/\//, '');
   // 字段沿用旧 `roleplay_mode`：guard / 旧 off = 守护开启；unguarded / 旧 on = 完整模式（默认）。
-  // 这里的开关只表达「未成年人守护模式」，不出现成人 / 酒馆 / 无护栏字样。
+  // 设置页仅暴露单一「未成年人守护模式」保护开关。
   const guardian = settings.roleplay_mode === 'guard' || settings.roleplay_mode === 'off';
 
   const confirmLogout = () => {

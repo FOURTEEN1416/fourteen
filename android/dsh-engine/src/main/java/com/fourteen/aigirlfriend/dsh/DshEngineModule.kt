@@ -31,8 +31,10 @@ class DshEngineModule(
 
     override fun getName(): String = "DshEngine"
 
-    private fun bg(code: String, p: Promise, block: () -> Unit) = thread(name = "dsh-bg") {
-        runCatching(block).onFailure { p.reject(code, it.message, it) }
+    private fun bg(code: String, p: Promise, block: () -> Unit) {
+        thread(name = "dsh-bg") {
+            runCatching(block).onFailure { p.reject(code, it.message, it) }
+        }
     }
 
     private fun ready(p: Promise): Boolean {
@@ -43,20 +45,22 @@ class DshEngineModule(
     }
 
     @ReactMethod
-    fun start(p: Promise) = bg("START_FAILED", p) { p.resolve(engine.start().toMap()) }
+    fun start(p: Promise): Unit { bg("START_FAILED", p) { p.resolve(engine.start().toMap()) } }
 
     @ReactMethod
-    fun stop(p: Promise) = bg("STOP_FAILED", p) { p.resolve(engine.stop().toMap()) }
+    fun stop(p: Promise): Unit { bg("STOP_FAILED", p) { p.resolve(engine.stop().toMap()) } }
 
     @ReactMethod
-    fun status(p: Promise) = bg("STATUS_FAILED", p) { p.resolve(engine.status().toMap()) }
+    fun status(p: Promise): Unit { bg("STATUS_FAILED", p) { p.resolve(engine.status().toMap()) } }
 
     @ReactMethod
-    fun installRuntime(p: Promise) = bg("INSTALL_FAILED", p) {
-        val map = Arguments.createMap()
-        map.putBoolean("ok", engine.installRuntime())
-        map.putString("reason", engine.status().reason)
-        p.resolve(map)
+    fun installRuntime(p: Promise): Unit {
+        bg("INSTALL_FAILED", p) {
+            val map = Arguments.createMap()
+            map.putBoolean("ok", engine.installRuntime())
+            map.putString("reason", engine.status().reason)
+            p.resolve(map)
+        }
     }
 
     @ReactMethod
@@ -174,11 +178,17 @@ class DshEngineModule(
 
     // ---- 设备 ----
 
-    @ReactMethod fun screen(p: Promise) = p.resolve(device.screen().toMap())
-    @ReactMethod fun tap(x: Double, y: Double, p: Promise) = p.resolve(device.tap(x.toFloat(), y.toFloat()).toMap())
-    @ReactMethod fun type(text: String, p: Promise) = p.resolve(device.type(text).toMap())
-    @ReactMethod fun back(p: Promise) = p.resolve(device.back().toMap())
-    @ReactMethod fun openApp(packageName: String, p: Promise) = p.resolve(device.openApp(packageName).toMap())
+    @ReactMethod fun screen(p: Promise): Unit { bg("DEVICE_FAILED", p) { p.resolve(device.screen().toMap()) } }
+    @ReactMethod fun tap(x: Double, y: Double, p: Promise): Unit {
+        bg("DEVICE_FAILED", p) { p.resolve(device.tap(x.toFloat(), y.toFloat()).toMap()) }
+    }
+    @ReactMethod fun type(text: String, p: Promise): Unit {
+        bg("DEVICE_FAILED", p) { p.resolve(device.type(text).toMap()) }
+    }
+    @ReactMethod fun back(p: Promise): Unit { bg("DEVICE_FAILED", p) { p.resolve(device.back().toMap()) } }
+    @ReactMethod fun openApp(packageName: String, p: Promise): Unit {
+        bg("DEVICE_FAILED", p) { p.resolve(device.openApp(packageName).toMap()) }
+    }
 
     // ---- 映射 ----
 

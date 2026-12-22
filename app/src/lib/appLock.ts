@@ -138,3 +138,18 @@ export async function authenticateBiometric(): Promise<BiometricResult> {
     return { status: 'failed', reason: err instanceof Error ? err.message : '生物识别不可用' };
   }
 }
+
+export type LockGatePhase = 'checking' | 'locked' | 'unlocked';
+export type LockGateView = 'content' | 'checking' | 'locked';
+
+/**
+ * 应用锁门的渲染决策（纯函数）。
+ * 只有 ready 态才经过应用锁；boot/login/consent 态必须直接放行内容，
+ * 否则 checking 空 View 会把登录页挡成空白页。
+ */
+export function lockGateView(status: string, phase: LockGatePhase): LockGateView {
+  if (status !== 'ready') return 'content';
+  if (phase === 'checking') return 'checking';
+  if (phase === 'locked') return 'locked';
+  return 'content';
+}

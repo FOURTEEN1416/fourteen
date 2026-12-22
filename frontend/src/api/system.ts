@@ -184,7 +184,7 @@ export function psychLiwc(characterId?: string) {
   return client.get('/psych/liwc', { params: { character_id: characterId } })
 }
 
-// ── Roleplay（尺度分支：guard 未成年人守护 / unguarded 完整真人沉浸）──
+// ── Roleplay（未成年人守护模式：guard 开启 / unguarded 默认完整模式）──
 
 export function roleplayConfig() { return client.get('/roleplay/config') }
 export function saveRoleplayConfig(guardOn: boolean) {

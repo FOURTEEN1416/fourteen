@@ -36,10 +36,17 @@ class DshDeviceControl(private val engine: DshEngine) {
     fun tap(x: Float, y: Float): DeviceActionResult {
         val svc = service() ?: return noA11y()
         return try {
-            val cb = object : kotlin.jvm.functions.Function1<Boolean, Unit> { override fun invoke(p1: Boolean) {} }
+            val latch = java.util.concurrent.CountDownLatch(1)
+            val result = java.util.concurrent.atomic.AtomicBoolean(false)
+            val cb = object : kotlin.jvm.functions.Function1<Boolean, Unit> {
+                override fun invoke(p1: Boolean) { result.set(p1); latch.countDown() }
+            }
             svc.javaClass.getMethod("tapAt", Float::class.javaPrimitiveType, Float::class.javaPrimitiveType,
                 kotlin.jvm.functions.Function1::class.java).invoke(svc, x, y, cb)
-            DeviceActionResult(true, null, mapOf("x" to x, "y" to y))
+            val completed = latch.await(1200, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val ok = completed && result.get()
+            DeviceActionResult(ok, if (ok) null else if (completed) "tap_failed" else "tap_timeout",
+                mapOf("x" to x, "y" to y))
         } catch (e: Throwable) { DeviceActionResult(false, e.message ?: "tap_failed") }
     }
 

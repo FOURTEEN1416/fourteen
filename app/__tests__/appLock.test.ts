@@ -31,6 +31,7 @@ import {
   hasPin,
   isLockEnabled,
   isValidPin,
+  lockGateView,
   sanitizePinInput,
   setupPin,
   validatePinPair,
@@ -142,5 +143,20 @@ describe('authenticateBiometric 结构化结果', () => {
   it('能力不可用 → unavailable，不绕开', async () => {
     mockedHasHardware.mockResolvedValue(false);
     await expect(authenticateBiometric()).resolves.toEqual({ status: 'unavailable' });
+  });
+});
+
+describe('lockGateView 应用锁门决策', () => {
+  it('boot / login / consent / offline 不经过应用锁，直接放行内容', () => {
+    for (const status of ['boot', 'login', 'consent', 'offline']) {
+      expect(lockGateView(status, 'checking')).toBe('content');
+      expect(lockGateView(status, 'locked')).toBe('content');
+    }
+  });
+
+  it('ready 态才显示 checking / locked，unlocked 放行', () => {
+    expect(lockGateView('ready', 'checking')).toBe('checking');
+    expect(lockGateView('ready', 'locked')).toBe('locked');
+    expect(lockGateView('ready', 'unlocked')).toBe('content');
   });
 });
