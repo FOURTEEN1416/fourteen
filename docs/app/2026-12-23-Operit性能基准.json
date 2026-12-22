@@ -1,0 +1,82 @@
+{
+  "dataset": {
+    "nodes": 2000,
+    "edges": 10000,
+    "episodes": 1000
+  },
+  "reps": {
+    "search": 300,
+    "add_text": 200,
+    "stats": 500
+  },
+  "search": {
+    "baseline": {
+      "reps": 900,
+      "p50_ms": 21.244,
+      "mean_ms": 21.376,
+      "min_ms": 19.235,
+      "max_ms": 30.362
+    },
+    "optimized": {
+      "reps": 900,
+      "p50_ms": 0.075,
+      "mean_ms": 0.062,
+      "min_ms": 0.03,
+      "max_ms": 0.504
+    },
+    "speedup": {
+      "mean_x": 344.77,
+      "p50_x": 283.25,
+      "min_x": 641.17
+    }
+  },
+  "add_text": {
+    "baseline": {
+      "reps": 600,
+      "p50_ms": 18.331,
+      "mean_ms": 18.394,
+      "min_ms": 14.509,
+      "max_ms": 39.549
+    },
+    "optimized": {
+      "reps": 600,
+      "p50_ms": 2.91,
+      "mean_ms": 2.849,
+      "min_ms": 0.912,
+      "max_ms": 28.596
+    },
+    "speedup": {
+      "mean_x": 6.46,
+      "p50_x": 6.3,
+      "min_x": 15.91
+    }
+  },
+  "stats": {
+    "baseline": {
+      "reps": 1500,
+      "p50_ms": 4.431,
+      "mean_ms": 4.467,
+      "min_ms": 3.22,
+      "max_ms": 21.341
+    },
+    "optimized": {
+      "reps": 1500,
+      "p50_ms": 0.583,
+      "mean_ms": 0.59,
+      "min_ms": 0.358,
+      "max_ms": 7.395
+    },
+    "speedup": {
+      "mean_x": 7.57,
+      "p50_x": 7.6,
+      "min_x": 8.99
+    }
+  },
+  "isolated_search": {
+    "baseline_ms": 21.227,
+    "optimized_ms": 0.021,
+    "speedup_x": 1010.8,
+    "latency_target_ms": 0.76,
+    "target_met": true
+  }
+}

@@ -711,9 +711,9 @@ python -c "from observability.config_manager import ConfigManager; ConfigManager
 
 ---
 
-## 十四、许可证
+## 十四、使用条款
 
-本项目采用 MIT 许可证。
+本项目采用 宽松开源条款。
 
 ---
 

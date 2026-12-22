@@ -3,7 +3,6 @@ name = "agf-scorer"
 version = "0.1.0"
 edition = "2021"
 description = "BM25 scoring sidecar for the ai-girlfriend knowledge retriever"
-license = "MIT"
 
 [[bin]]
 name = "agf-scorer"

@@ -7,18 +7,19 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
+import com.facebook.react.modules.core.DeviceEventManagerModule
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.thread
 
 /**
- * RN 原生模块 `DshEngine`：DSH 引擎宿主桥。
- *
- * 接口对齐施工指南 §5.2 / §5.3：
- * - 生命周期：start / stop / status / installRuntime
- * - 任务桥：submit(task) → {taskId}；approve(sessionId, approvalId, decision)；cancel(sessionId)
- * - 事件：SSE 事件经 `dsh-engine-events` 事件通道下发（delta / tool / approval / done / error），
- *   JS 侧用 NativeDeviceEventEmitter 订阅，事件体含 `taskId` / `type` / `payload`。
- * - 设备：screen / tap / type / back / openApp
- *
- * 骨架诚实约束：引擎未 READY 或桥接未接线时，Promise 以结构化错误 reject，不伪造成功结果。
+ * RN 原生模块 `DshEngine`：start/stop/status/installRuntime；任务 submit/approve/cancel；
+ * 事件 `dsh-engine-events` 携带 {taskId, type, payloadJson, approvalId?}。
  */
 class DshEngineModule(
     private val reactContext: ReactApplicationContext
@@ -26,107 +27,180 @@ class DshEngineModule(
 
     private val engine = DshEngine(reactContext)
     private val device = DshDeviceControl(engine)
+    private val streams = ConcurrentHashMap<String, Boolean>()
 
     override fun getName(): String = "DshEngine"
 
-    // ---- 生命周期 ----
-
-    @ReactMethod
-    fun start(promise: Promise) = promise.resolve(engine.start().toWritableMap())
-
-    @ReactMethod
-    fun stop(promise: Promise) = promise.resolve(engine.stop().toWritableMap())
-
-    @ReactMethod
-    fun status(promise: Promise) = promise.resolve(engine.status().toWritableMap())
-
-    @ReactMethod
-    fun installRuntime(promise: Promise) {
-        val installed = engine.installRuntime()
-        promise.resolve(Arguments.createMap().apply { putBoolean("ok", installed) })
+    private fun bg(code: String, p: Promise, block: () -> Unit) = thread(name = "dsh-bg") {
+        runCatching(block).onFailure { p.reject(code, it.message, it) }
     }
 
-    // ---- 任务桥 ----
+    private fun ready(p: Promise): Boolean {
+        val s = engine.status()
+        if (s.state == "ready") return true
+        p.reject("ENGINE_NOT_READY", s.reason ?: "engine not ready")
+        return false
+    }
 
-    /** 提交任务：`options` 含 sessionId / text / attachments? / profile?。 */
+    @ReactMethod
+    fun start(p: Promise) = bg("START_FAILED", p) { p.resolve(engine.start().toMap()) }
+
+    @ReactMethod
+    fun stop(p: Promise) = bg("STOP_FAILED", p) { p.resolve(engine.stop().toMap()) }
+
+    @ReactMethod
+    fun status(p: Promise) = bg("STATUS_FAILED", p) { p.resolve(engine.status().toMap()) }
+
+    @ReactMethod
+    fun installRuntime(p: Promise) = bg("INSTALL_FAILED", p) {
+        val map = Arguments.createMap()
+        map.putBoolean("ok", engine.installRuntime())
+        map.putString("reason", engine.status().reason)
+        p.resolve(map)
+    }
+
     @ReactMethod
     fun submit(options: ReadableMap, promise: Promise) {
-        val status = engine.status()
-        if (status.state != "ready") {
-            promise.reject("ENGINE_NOT_READY", status.reason ?: "engine not ready")
+        if (!ready(promise)) return
+        val sessionId = if (options.hasKey("sessionId")) options.getString("sessionId") ?: "" else ""
+        val text = if (options.hasKey("text")) options.getString("text") ?: "" else ""
+        if (sessionId.isBlank() || text.isBlank()) {
+            promise.reject("BAD_ARGS", "sessionId and text required")
             return
         }
-        // 骨架：HTTP 提交到 {endpoint}/aiy/task；runtime 桥接就绪后实现。
-        promise.reject("NOT_IMPLEMENTED", "submit: runtime bridge not wired")
+        bg("SUBMIT_FAILED", promise) {
+            val body = JSONObject().put("session_id", sessionId).put("text", text).toString()
+            val result = postJson("/aiy/task", body)
+            startEventStream(sessionId)
+            promise.resolve(Arguments.createMap().apply {
+                putString("taskId", result.optString("task_id", sessionId))
+                putString("state", result.optString("state", "running"))
+            })
+        }
     }
 
     @ReactMethod
     fun approve(sessionId: String?, approvalId: String?, decision: String?, promise: Promise) {
-        rejectUnlessReady(promise)
+        if (sessionId.isNullOrBlank() || approvalId.isNullOrBlank()) {
+            promise.reject("BAD_ARGS", "sessionId and approvalId required")
+            return
+        }
+        if (!ready(promise)) return
+        bg("APPROVE_FAILED", promise) {
+            val body = JSONObject().put("session_id", sessionId).put("approval_id", approvalId)
+                .put("decision", decision ?: "reject").toString()
+            val result = postJson("/aiy/approve", body)
+            promise.resolve(Arguments.createMap().apply {
+                putBoolean("ok", result.optBoolean("ok", true))
+                putString("decision", result.optString("decision", decision ?: "reject"))
+            })
+        }
     }
 
     @ReactMethod
     fun cancel(sessionId: String?, promise: Promise) {
-        rejectUnlessReady(promise)
+        if (sessionId.isNullOrBlank()) {
+            promise.reject("BAD_ARGS", "sessionId required")
+            return
+        }
+        if (!ready(promise)) return
+        bg("CANCEL_FAILED", promise) {
+            val result = postJson("/aiy/cancel", JSONObject().put("session_id", sessionId).toString())
+            promise.resolve(Arguments.createMap().apply {
+                putBoolean("ok", result.optBoolean("ok", true))
+                putString("state", result.optString("state", "cancelled"))
+            })
+        }
     }
 
-    private fun rejectUnlessReady(promise: Promise) {
-        val status = engine.status()
-        if (status.state != "ready") {
-            promise.reject("ENGINE_NOT_READY", status.reason ?: "engine not ready")
-        } else {
-            promise.reject("NOT_IMPLEMENTED", "runtime bridge not wired")
+    private fun startEventStream(sessionId: String) {
+        if (streams.putIfAbsent(sessionId, true) != null) return
+        thread(name = "dsh-sse-$sessionId") {
+            var conn: HttpURLConnection? = null
+            try {
+                val url = URL("http://127.0.0.1:3080/aiy/events?session_id=${URLEncoder.encode(sessionId, "UTF-8")}")
+                conn = url.openConnection() as HttpURLConnection
+                conn.setRequestProperty("Authorization", "Bearer ${engine.token}")
+                conn.setRequestProperty("Accept", "text/event-stream")
+                conn.connectTimeout = 3000; conn.readTimeout = 0
+                BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
+                    var eventName = "message"; val data = StringBuilder()
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        when {
+                            line.startsWith("event:") -> eventName = line.substringAfter(":").trim()
+                            line.startsWith("data:") -> data.appendLine(line.substringAfter(":").trim())
+                            line.isBlank() -> {
+                                if (data.isNotEmpty()) {
+                                    emitEvent(sessionId, eventName, data.toString().trimEnd())
+                                    data.setLength(0); eventName = "message"
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                emitEvent(sessionId, "error", JSONObject()
+                    .put("code", "STREAM_CLOSED").put("message", e.message ?: "stream closed").toString())
+            } finally { conn?.disconnect(); streams.remove(sessionId) }
         }
+    }
+
+    private fun emitEvent(sessionId: String, type: String, payloadJson: String) {
+        val map = Arguments.createMap().apply {
+            putString("taskId", sessionId); putString("type", type); putString("payloadJson", payloadJson)
+            runCatching { JSONObject(payloadJson).optString("approval_id", "") }
+                .getOrNull()?.takeIf { it.isNotBlank() }?.let { putString("approvalId", it) }
+        }
+        reactContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(EVENT_NAME, map)
+    }
+
+    private fun postJson(path: String, body: String): JSONObject {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = URL("http://127.0.0.1:3080$path").openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"; conn.doOutput = true
+            conn.connectTimeout = 3000; conn.readTimeout = 5000
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            conn.setRequestProperty("Authorization", "Bearer ${engine.token}")
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw RuntimeException("HTTP $code: $text")
+            return if (text.isBlank()) JSONObject() else JSONObject(text)
+        } finally { conn?.disconnect() }
     }
 
     // ---- 设备 ----
 
-    @ReactMethod
-    fun screen(promise: Promise) = promise.resolve(device.screen().toWritableMap())
-
-    @ReactMethod
-    fun tap(x: Double, y: Double, promise: Promise) {
-        promise.resolve(device.tap(x.toFloat(), y.toFloat()).toWritableMap())
-    }
-
-    @ReactMethod
-    fun type(text: String, promise: Promise) {
-        promise.resolve(device.type(text).toWritableMap())
-    }
-
-    @ReactMethod
-    fun back(promise: Promise) = promise.resolve(device.back().toWritableMap())
-
-    @ReactMethod
-    fun openApp(packageName: String, promise: Promise) {
-        promise.resolve(device.openApp(packageName).toWritableMap())
-    }
+    @ReactMethod fun screen(p: Promise) = p.resolve(device.screen().toMap())
+    @ReactMethod fun tap(x: Double, y: Double, p: Promise) = p.resolve(device.tap(x.toFloat(), y.toFloat()).toMap())
+    @ReactMethod fun type(text: String, p: Promise) = p.resolve(device.type(text).toMap())
+    @ReactMethod fun back(p: Promise) = p.resolve(device.back().toMap())
+    @ReactMethod fun openApp(packageName: String, p: Promise) = p.resolve(device.openApp(packageName).toMap())
 
     // ---- 映射 ----
 
-    private fun DshEngineStatus.toWritableMap(): WritableMap = Arguments.createMap().apply {
-        putString("state", state)
-        putString("endpoint", endpoint)
+    private fun DshEngineStatus.toMap(): WritableMap = Arguments.createMap().apply {
+        putString("state", state); putString("endpoint", endpoint)
         putBoolean("runtimeInstalled", runtimeInstalled)
-        putString("reason", reason)
-        putString("version", version)
+        putString("reason", reason); putString("version", version)
     }
 
-    private fun DeviceActionResult.toWritableMap(): WritableMap = Arguments.createMap().apply {
-        putBoolean("ok", ok)
-        putString("error", error)
-        val detailMap = Arguments.createMap()
-        detail.forEach { (k, v) ->
+    private fun DeviceActionResult.toMap(): WritableMap = Arguments.createMap().apply {
+        putBoolean("ok", ok); putString("error", error)
+        val detail = Arguments.createMap()
+        this@toMap.detail.forEach { (k, v) ->
             when (v) {
-                null -> detailMap.putNull(k)
-                is Boolean -> detailMap.putBoolean(k, v)
-                is Double -> detailMap.putDouble(k, v)
-                is Int -> detailMap.putInt(k, v)
-                is String -> detailMap.putString(k, v)
-                else -> detailMap.putString(k, v.toString())
+                null -> detail.putNull(k)
+                is Boolean -> detail.putBoolean(k, v)
+                is Number -> detail.putDouble(k, v.toDouble())
+                is String -> detail.putString(k, v)
+                else -> detail.putString(k, v.toString())
             }
         }
-        putMap("detail", detailMap)
+        putMap("detail", detail)
     }
 
     companion object {

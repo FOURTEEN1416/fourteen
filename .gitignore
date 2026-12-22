@@ -183,3 +183,9 @@ backups/
 
 # Rust sidecar 生产二进制（服务器构建产物，不入库）
 rust/bin/
+
+# 2.1.0 构建产物与运行态（不入 git）
+build/
+config/plugins/.state*.json
+android/dsh-engine/src/main/assets/dsh-runtime/
+

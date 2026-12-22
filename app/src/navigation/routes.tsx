@@ -58,6 +58,7 @@ import DataExportScreen from '../features/settings/DataExportScreen';
 import DevicesScreen from '../features/settings/DevicesScreen';
 import AppLockScreen from '../features/settings/AppLockScreen';
 import DeviceSenseScreen from '../features/settings/DeviceSenseScreen';
+import DshEngineScreen from '../features/settings/DshEngineScreen';
 import AiSettingsScreen from '../features/settings/AiSettingsScreen';
 import VoiceProviderScreen from '../features/settings/VoiceProviderScreen';
 import DiagnosticsScreen from '../features/settings/DiagnosticsScreen';
@@ -143,6 +144,7 @@ export type RootStackParamList = {
   SettingsAppLock: undefined;
   // /settings/device-sense（设备感知：电量 / 位置城市 / 应用使用摘要）
   DeviceSense: undefined;
+  DshEngine: undefined;
   // /settings/ai、/settings/voice-ai、/settings/diagnostics、/settings/feedback、/settings/about
   SettingsAi: undefined;
   SettingsVoiceAi: undefined;
@@ -455,6 +457,7 @@ const SettingsExportRoute = makeBackRoute(DataExportScreen);
 const SettingsDevicesRoute = makeBackRoute(DevicesScreen);
 const SettingsAppLockRoute = makeBackRoute(AppLockScreen);
 const DeviceSenseRoute = makeBackRoute(DeviceSenseScreen);
+const DshEngineRoute = makeBackRoute(DshEngineScreen);
 const SettingsAiRoute = makeBackRoute(AiSettingsScreen);
 const SettingsVoiceAiRoute = makeBackRoute(VoiceProviderScreen);
 const SettingsDiagnosticsRoute = makeBackRoute(DiagnosticsScreen);
@@ -580,6 +583,7 @@ const linking: LinkingOptions<RootStackParamList> = {
       SettingsDevices: 'settings/account/devices',
       SettingsAppLock: 'settings/app-lock',
       DeviceSense: 'settings/device-sense',
+      DshEngine: 'settings/dsh-engine',
       SettingsAi: 'settings/ai',
       SettingsVoiceAi: 'settings/voice-ai',
       SettingsDiagnostics: 'settings/diagnostics',
@@ -710,6 +714,7 @@ export function Routes({ status }: { status: SessionStatus }) {
             <Stack.Screen name="SettingsDevices" component={SettingsDevicesRoute} />
             <Stack.Screen name="SettingsAppLock" component={SettingsAppLockRoute} />
             <Stack.Screen name="DeviceSense" component={DeviceSenseRoute} />
+            <Stack.Screen name="DshEngine" component={DshEngineRoute} />
             <Stack.Screen name="SettingsAi" component={SettingsAiRoute} />
             <Stack.Screen name="SettingsVoiceAi" component={SettingsVoiceAiRoute} />
             <Stack.Screen name="SettingsDiagnostics" component={SettingsDiagnosticsRoute} />

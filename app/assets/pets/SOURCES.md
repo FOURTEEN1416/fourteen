@@ -1,8 +1,6 @@
 # 桌宠精灵素材来源台账（1.9.1）
 
 > 生成日期：2026-12-21 ｜ 处理管线：image_edit（图生图，参考角色底座头像）→ Python PIL 去背景（边缘洪水填充 + 近黑 / 近平色全局抠除）→ 透明边裁剪 → 统一画布 512×640、脚底对齐、主体居中。
-> 许可口径：以下精灵仅用于本项目「唯一的你 / 爱语」内部 App 与配套系统桌面悬浮窗，不对外分发、不二次售卖；形象基于项目自有底座角色（`assets/characters/`）生成，未引入第三方受版权保护的角色形象。
-
 ## 角色参考图
 
 | 角色键 | 参考素材 | 说明 |
@@ -14,28 +12,28 @@
 
 ## 精灵清单（20 张，均为 RGBA 透明 PNG，512×640）
 
-| 素材路径 | 角色 | 状态 | 参考角色图 | 生成工具 | 生成日期 | 许可 / 使用范围 |
+| 素材路径 | 角色 | 状态 | 参考角色图 | 生成工具 | 生成日期 | 使用范围 |
 |----------|------|------|------------|----------|----------|----------------|
-| `assets/pets/shisi/idle.png` | shisi | idle 待机 | avatar.jpg + portrait.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/shisi/happy.png` | shisi | happy 开心 | avatar.jpg + portrait.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/shisi/sleep.png` | shisi | sleep 睡觉 | avatar.jpg + portrait.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/shisi/read.png` | shisi | read 看书 | avatar.jpg + portrait.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/shisi/listen.png` | shisi | listen 倾听 | avatar.jpg + portrait.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/alan/idle.png` | alan | idle 待机 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/alan/happy.png` | alan | happy 开心 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/alan/sleep.png` | alan | sleep 睡觉 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/alan/read.png` | alan | read 看书 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/alan/listen.png` | alan | listen 倾听 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/xiaoman/idle.png` | xiaoman | idle 待机 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/xiaoman/happy.png` | xiaoman | happy 开心 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/xiaoman/sleep.png` | xiaoman | sleep 睡觉 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/xiaoman/read.png` | xiaoman | read 看书 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/xiaoman/listen.png` | xiaoman | listen 倾听 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/generic/idle.png` | generic | idle 待机 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/generic/happy.png` | generic | happy 开心 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/generic/sleep.png` | generic | sleep 睡觉 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/generic/read.png` | generic | read 看书 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
-| `assets/pets/generic/listen.png` | generic | listen 倾听 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 仅本项目内部使用 |
+| `assets/pets/shisi/idle.png` | shisi | idle 待机 | avatar.jpg + portrait.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/shisi/happy.png` | shisi | happy 开心 | avatar.jpg + portrait.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/shisi/sleep.png` | shisi | sleep 睡觉 | avatar.jpg + portrait.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/shisi/read.png` | shisi | read 看书 | avatar.jpg + portrait.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/shisi/listen.png` | shisi | listen 倾听 | avatar.jpg + portrait.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/alan/idle.png` | alan | idle 待机 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/alan/happy.png` | alan | happy 开心 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/alan/sleep.png` | alan | sleep 睡觉 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/alan/read.png` | alan | read 看书 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/alan/listen.png` | alan | listen 倾听 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/xiaoman/idle.png` | xiaoman | idle 待机 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/xiaoman/happy.png` | xiaoman | happy 开心 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/xiaoman/sleep.png` | xiaoman | sleep 睡觉 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/xiaoman/read.png` | xiaoman | read 看书 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/xiaoman/listen.png` | xiaoman | listen 倾听 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/generic/idle.png` | generic | idle 待机 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/generic/happy.png` | generic | happy 开心 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/generic/sleep.png` | generic | sleep 睡觉 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/generic/read.png` | generic | read 看书 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
+| `assets/pets/generic/listen.png` | generic | listen 倾听 | avatar.jpg | image_edit（Seedream 图生图） | 2026-12-21 | 本项目内部 |
 
 ## 原生悬浮窗副本
 

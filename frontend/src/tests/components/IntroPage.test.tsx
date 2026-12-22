@@ -38,9 +38,9 @@ describe('IntroPage', () => {
     expect(screen.getAllByText(/无需邀请码/).length).toBeGreaterThanOrEqual(1)
   })
 
-  it('shows the MIT open-source badge with GitHub link', () => {
+  it('shows the free-use badge with GitHub link', () => {
     renderComponent()
-    expect(screen.getByText('完全免费开源 · MIT 许可证')).toBeDefined()
+    expect(screen.getByText('完全免费使用')).toBeDefined()
     const gh = screen.getByRole('link', { name: /GitHub 仓库/ })
     expect(gh.getAttribute('href')).toBe('https://github.com/FOURTEEN1416/fourteen')
   })

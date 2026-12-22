@@ -20,7 +20,6 @@
   <img src="https://img.shields.io/badge/Tailwind-4-38bdf8">
   <img src="https://img.shields.io/badge/Zustand-5-orange">
   <img src="https://img.shields.io/badge/Tests-291%20(FE)-brightgreen">
-  <img src="https://img.shields.io/badge/license-MIT-yellow">
 </p>
 
 微信扫码就能聊，控制台调角色和语音。基于 LLM 的智能情感陪伴系统。
@@ -238,11 +237,4 @@ cd frontend && npm run test:e2e   # Playwright E2E
 ```
 
 CI 会自动跑 lint / type / test / build（规则见 `.github/workflows/ci.yml`；原 `docs/architecture/fitness-functions.md` 已不存在）。
-
----
-
-## 许可证
-
-MIT
-
 

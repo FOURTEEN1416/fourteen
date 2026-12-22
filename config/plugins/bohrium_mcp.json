@@ -14,7 +14,6 @@
   "icon": "assets/icons/bohrium.png",
   "author": "本地",
   "version": "1.0.0",
-  "license": "以平台声明为准",
   "permissions": [],
   "install": {
     "type": "http_mcp"

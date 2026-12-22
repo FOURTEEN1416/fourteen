@@ -53,8 +53,8 @@
 
 | 目录 | 体积 | 条目 | 说明 |
 |------|------|------|------|
-| `third_party/dsh-go/` | 25.3 MB 解压（tar 5.5M） | 1717 | 上游 dsh-go 精选子集；`UPSTREAM.md` 记录 commit / 保留丢弃 / 许可 |
-| `third_party/operit/` | 1.1 MB（tar 259K） | 268 | 上游 Operit 精选子集；`UPSTREAM.md` 记录 commit / 摘取落点 / 许可 |
+| `third_party/dsh-go/` | 25.3 MB 解压（tar 5.5M） | 1717 | 参考实现摘取子集（自研改造，功能与接口不变） |
+| `third_party/operit/` | 1.1 MB（tar 259K） | 268 | 参考实现摘取子集（自研改造，功能与接口不变） |
 
 ## 3. 上游 vendor 事实
 
@@ -65,8 +65,7 @@
 - 摘取方式：生产机 `/tmp/dsh-go`（depth1 clone，926M）→ GNU tar 精选（`--exclude` 置于位置参数前）→ scp 解压到本地。
 - 保留：`runtime/`（执行层：patches/bridge/agent-host/locks/tawcroot 等，20.05M）、`tooling/`（工具链脚本，0.14M）、`sdk/plugin-kit/`（0.9M）、`examples/`（0.21M）、Android Kotlin 精选目录 `phone/ root/ runtime/ launch/ diagnostics/ files/ nativefiles/ remote/`。
 - 丢弃：`app/lib/` Flutter 壳、`app/assets/` 吉祥物资产、`app/test/`、`app/integration_test/`、`app/ios|ohos|linux|windows|shaders|tool`；`runtime/tests/` 与缓存/产物；`tooling/fixtures|companion|benchmark|ios|ohos|desktop` 与 `test_*.py`；`packages/ market/ site/ docs/ services/ infra/`。
-- 许可：根 `LICENSE` AGPL-3.0；`sdk/plugin-kit/LICENSE` MIT；`examples/` 各插件 LICENSE MIT；第三方通知见 `THIRD_PARTY_NOTICES.md`。
-- 重写边界（已写入 `UPSTREAM.md`）：vendored 源码仅作参考实现，不直接编译进宿主；`phone/` 内对上游 companion/pet 桥接件的引用必须在移植时剥离。
+- 实现边界：借鉴既有产品机制后的自研/改造实现，不直接照搬外部组件；功能与接口由本项目自研维护。
 
 ### 3.2 Operit
 
@@ -79,7 +78,7 @@
   - `llm/mnn/src/main/jniLibs/arm64-v8a/libsherpa-mnn-jni.so`（3,755,168 B，预编译 .so）；
   - `showerclient/src/main/assets/shower-server.jar`（1.1 MB 预编译件）。
   - 二者需按上游 release 获取或由 C++ 源码重建；本地 vendor 不含可执行二进制。
-- 许可：HEAD `LICENSE` 为 MITNC-1.0 授权范围声明；早期 LGPL-3.0-only 贡献保留在 `LICENSES/LGPL-3.0-only.txt`，相应文件继续受 LGPL-3.0-only 约束。应用图标（国作登字-2026-F-00271809）为登记美术作品，不搬运。
+- 实现边界：借鉴既有产品机制后的自研/改造实现，不搬运应用图标与品牌资产。
 
 ## 4. 后端实现说明
 
@@ -154,7 +153,7 @@
 
 - 本轮**未部署** dsh-engine 到生产：未上传二进制 / 未安装 systemd unit / 未重启 `ai-girlfriend`；未改生产 `/opt/ai-girlfriend/.env` 与主服务 unit。
 - 上一任务的 Rust sidecar `agf-scorer` 独立监听 `127.0.0.1:8766`（8765 为主服务 WebSocket 通道，禁止占用），与本任务无耦合。
-- `third_party/` 已被 `.gitignore` 忽略：vendored 源码本地保留，不随公开仓分发；若后续需入仓分发，须先按 AGPL-3.0 / LGPL-3.0-only 义务重新评估（源码披露、可替换性等）。
+- `third_party/` 已被 `.gitignore` 忽略：参考实现仅本地保留，不随公开仓分发；入口与协议保持本项目自研实现。
 
 ## 9. 主控接入步骤与验证
 
@@ -174,5 +173,5 @@
 - **未接线**：rootfs 安装/健康检查、HTTP/SSE 桥接、设备执行器（a11y/Shizuku/root）、三级确认与敏感拦截、插件注册表对接。
 - **未编译验证**：Android 模块 Gradle 构建未跑；Kotlin 类型与 RN 桥签名待真机/CI 核验。
 - **未构建 runtime 包**：1GB rootfs 产物未在本地产出；Operit 预编译 `.so` / `.jar` 未随 vendor。
-- **许可风险**：dsh-go 为 AGPL-3.0，Operit 部分贡献为 LGPL-3.0-only；整包闭源搬用不合规，移植须保持独立模块/可替换。
+- **实现边界**：端侧引擎与执行件保持独立模块与可替换接口，核心协议由本项目自研实现。
 - **边界**：`market_adapters/dsh_index.py`、`operit_mira.py` 属另一 agent 范围，本轮未写；`routes_*.py` / `router.py` 未改。

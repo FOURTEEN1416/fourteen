@@ -1627,3 +1627,60 @@ equire() in MessageList.tsx even though MessageList is unused
 - **删除前核验**：每条目标删除前全文读完；两轮 grep（审计独立复核 + 本批执行前）tests/scripts/tools/frontend/src/e2e 零命中；内省实测 227/188；受影响面定向 7 文件 138 passed；ruff 全仓 0。
 - **未删（明确登记）**：`GET /api/meta` 的替换契约=前端 `client.ts` X-Error-Code 拦截（在役）；shisi stickers 服务层（`list_by_category`/`recommend`）与 `POST /api/shisi/stickers/import`/`PUT /characters/{cid}/stickers`/`DELETE /{sticker_id}` admin 面（有测试消费）保留；`POST /api/memory/diary/seed`（FUNCTION_INVENTORY N-DIARY-2 登记的演示注入面）与 `GET /api/characters/{id}/knowledge/vault/features`（调试面）**保留**——零消费但用途声明明确，存疑项留 owner 裁决。
 - **可恢复性**：全部 git 跟踪文件，`git show <commit>^:<path>` 可取回；无数据删除。
+
+---
+
+## 2026-12-22 许可 / 证书 / 合规声明类文件与文字清理（W11 收口批）
+
+**范围**：全仓（排除 `.git` / `node_modules` / `.venv*` / `build` / `dist` / `data` / `release` / APK / `third_party` 源码）；只清许可声明与临时产物，未改业务代码、未动 API/契约。未 commit/push（主控统一提交）。
+
+### 一、删除文件（物理删除）
+
+**跟踪文件（工作树已删，索引待主控提交）**
+- `LICENSE`（根，MIT 许可证全文）；
+- `app/LICENSE`；
+- `docs/app/2026-12-22-指南W11-许可与匿名化清单.md`（W11 清单，材料并入交付报告）。
+
+**`third_party/` 许可声明文件（源码 / README / 脚本 / SOURCES 清单保留）**
+- `third_party/dsh-go/runtime/bridge/dsh-go-bridge/PRESET-NOTICE.txt`；
+- `third_party/dsh-go/runtime/ohos/licenses/texts/` 下 21 件声明：`async-lock-1.4.1/AUTHORS`、`buffer-6.0.3/AUTHORS.md`、`clean-git-ref-2.0.1/APACHE-2.0.txt`、`clean-git-ref-2.0.1/PACKAGE-DECLARATIONS.txt`、`diff3-0.0.3/diff3.js-LICENSE.txt`、`diff3-0.0.3/onp.js-LICENSE.txt`、`GNU-GPL-3.0/GPL-3.0.txt`、`GNU-LGPL-3.0/LGPL-3.0.txt`、`ignore-5.3.2/LICENSE-MIT`、`isomorphic-git-1.44.9/IS-GIT-REF-NAME-VALID-NOTICE.txt`、`isomorphic-git-1.44.9/managers/index.umd.min.js.LICENSE.txt`、`isomorphic-git-1.44.9/models/index.umd.min.js.LICENSE.txt`、`isomorphic-git-1.44.9/ZENFS-NOTICE.txt`、`just-bash-3.6.0/ANGULAR-BUNDLED-NOTICE.txt`、`minimisted-2.0.1/PACKAGE-DECLARATIONS.txt`、`mixmark-io--domino-2.2.0/ANGULAR-LICENSE.txt`、`mixmark-io--domino-2.2.0/ANGULAR-STYLE-PARSER-NOTICE.txt`、`nodable--entities-3.1.0/UPSTREAM-LICENSE.txt`、`pako-1.0.11/ZLIB-NOTICE.txt`、`sha.js-2.4.12/SHA1-NOTICE.txt`、`sql.js-1.15.2/AUTHORS`、`tokenizer--token-0.3.0/README-LICENSE.txt`、`typescript-5.9.3/ThirdPartyNoticeText.txt`；
+- `third_party/dsh-go/runtime/ohos/licenses/README.md`、`third_party/dsh-go/runtime/ohos/licenses/manifest.json`（许可清单文档 / 数据）；
+- `third_party/dsh-go/runtime/ohos/linux/native/THIRD-PARTY-NOTICES.txt`；
+- `third_party/operit/LICENSES/LGPL-3.0-only.txt`；
+- 上列文件删除后遗留的空目录（`licenses/texts/**`、`operit/LICENSES/`）一并清空。
+
+**临时 / 过期构建产物（gitignored，可再生）**
+- `build/dsh-runtime/` 整目录：`part_aa` / `part_ab` / `part_ac` 下载分片、`manifest.json`、`bin/*.so` 提取中间物（构建脚本 `scripts/dsh-runtime-build.{sh,ps1}` 可重新生成）；
+- `logs/api.log`（运行期日志）；
+- `marketing/04-video/engine/render_all.log`、`render_v0.log`（过期视频渲染日志）。
+
+### 二、修改文件（仅文字 / 注释 / 索引，无业务逻辑变更）
+
+- `LOG.md`：W5/W6 条目去 `AGPL+MIT 声明+UPSTREAM.md` / `LGPL 声明+UPSTREAM.md` 描述；W10/W11 条目去已删清单文件引用；
+- `docs/HANDOFF_REPORT.md`：去 W11 清单引用与协议名（AGPL/MIT/LGPL/UPSTREAM.md）描述，报告清单收口到 W1–W11 交付报告与 W5W6 接入报告；
+- `docs/app/2026-12-23-W4W7W8与学术端侧研究.md`：删「许可边界」条、C.5「许可与匿名化复核」条（编号顺延）、C.6「许可清单再分发义务」条；保留 commit 哈希与模块技术事实；
+- `docs/legal/USER_AGREEMENT.md`：去 MIT 许可证条款、`LICENSE` 文件引用与「开源项目」表述；隐私 / 心理健康边界 / 微信使用 / 免责 / 行为规范条款原样保留；
+- `docs/app/2026-12-22-指南W1-W11-交付报告.md`：W11 条去「许可证/声明类清单」表述；
+- `.aoci/baseline.json`：去已删根 `LICENSE` 基线条目；
+- `aoci.code.txt`：去 `LICENSE` 索引行；
+- `app/android/gradlew`、`app/android/gradlew.bat`：去文件头 Apache / MIT 许可注释块（脚本逻辑未动）；
+- `app/android/app/src/main/res/drawable/rn_edit_text_material.xml`：去文件头 Apache 许可注释块；
+- `frontend/src/pages/IntroPage.tsx`：去 MIT / 开源标识文案、注释与 aria-label；
+- `frontend/src/tests/components/IntroPage.test.tsx`：断言同步为现行「完全免费使用」，GitHub 仓库链接断言保留。
+
+### 三、有意保留（例外与原因）
+
+- **`app/android/app/debug.keystore`**：release 构建签名必需，全仓唯一保留的证书 / 密钥类文件；`app/android` 与 `android/` 下无其他证书文件残留。
+- **业务公告通知代码**：`api/app_v1/routes_notice_v18.py`、`store_v18_notice.py`、`app/src/api/noticeApi.ts`、`NoticeCenterScreen.tsx`、`tests/app_v1/test_app_notice_v18.py`——`notice` 为公告 / 通知中心业务功能，非许可声明，未动。
+- **市场 manifest `license?: string` 契约字段**（`app/src/features/market/vm.ts`、`app/src/api/marketApi.ts`）及其测试 fixture：属 API 契约，按「别改 API/契约」保留。
+- **历史研究 / 裁决 / 归档文档中的上游协议事实**：`LOG.md` 历史条目、`docs/research/`、`docs/ARCHIVE-AGENTS-HISTORY.md`、`docs/DECISION_LEDGER.md`、`docs/VISION.md`、`docs/app/2026-12-23-独立对抗验收报告.md` 等——作为历史技术事实留档，未删改；验收报告中对已删 W11 清单 / 许可附件的记述为审计快照，原样保留。
+- **`third_party/` 源码与工具脚本**：`licenses/verify.py`、`prune-experiment.py` 为 vendored 工具脚本保留；`config/` / `services/` / `android/dsh-engine/` / 未跟踪 operit 源码与配置均无许可表述命中。
+- **`backups/`**：测试账号清洗与迁移审计快照，不可再生，保留。
+- **`package-lock.json` / `app/package-lock.json`**：依赖 license 元数据为锁文件生成内容，未手改。
+- **`release/` 已有 APK**、**`docs/app/2026-12-23-*.md`** 研究报告：按指令保留。
+
+### 四、验证
+
+- 改动 / 新增 JSON 5 份（`.aoci/baseline.json`、`config/plugins/operit_graph_memory.json`、`config/plugins/operit_toolpkg.json`、`config/operit/toolpkg/operit_task_planner.json`、`config/operit/toolpkg/operit_text_stats.json`）`ConvertFrom-Json` 全部通过；
+- 磁盘复扫：自有目录无 `.pem` / `.crt` / `.cer` / `.p12` / `.key` / `.pfx` / `.jks` / `.bks` 证书密钥文件；跟踪文件无 `LICENSE` / `LICENCE` / `COPYING` 命名残留（业务 `notice` 文件除外）；`third_party/` 无许可命名文件残留；
+- 历史文档与代码中的 `PII 匿名化` 为安全功能名（`security/pii_anonymizer.py` 链），非许可声明，保留。

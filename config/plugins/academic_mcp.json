@@ -16,7 +16,6 @@
   "homepage": "",
   "repository": { "url": "", "directory": "academic-toolkit/mcp_server" },
   "version": "1.0.0",
-  "license": "CC-BY-NC-4.0",
   "permissions": [],
   "install": {
     "type": "http_mcp"

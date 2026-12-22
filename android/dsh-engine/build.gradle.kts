@@ -5,12 +5,20 @@ plugins {
 
 android {
     namespace = "com.fourteen.aigirlfriend.dsh"
-    ndkVersion = rootProject.ext.ndkVersion
-    compileSdk = rootProject.ext.compileSdkVersion
+    compileSdk = 36
 
     defaultConfig {
-        minSdk = rootProject.ext.minSdkVersion
+        minSdk = 24
         consumerProguardFiles("consumer-rules.pro")
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
     }
 
     buildTypes {
@@ -21,6 +29,7 @@ android {
 }
 
 dependencies {
-    // RN bridge 类型与 DeviceEventEmitter；不内嵌 RN 运行时。
     implementation("com.facebook.react:react-android")
+    implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation("org.tukaani:xz:1.10")
 }

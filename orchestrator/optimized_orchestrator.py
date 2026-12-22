@@ -348,6 +348,37 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             return int(affinity)
         except (TypeError, ValueError):
             return 0
+    async def _maybe_heavy_route_block(self, session_key: str, user_msg: str) -> str | None:
+        """重任务路由 hook：原生轻任务不进入；heavy 意图 → 端侧 DSH → 不可达时回落云端主链。
+
+        - 端侧引擎（DSH_ENGINE_URL / AGF_DSH_ENGINE_URL，默认 127.0.0.1:3080）可达时提交任务并
+          消费 SSE 直到 done/approval/error；结果注入 system prompt 由角色自然转述。
+        - 引擎不可达时返回 None，后续既有云端工具/LLM 链路即云备援，不打断普通对话。
+        """
+        from orchestrator.runtime_router import engine_reachable, execute_heavy_task, is_heavy_task
+
+        if not session_key or not is_heavy_task(user_msg or ""):
+            return None
+        if not engine_reachable():
+            logger.info("[heavy_route] engine unreachable, fallback to cloud chain session=%s", session_key)
+            return None
+        from services.runtime_dsh import DshRuntimeClient
+
+        result = await asyncio.to_thread(
+            execute_heavy_task, DshRuntimeClient(), f"orchestrator:{session_key}", user_msg
+        )
+        logger.info(
+            "[heavy_route] provider=%s ok=%s session=%s",
+            result.get("provider"), result.get("ok"), session_key,
+        )
+        if result.get("provider") != "dsh_engine":
+            return None
+        extra = ""
+        detail = result.get("detail") or {}
+        if detail.get("status") == "approval":
+            extra = f"\n（等待审批 approval_id={detail.get('approval_id')}，需在 App 端确认后继续）"
+        return f"{result.get('text') or ''}{extra}".strip()
+
     async def _dispatch_tool_call(
         self,
         tc: dict[str, Any],
@@ -1591,6 +1622,11 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             system_prompt = f"{system_prompt}\n\n{_device_block}"
         if persona_enhancement:
             system_prompt = f"{system_prompt}\n\n{persona_enhancement}"
+        heavy_block = await self._maybe_heavy_route_block(session_id, user_msg_clean)
+        if heavy_block:
+            system_prompt = (
+                f"{system_prompt}\n\n# 端侧重任务执行结果（端侧 DSH 引擎真实返回，请据此回复用户）\n{heavy_block}"
+            )
         affinity_level = self._get_affinity_level(emotion_state)
         llm = current_llm(self.components.get("llm"))
         voice_decision: dict[str, Any] = {}

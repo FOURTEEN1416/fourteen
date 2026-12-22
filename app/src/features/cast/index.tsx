@@ -54,7 +54,7 @@ export default function CastScreen() {
     );
   }, [characters, activeId, q]);
 
-  const activatedCount = useMemo(() => characters.filter((c) => c.active).length, [characters]);
+  const activatedCount = useMemo(() => characters.filter((c) => Boolean(c.activated ?? c.chat_ready)).length, [characters]);
 
   const filteredGroups = useMemo(() => {
     if (!q) return groups;
@@ -171,7 +171,7 @@ export default function CastScreen() {
                 <CastRow
                   key={c.id}
                   c={c}
-                  activated={c.active}
+                  activated={Boolean(c.activated ?? c.chat_ready)}
                   selected={c.id === activeId}
                   last={i === orderedChars.length - 1}
                   busy={activatingId === c.id}

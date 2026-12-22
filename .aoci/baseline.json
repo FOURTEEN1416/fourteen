@@ -63,12 +63,6 @@
       "size": 144915,
       "normalized_sha256": "cd24161e7ffbbf7cbc0df2502532495c75f315ca6f5ba71539270db71e758553"
     },
-    "LICENSE": {
-      "role": "index",
-      "sha256": "c786e33b0dddef833373e06b5a546533a78f11b8d3cf085a418450da2c14e8d2",
-      "size": 1090,
-      "normalized_sha256": "e57e017cb3cd037269879aa27d5e66deb3f436c6a3ce83cd83a94feade251117"
-    },
     "LOG.md": {
       "role": "index",
       "sha256": "b5ef7ee143c4549a3641e6940a74d1087f6c018d39ca94571bdf27056aa37afd",

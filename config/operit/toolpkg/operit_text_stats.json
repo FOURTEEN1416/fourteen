@@ -1,0 +1,11 @@
+{
+  "toolpkg_id": "operit_text_stats",
+  "display_name": "文本统计与关键词",
+  "version": "1.0.0",
+  "api_version": 2,
+  "main": "operit_text_stats.js",
+  "permissions": ["workspace.read"],
+  "tools": [
+    {"name": "text_stats", "description": "统计字符/行数并返回高频词"}
+  ]
+}

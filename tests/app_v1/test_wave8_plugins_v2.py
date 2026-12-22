@@ -181,6 +181,12 @@ def test_plugin_install_toggle_uninstall_and_audit(isolated_plugin_dir: Any) -> 
             config = resp.json()["config"]
             assert config["base_url"] == "https://updated.test"
             assert config["mcp_url"] == "http://x/mcp"
+            h2, _uid2 = await _login(client)
+            other = {
+                i["id"]: i
+                for i in (await client.get(f"{API_PREFIX}/plugins", headers=h2)).json()["items"]
+            }[pid]
+            assert other["config"]["base_url"] == "https://example.test"
 
             # 审计可查
             resp = await client.get(f"{API_PREFIX}/agent/audit?limit=200", headers=headers)
@@ -223,5 +229,37 @@ def test_install_validation_rejects_bad_kind_and_type(isolated_plugin_dir: Any) 
                 f"{API_PREFIX}/plugins/install", headers=headers, json=bad_type
             )
             assert resp.status_code == 400
+
+    asyncio.run(_run())
+
+
+def test_plugin_toggle_isolated_per_user_and_kernel_view_reachable(
+    isolated_plugin_dir: Any,
+) -> None:
+    """启停覆盖层按用户隔离；内核视角清单独占 /plugins/kernel 不被遮蔽。"""
+
+    async def _run() -> None:
+        async with await _client() as client:
+            h1, _ = await _login(client)
+            h2, _ = await _login(client)
+
+            resp = await client.post(f"{API_PREFIX}/plugins/note/disable", headers=h1)
+            assert resp.status_code == 200, resp.text
+            listed1 = {
+                i["id"]: i
+                for i in (await client.get(f"{API_PREFIX}/plugins", headers=h1)).json()["items"]
+            }
+            listed2 = {
+                i["id"]: i
+                for i in (await client.get(f"{API_PREFIX}/plugins", headers=h2)).json()["items"]
+            }
+            assert listed1["note"]["enabled"] is False
+            assert listed2["note"]["enabled"] is True
+
+            resp = await client.post(f"{API_PREFIX}/plugins/note/enable", headers=h1)
+            assert resp.status_code == 200, resp.text
+            resp = await client.get(f"{API_PREFIX}/plugins/kernel", headers=h1)
+            assert resp.status_code == 200, resp.text
+            assert {"core_world", "core_memory"} <= {p["id"] for p in resp.json()["items"]}
 
     asyncio.run(_run())

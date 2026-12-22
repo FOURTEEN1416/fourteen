@@ -44,9 +44,9 @@ def _require_plugin(kernel: Any, plugin_id: str) -> None:
         raise AppError(ERR_MODULE, "这个插件还没装上", status_code=404)
 
 
-@router.get("/plugins")
-async def list_plugins(user: User = Depends(deps.current_user)) -> dict[str, Any]:
-    """返回内核全部插件：manifest、加载 / 启用状态、覆盖层、提供的服务与扩展点计数。"""
+@router.get("/plugins/kernel")
+async def list_kernel_plugins(user: User = Depends(deps.current_user)) -> dict[str, Any]:
+    """内核视角全部插件（与合并列表 `/plugins` 分路径，避免被前挂载路由遮蔽）。"""
     kernel = _kernel()
     return {"items": kernel.list_plugins(int(user.id), deps.active_character_id())}
 

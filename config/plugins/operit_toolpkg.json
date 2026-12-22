@@ -1,0 +1,18 @@
+{
+  "schema": "aiy.plugin/2",
+  "id": "operit_toolpkg",
+  "kind": "tool",
+  "name": "Operit ToolPkg 执行器",
+  "title": {"zh": "Operit 脚本插件", "en": "Operit ToolPkg Runner"},
+  "description": {"zh": "端侧/宿主脚本插件执行：ToolPkg 清单 + 沙箱 JS（无 require/process）执行，按权限白名单运行。", "en": "Sandboxed ToolPkg script runner with permission allowlist."},
+  "icon": "assets/icons/plugin.png",
+  "author": "本地",
+  "homepage": "",
+  "repository": {"url": "", "directory": "services/operit_toolpkg.py"},
+  "version": "1.0.0",
+  "permissions": ["workspace.read", "notify"],
+  "install": {"type": "builtin"},
+  "expose": {"tools": ["operit_toolpkg_list", "operit_toolpkg_run"]},
+  "inject": ["tools"],
+  "config": {"dirs": ["config/operit/toolpkg", "data/operit/toolpkg"], "timeout_seconds": 2}
+}

@@ -136,11 +136,26 @@ class DshRuntimeClient:
     def cancel(self, session_id: str) -> dict[str, Any]:
         return self._post("/aiy/cancel", {"session_id": session_id}, operation="cancel")
 
+    def health(self) -> dict[str, Any]:
+        """读取引擎自报状态（/aiy/health，无鉴权）。"""
+        try:
+            with self._client() as client:
+                response = client.get("/aiy/health")
+        except httpx.HTTPError as exc:
+            raise DshRuntimeError(f"dsh engine unreachable: {exc}") from exc
+        if response.status_code != 200:
+            raise DshRuntimeError(f"health returned {response.status_code}", status=response.status_code, detail=response.text)
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise DshRuntimeError("health: response is not JSON", detail=response.text) from exc
+
     # ---- 内部 ----
 
     def _post(self, path: str, body: dict[str, Any], operation: str) -> dict[str, Any]:
         try:
-            response = self._client().post(path, json=body)
+            with self._client() as client:
+                response = client.post(path, json=body)
         except httpx.HTTPError as exc:
             raise DshRuntimeError(f"dsh engine unreachable: {exc}") from exc
         if response.status_code < 200 or response.status_code >= 300:
@@ -164,5 +179,5 @@ def _parse_sse_event(event_name: str, data_lines: list[str]) -> dict[str, Any]:
 
 
 def default_client() -> DshRuntimeClient:
-    """按环境变量构造默认客户端（模块级复用）。"""
+    """按当前环境变量构造客户端；调用方负责生命周期（单次任务用完即弃）。"""
     return DshRuntimeClient()

@@ -11,7 +11,6 @@
       "homepage": "",
       "repository": {"url": "", "directory": ""},
       "version": "1.0.0",
-      "license": "internal",
       "install": {
         "type": "deep_link",
         "scheme": "aiy_test",
@@ -34,7 +33,6 @@
       "homepage": "",
       "repository": {"url": "", "directory": "config/skills/academic"},
       "version": "1.0.0",
-      "license": "internal",
       "install": {
         "type": "builtin",
         "entry": "skills/academic"
@@ -64,7 +62,6 @@
       "homepage": "",
       "repository": {"url": "", "directory": ""},
       "version": "1.0.0",
-      "license": "internal",
       "install": {
         "type": "persona_card",
         "card": "personas/academic_mentor.png",
@@ -83,7 +80,6 @@
       "homepage": "",
       "repository": {"url": "", "directory": ""},
       "version": "1.0.0",
-      "license": "internal",
       "install": {
         "type": "persona_card",
         "card": "personas/study_reminder.png",
@@ -102,7 +98,6 @@
       "homepage": "",
       "repository": {"url": "", "directory": ""},
       "version": "1.0.0",
-      "license": "internal",
       "install": {
         "type": "persona_card",
         "card": "personas/companion.png",
@@ -121,7 +116,6 @@
       "homepage": "",
       "repository": {"url": "", "directory": ""},
       "version": "1.0.0",
-      "license": "MIT",
       "install": {
         "type": "http_mcp",
         "url": "https://example.com/xuexitong/mcp",
@@ -150,7 +144,6 @@
       "homepage": "",
       "repository": {"url": "", "directory": ""},
       "version": "1.0.0",
-      "license": "MIT",
       "install": {
         "type": "http_mcp",
         "url": "https://example.com/bohrium/mcp",
@@ -173,7 +166,6 @@
       "homepage": "",
       "repository": {"url": "", "directory": ""},
       "version": "1.0.0",
-      "license": "CC-BY-NC-4.0",
       "install": {
         "type": "skill_zip",
         "entry": "arxiv-literature-search"

@@ -21,7 +21,7 @@
 3. **群聊没有导演器**：生产路径禁止出现 `pickRepliers` / `select_speakers` / `director` 之类中心选人函数；发言权由每个角色自己的 `impulse` 与 `decline()` 决定。
 4. **先写事件、再改状态**：`mood / energy / relation / memory / topic` 只能是事件的投影，禁止独立随机写入。
 5. **记忆分作用域**：`character:<user_id>:<character_id>`（私有）、`group:<user_id>:<room_id>`（群共享）、`pair:<user_id>:<a>|<b>`（关系共享）。跨作用域读取即串记忆 bug。
-6. **不新增 AGPL/Commons Clause 依赖**；Expo/React Native 为 MIT。
+6. **不新增 限制性开源条款/Commons Clause 依赖**；Expo/React Native 为 MIT。
 7. **不修改 `docs/app/prototype-v2/index.html`**（主控在改 v16 原型）；原型只作视觉参考。
 8. **不修改既有端点行为**：`api/app_v1/` 只做 BFF 转发与投影，不改 `orchestrator/`、`context/`、`proactive/`、`voice/`、`wechat_direct/` 的对外语义。
 

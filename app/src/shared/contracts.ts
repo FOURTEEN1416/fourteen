@@ -45,6 +45,10 @@ export interface CharacterSummary {
   tagline: string;
   chapter: string;
   active: boolean;
+  current_character_id?: string;
+  chat_ready?: boolean;
+  /** 已建立可聊会话（区别于 active=当前选中） */
+  activated?: boolean;
   unread: number;
   last_message: LastMessage | null;
   /** 资料页封面（生活照 key，见 CharacterPhotoKey） */

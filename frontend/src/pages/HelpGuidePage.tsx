@@ -14,7 +14,7 @@ import { CircleCheck, Circle, Compass, BookOpen } from 'lucide-react'
  * 载体选 **checklist 任务清单** 而非一次性长 tour（19 页体量下分阶段、可跳过、
  * 可回续更合适；spotlight 细节教学留给各页空态）——每条卡片讲清「是什么 /
  * 在哪 / 关键操作」，勾选进度按 user_id 持久化（避免首次错过即永久错过）。
- * driver.js（MIT，选型已核 LICENSE；shepherd/intro.js AGPL 双许可排除）做
+ * driver.js 做
  * 「重放导览」：高亮逐条卡片走一遍。
  */
 

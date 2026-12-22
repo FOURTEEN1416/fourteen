@@ -1,7 +1,7 @@
 /**
  * 产品介绍页（公开静态页）
  *
- * 接替已删 Demo 页的门面职责：定位一句话 / 四大能力卡 / 邀请码注册入口 / MIT 开源标识。
+ * 接替已删 Demo 页的门面职责：定位一句话 / 四大能力卡 / 邀请码注册入口 / 仓库链接标识。
  * 文案取材 docs/VISION.md（一句话定位、PVB 五要素）与 docs/FUNCTION_INVENTORY.md（功能实况），
  * 禁占位文案。样式走现有设计系统：暖黄/海盐蓝/薄荷青 + glass 卡片 + LightOnly，零新依赖。
  */
@@ -253,7 +253,7 @@ export default function IntroPage() {
             {[
               {
                 q: '要花钱吗？',
-                a: '软件本身完全免费开源（MIT）。唯一的成本是 LLM 对话调用，走你自己的 API Key——用上面的免费引导可以零成本起步。',
+                a: '软件本身完全免费。唯一的成本是 LLM 对话调用，走你自己的 API Key——用上面的免费引导可以零成本起步。',
               },
               {
                 q: '微信账号安全吗？',
@@ -287,10 +287,10 @@ export default function IntroPage() {
           </div>
         </section>
 
-        {/* ─── MIT 开源标识 ─── */}
-        <section className="mt-8 text-center stagger-item" style={{ animationDelay: '420ms' }} aria-label="开源信息">
+        {/* ─── 仓库链接标识 ─── */}
+        <section className="mt-8 text-center stagger-item" style={{ animationDelay: '420ms' }} aria-label="仓库信息">
           <div className="glass-card rounded-2xl px-6 py-5">
-            <p className="text-sm font-semibold text-gray-700">完全免费开源 · MIT 许可证</p>
+            <p className="text-sm font-semibold text-gray-700">完全免费使用</p>
             <p className="text-xs text-gray-400 mt-1.5">无订阅、无付费墙、不商业化；LLM 调用走你自己的 API Key。</p>
             <a
               href="https://github.com/FOURTEEN1416/fourteen"

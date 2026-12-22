@@ -77,6 +77,7 @@ export function resolveRoute(path: string): Resolved | null {
   if (parts[0] === 'settings' && parts[1] === 'about') return { name: 'SettingsAbout' };
   if (parts[0] === 'settings' && parts[1] === 'app-lock') return { name: 'SettingsAppLock' };
   if (parts[0] === 'settings' && parts[1] === 'device-sense') return { name: 'DeviceSense' };
+  if (parts[0] === 'settings' && parts[1] === 'dsh-engine') return { name: 'DshEngine' };
   if (parts[0] === 'notices') return { name: 'Notices' };
   if (parts[0] === 'settings') return { name: 'Settings' };
 

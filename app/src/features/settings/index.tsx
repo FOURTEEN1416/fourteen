@@ -151,6 +151,13 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
             subtitle="电量、位置城市、应用使用摘要"
             onPress={() => go('/settings/device-sense', () => undefined)}
           />
+          <Divider />
+          <EntryRow
+            icon="hardware-chip-outline"
+            title="端侧引擎"
+            subtitle="重任务本地执行、审批与取消"
+            onPress={() => go('/settings/dsh-engine', () => undefined)}
+          />
         </View>
 
         <Text style={[styles.section, type.meta, { color: theme.text3 }]}>能力与记忆</Text>

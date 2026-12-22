@@ -1,0 +1,18 @@
+{
+  "schema": "aiy.plugin/2",
+  "id": "operit_graph_memory",
+  "kind": "tool",
+  "name": "Operit 图谱记忆",
+  "title": {"zh": "Operit 图谱记忆", "en": "Operit Graph Memory"},
+  "description": {"zh": "按 user_id 隔离的 SQLite 知识图谱记忆：规则三元组抽取、2 跳检索、用户数据删除。", "en": "Per-user SQLite knowledge graph memory with 2-hop retrieval."},
+  "icon": "assets/icons/plugin.png",
+  "author": "本地",
+  "homepage": "",
+  "repository": {"url": "", "directory": "services/operit_graph_memory.py"},
+  "version": "1.0.0",
+  "permissions": ["memory.read", "memory.write"],
+  "install": {"type": "builtin"},
+  "expose": {"tools": ["operit_graph_add", "operit_graph_search", "operit_graph_stats"]},
+  "inject": ["tools", "memory"],
+  "config": {"db": "data/operit_graph.db", "default_hops": 2}
+}

@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -66,30 +67,38 @@ class Registry:
     def state(self, module_id: str) -> dict[str, Any]:
         return dict(self.states.get(module_id, {}))
 
-    def is_enabled(self, module_id: str) -> bool:
+    def is_enabled(self, module_id: str, user_id: int | None = None) -> bool:
+        if user_id is not None:
+            override = _read_user_state(int(user_id)).get(module_id)
+            if isinstance(override, dict) and "enabled" in override:
+                return bool(override.get("enabled", True))
         state = self.states.get(module_id)
         return True if state is None else bool(state.get("enabled", True))
 
-    def public_items(self) -> list[dict[str, Any]]:
-        """投影成 App 契约 DTO 列表（不含内部加载错误），合并运行态。"""
-        return [self._entry(manifest) for manifest in self.modules]
+    def public_items(self, user_id: int | None = None) -> list[dict[str, Any]]:
+        """投影成 App 契约 DTO 列表（不含内部加载错误），按用户覆盖层合并运行态。"""
+        return [self._entry(manifest, user_id=user_id) for manifest in self.modules]
 
     def capabilities(self) -> list[dict[str, Any]]:
         """预留能力声明（planned），不与 items 重复。"""
         return [dict(item) for item in PLANNED_CAPABILITIES]
 
-    def _entry(self, manifest: ModuleManifest) -> dict[str, Any]:
+    def _entry(self, manifest: ModuleManifest, user_id: int | None = None) -> dict[str, Any]:
         entry = manifest.public_dict()
         state = self.state(manifest.id)
         entry.update(
             {
-                "enabled": self.is_enabled(manifest.id),
+                "enabled": self.is_enabled(manifest.id, user_id=user_id),
                 "source": state.get("source", manifest.source or ""),
                 "install_type": state.get("install_type", manifest.install_type or ""),
                 "installed_at": state.get("installed_at", manifest.installed_at),
                 "policy": state.get("policy", ""),
             }
         )
+        if user_id is not None:
+            override = _read_user_state(int(user_id)).get(manifest.id)
+            if isinstance(override, dict) and isinstance(override.get("config"), dict):
+                entry["config"] = {**dict(entry.get("config") or {}), **override["config"]}
         return entry
 
 
@@ -106,6 +115,34 @@ def _read_state() -> dict[str, dict[str, Any]]:
     except (OSError, json.JSONDecodeError) as exc:
         logger.warning("插件状态读取失败 %s: %s", path, exc)
         return {}
+
+
+_USER_STATE_LOCK = threading.Lock()
+
+
+def _user_state_path(user_id: int) -> Path:
+    return _plugins_dir() / f".state.user-{int(user_id)}.json"
+
+
+def _read_user_state(user_id: int) -> dict[str, dict[str, Any]]:
+    path = _user_state_path(user_id)
+    if not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("用户插件状态读取失败 %s: %s", path, exc)
+        return {}
+
+
+def _write_user_state(user_id: int, state: dict[str, dict[str, Any]]) -> None:
+    directory = _plugins_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    _user_state_path(user_id).write_text(
+        json.dumps(state, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
 
 
 def _write_state(state: dict[str, dict[str, Any]]) -> None:
@@ -133,7 +170,7 @@ def _load_from_dir(
         return modules, states, errors
 
     for path in sorted(directory.glob("*.json")):
-        if path.name == STATE_FILE_NAME:
+        if path.name.startswith(".state") or path.name == STATE_FILE_NAME:
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -280,12 +317,27 @@ def install_manifest(
     return manifest
 
 
-def set_enabled(plugin_id: str, enabled: bool) -> bool:
-    """持久化启停覆盖层；条目不存在返回 False。"""
+def set_enabled(plugin_id: str, enabled: bool, *, user_id: int | None = None) -> bool:
+    """持久化启停覆盖层；条目不存在返回 False。
+
+    传入 ``user_id`` 时写入该用户独立覆盖层（``.state.user-<id>.json``），
+    不改变其他用户的启停状态；缺省保持旧全局行为（管理/测试用）。
+    """
     registry = get_registry()
     manifest = registry.by_id(plugin_id)
     if manifest is None:
+        if user_id is not None:
+            from plugin_kernel import get_kernel
+
+            if plugin_id in get_kernel()._descriptors:  # noqa: SLF001
+                return True
         return False
+    if user_id is not None:
+        with _USER_STATE_LOCK:
+            user_state = _read_user_state(user_id)
+            user_state[plugin_id] = {"enabled": bool(enabled)}
+            _write_user_state(user_id, user_state)
+        return True
     state = registry.state(plugin_id)
     state.update(
         {
@@ -319,12 +371,25 @@ def uninstall(plugin_id: str) -> bool:
     return True
 
 
-def update_config(plugin_id: str, config: dict[str, Any]) -> dict[str, Any]:
-    """合并写回插件配置；返回更新后的配置。条目不存在抛 :class:`KeyError`。"""
+def update_config(
+    plugin_id: str,
+    config: dict[str, Any],
+    *,
+    user_id: int | None = None,
+) -> dict[str, Any]:
+    """合并插件配置；传 user_id 时只写该用户覆盖层并返回合并结果。"""
     registry = get_registry()
     manifest = registry.by_id(plugin_id)
     if manifest is None:
         raise KeyError(plugin_id)
+    if user_id is not None:
+        with _USER_STATE_LOCK:
+            user_state = _read_user_state(user_id)
+            current = dict(user_state.get(plugin_id, {}).get("config") or {})
+            current.update(config or {})
+            user_state.setdefault(plugin_id, {})["config"] = current
+            _write_user_state(user_id, user_state)
+        return {**dict(manifest.config), **current}
 
     merged = dict(manifest.config)
     merged.update(config or {})

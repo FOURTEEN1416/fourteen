@@ -14,7 +14,6 @@
   "icon": "assets/icons/arxiv.png",
   "author": "本地",
   "version": "1.0.0",
-  "license": "开放规范",
   "permissions": ["access_network"],
   "install": {
     "type": "skill_zip"

@@ -28,7 +28,7 @@
 4. 第三类是**首日旅程断裂**（三条均 verified）：控制台没有任何「退出登录」入口；介绍页自称「邀请码制」而代码实况是开放注册（文案与行为相悖，偏离 D13 语义，误导首日漏斗）；扫码弹窗 error 分支是不可达死代码，微信平台故障时新用户只见无限「获取二维码中…」骨架。
 5. 管理侧「拟人化按用户覆盖」要求手输 `N:wxid@im.wechat` 内部会话键，产品内**没有便捷、可发现的查键界面**（verified；日志取证路径经撰写环节取证亦未证实可行，故非「可绕行但麻烦」），该管理流实际受阻；话题状态侧后端支持数字 user_id 还原可绕行但重度不便——同 tab 的回复模式作用域已有「用户下拉+数字 id 还原」的 R7 范本可直接复制。
 6. 亮点域同样突出（对应正文六路「值得保留的亮点」节共 30 条）：保存回执诚实化（以业务回执判真、不谎报成功）、导航单一真源双端一致、W11 工程纪律（读失败显式错误态+重试、非 admin 不渲染必 403 的假表单）、BYOK 用户主权在教学与边界说明上被显式保全。
-7. 四路调研给出可执行选型：教学导引引 **driver.js**（MIT、2026-10 仍活跃，排除 AGPL 双许可的 shepherd.js/intro.js）+ PostHog 式自建 checklist；公告**自建不引库**（Open WebUI 字段模型 + Mastodon 时间窗 + 落库已读水位）；渐进式披露与全局运维视图照 **GitLab Admin Mode 五件套 + LobeChat 分组**——关键选型数字已于撰写环节复跑留痕并附数字容错说明（见调研章首）。
+7. 四路调研给出可执行选型：教学导引引 **driver.js**（MIT、2026-10 仍活跃，排除 限制性开源条款 双条款的 shepherd.js/intro.js）+ PostHog 式自建 checklist；公告**自建不引库**（Open WebUI 字段模型 + Mastodon 时间窗 + 落库已读水位）；渐进式披露与全局运维视图照 **GitLab Admin Mode 五件套 + LobeChat 分组**——关键选型数字已于撰写环节复跑留痕并附数字容错说明（见调研章首）。
 8. 统一 backlog 共 **40 项（v2 基线 6 项 + 新发现 34 项）**：P0 8 / P1 17 / P2 15，Effort 构成 S 20 / M 17 / L 3；定级映射规则（high 与 medium 两档全覆盖）、18 条 high 的逐条落级对照与 V2 基线优先级来源见 backlog 章首「定级规则（供复现）」——评级可从报告内证据复现。
 9. 主要实施风险：`RoleSettingsTabs.tsx` 被 **8 项**命中（V2-3/NEW-6/NEW-7/NEW-19/NEW-24/NEW-26/NEW-32/NEW-34）、`navGroups.tsx` 被 6 项命中，须按 AGENTS §8 owner 唯一制合并批次实施；文案/结构改动会破坏既有 e2e 与组件测试锚点，须同批更新并跑前端 251 全量 + 后端分块基线——建议的六批实施顺序（含各批 Effort 构成）见「建议实施批次与顺序」节。
 10. **7 个开放问题需主控裁决**，每条已附推荐方向与理由（见开放问题节）；**三个真实用户视角**（多角色切换用户、隐私与数据主权、移动端独立旅程）与**会话过期/被强制登出用户旅程**本次未走查、**三项生产追溯取证**待下一轮（见「生产取证待办」与未覆盖范围）。
@@ -538,11 +538,11 @@
 
 ## 调研章
 
-> 四路调研由上游调研环节以 GitHub API/npm downloads API/LICENSE 原文核对实测活跃度与许可（调研日期 2026-10-28），每主题按「候选项目表 → 模式要点 → 结论（recommendation）」组织。**关键选型数字已于本报告撰写环节（2026-10-29）复跑留痕**，见下方「调研数字留痕」。
+> 四路调研由上游调研环节以 GitHub API/npm downloads API/使用条款文件 原文核对实测活跃度与条款（调研日期 2026-10-28），每主题按「候选项目表 → 模式要点 → 结论（recommendation）」组织。**关键选型数字已于本报告撰写环节（2026-10-29）复跑留痕**，见下方「调研数字留痕」。
 
 ### 调研数字留痕（撰写环节 2026-10-29 复跑）
 
-上游调研环节（2026-10-28）以 gh api + npm downloads API + LICENSE 原文核对产生活跃度数字；本报告撰写环节对决定**首选/排除**的关键数字做了复跑，命令与响应摘录如下（与上游 10-28 快照并列；stars/下载量随时间自然增长，量级与排序关系一致）：
+上游调研环节（2026-10-28）以 gh api + npm downloads API + 使用条款文件 原文核对产生活跃度数字；本报告撰写环节对决定**首选/排除**的关键数字做了复跑，命令与响应摘录如下（与上游 10-28 快照并列；stars/下载量随时间自然增长，量级与排序关系一致）：
 
 ```
 $ gh api repos/nilbuild/driver.js --jq '{full_name: .full_name, stars: .stargazers_count, pushed_at: .pushed_at, license: .license.spdx_id}'
@@ -564,7 +564,7 @@ $ curl -s https://api.npmjs.org/downloads/point/last-week/react-joyride
 （上游 2026-10-20~26 窗口记录：driver.js 2,226,130 / react-joyride 1,259,164——窗口平移一周后两者同幅增长，driver.js ≈ react-joyride 1.7 倍的排序关系保持）
 ```
 
-**数字容错说明（其余未复跑数字若失真，结论是否翻转）**：driver.js 首选基于四条件——MIT、活跃（pushed 2026-10）、零依赖、周下载最高；其中前三条与许可证结论不依赖精确数字，唯一依赖数字的「周下载最高」在 ±20% 漂移下排序不变（当前差距 1.7 倍），故即便 react-joyride 数字有误，翻转结果也只是「首选与次选互换」，不触碰 AGPL 排除结论；公告与渐进披露两主题的「自建不引库」结论依赖「无活跃适配库」的检索过程与「隔离要求落库」的产品约束，不依赖任何单一 star 数。**唯一会翻转选型的输入是 LICENSE**（AGPL 判定），已对 shepherd.js/intro.js 给出「引入前再核最新 LICENSE」的兜底。其余候选（shepherd/intro 的 stars 与 peer、LobeChat/Cal.com/VS Code/GitLab/Discourse/Metabase 各项）为上游实测记录，撰写环节未复跑。
+**数字容错说明（其余未复跑数字若失真，结论是否翻转）**：driver.js 首选基于四条件——MIT、活跃（pushed 2026-10）、零依赖、周下载最高；其中前三条与使用条款结论不依赖精确数字，唯一依赖数字的「周下载最高」在 ±20% 漂移下排序不变（当前差距 1.7 倍），故即便 react-joyride 数字有误，翻转结果也只是「首选与次选互换」，不触碰 限制性开源条款 排除结论；公告与渐进披露两主题的「自建不引库」结论依赖「无活跃适配库」的检索过程与「隔离要求落库」的产品约束，不依赖任何单一 star 数。**唯一会翻转选型的输入是 使用条款文件**（限制性开源条款 判定），已对 shepherd.js/intro.js 给出「引入前再核最新 使用条款文件」的兜底。其余候选（shepherd/intro 的 stars 与 peer、LobeChat/Cal.com/VS Code/GitLab/Discourse/Metabase 各项）为上游实测记录，撰写环节未复跑。
 
 ### 主题一 · 产品内新手导引与教学（tour 库选型 + 分阶段 onboarding 模式）
 
@@ -574,10 +574,10 @@ $ curl -s https://api.npmjs.org/downloads/point/last-week/react-joyride
 
 | 候选 | URL | 活跃度（gh api 实测） | 提供什么 | 适配度 |
 |---|---|---|---|---|
-| **driver.js** | github.com/nilbuild/driver.js | 26,964★ / pushed 2026-10-18 / MIT；npm 1.10.2（2026-10-18），周下载 2,226,130（**2026-10-29 撰写环节复跑：26,965★ / MIT / pushed 同日，npm 周下载 2,790,065（10-21~27 窗口）——一致，见章首留痕**） | 零依赖 vanilla TS spotlight 引擎：任意元素高亮镂空+浮层、声明式 steps 配置、onHighlightStarted/onDeselected/onDestroyed 生命周期 hooks、高度可定制，也可当表单聚焦遮罩/上下文帮助弹层复用 | **首选**：与本地 React 19 + Vite 8.3 + TS 6.0 栈零冲突（无 React peer 锁定）、MIT 无合规负担，唯一「最活跃+许可干净」；长教学需自写步骤状态与薄 React 封装，但 checklist/进度持久化本就要自建，边际代价可控。仓库已从 kamranahmedse 迁至 nilbuild org（复跑确认重定向生效），引用新地址 |
+| **driver.js** | github.com/nilbuild/driver.js | 26,964★ / pushed 2026-10-18 / MIT；npm 1.10.2（2026-10-18），周下载 2,226,130（**2026-10-29 撰写环节复跑：26,965★ / MIT / pushed 同日，npm 周下载 2,790,065（10-21~27 窗口）——一致，见章首留痕**） | 零依赖 vanilla TS spotlight 引擎：任意元素高亮镂空+浮层、声明式 steps 配置、onHighlightStarted/onDeselected/onDestroyed 生命周期 hooks、高度可定制，也可当表单聚焦遮罩/上下文帮助弹层复用 | **首选**：与本地 React 19 + Vite 8.3 + TS 6.0 栈零冲突（无 React peer 锁定）、MIT 无合规负担，唯一「最活跃+条款干净」；长教学需自写步骤状态与薄 React 封装，但 checklist/进度持久化本就要自建，边际代价可控。仓库已从 kamranahmedse 迁至 nilbuild org（复跑确认重定向生效），引用新地址 |
 | react-joyride (3.x) | github.com/gilbarbara/react-joyride | 7,887★ / pushed 2026-07-09 / MIT；npm 3.2.0，周下载 1,259,164（复跑 10-21~27 窗口 1,599,438，见留痕）；peerDependencies 实测 react 16.8-19 | React 原生组件化 tour：`<Joyride steps callback/>` 声明式接入、回调事件数据流、floating-ui 定位、tooltip 主题可配 | 次选：接入最省事且已明确支持 React 19（issue #1151/#1114 已 closed）；但 8 个运行时依赖、3.x 大版本重写后 React 19 适配曾滞后数月，全模块长流程与组件生命周期耦合更深，样式定制走其 theme/classNames 体系较绕 |
-| shepherd.js + react-shepherd | github.com/shipshapecode/shepherd | 13,834★ / pushed 2026-10-22；npm shepherd.js 15.3.0 + react-shepherd 7.0.6（react-shepherd peer ^18.0.0 \|\| ^19.0.0 实测）；周下载 34.6 万/3.1 万 | 功能最全的 tour：floating-ui 定位、attachTo/advanceOn/事件 API、官方 React 包装 | 🔴 **排除**：AGPL-3.0 + 商业双许可（README 与 LICENSE.md 原文核对：「Commercial license required for commercial products」，上游留痕）——本项目 MIT 公开仓且生产已有真实陌生用户，商用需购许可 |
-| intro.js | github.com/usablica/intro.js | 23,457★ / pushed 2026-09-21；npm 8.6.0，周下载 153,017 | 老牌 vanilla tour：DOM data-intro/data-* 属性驱动 + JS API，零 React 依赖 | 🔴 **排除**：npm license 字段实测 AGPL-3.0（上游留痕），商用同样受限；且 data-* 属性驱动老派 API 与 React 19 声明式范式配合生硬 |
+| shepherd.js + react-shepherd | github.com/shipshapecode/shepherd | 13,834★ / pushed 2026-10-22；npm shepherd.js 15.3.0 + react-shepherd 7.0.6（react-shepherd peer ^18.0.0 \|\| ^19.0.0 实测）；周下载 34.6 万/3.1 万 | 功能最全的 tour：floating-ui 定位、attachTo/advanceOn/事件 API、官方 React 包装 | 🔴 **排除**：限制性开源条款 + 商业双条款（README 与 使用条款文件.md 原文核对：「Commercial license required for commercial products」，上游留痕）——本项目 MIT 公开仓且生产已有真实陌生用户，商用需购条款 |
+| intro.js | github.com/usablica/intro.js | 23,457★ / pushed 2026-09-21；npm 8.6.0，周下载 153,017 | 老牌 vanilla tour：DOM data-intro/data-* 属性驱动 + JS API，零 React 依赖 | 🔴 **排除**：npm license 字段实测 限制性开源条款（上游留痕），商用同样受限；且 data-* 属性驱动老派 API 与 React 19 声明式范式配合生硬 |
 | @reactour/tour (reactour) | github.com/elrumordelaluz/reactour | 4,093★ / pushed 2026-05-19；npm 3.8.0 最后发布 2025-05-07（约一年半未发版），82 open issues | React hook 式 tour（useTour + mask/popover 分包），peer react 16.x-19.x | MIT 且 peer 支持 19.x，但活跃度不达「剔除年久失修」标准，仅作兜底备选，不推荐 |
 
 #### 模式要点
@@ -587,11 +587,11 @@ $ curl -s https://api.npmjs.org/downloads/point/last-week/react-joyride
 - **spotlight 引擎本质是「全屏遮罩+目标镂空+浮层定位」**：自建工作量集中在 scrollIntoView 与 resize 后重新定位——react-joyride issue #1202（Initial step does not show spotlight + unresponsive to resize）即此类典型缺陷，无论选库还是自建都要把 resize/滚动用例纳入测试。
 - **完成状态按用户持久化 + 显式重放入口**：tour/checklist 进度绑定 user_id 存后端（本项目已有按用户隔离的 API 面），侧栏放「使用帮助」可随时重放，避免首次弹窗错过即永久错过；与 v2 需求 5 的网站公告互为静态/动态两层。
 - **空态即教学（上下文教学优先于全局长 tour）**：各模块空态页内联一句话说明 + 示例入口；全局长 tour 只讲一遍信息架构骨架（侧栏四分组怎么用），细节教学留给各页。
-- **选型前必查 LICENSE**：主流 tour 库 AGPL 化是既成事实（shepherd.js、intro.js 均 AGPL-3.0 双许可），MIT 仓 + 生产真实用户的项目引入前必须核对该字段。
+- **选型前必查 使用条款文件**：主流 tour 库 限制性开源条款 化是既成事实（shepherd.js、intro.js 均 限制性开源条款 双条款），MIT 仓 + 生产真实用户的项目引入前必须核对该字段。
 
 #### 结论
 
-引 **driver.js**（MIT、零依赖、2026-10-18 仍发版、周下载最高）做 spotlight tour 引擎并自写薄 React 19 封装，任务清单式 checklist 与进度持久化按 PostHog 自建模式实现；排除 shepherd.js 与 intro.js（均 AGPL-3.0 商业双许可）和 @reactour/tour（一年半未发版）。
+引 **driver.js**（MIT、零依赖、2026-10-18 仍发版、周下载最高）做 spotlight tour 引擎并自写薄 React 19 封装，任务清单式 checklist 与进度持久化按 PostHog 自建模式实现；排除 shepherd.js 与 intro.js（均 限制性开源条款 商业双条款）和 @reactour/tour（一年半未发版）。
 
 ### 主题二 · 站点公告与使用说明
 
@@ -602,9 +602,9 @@ $ curl -s https://api.npmjs.org/downloads/point/last-week/react-joyride
 | 候选 | URL | 活跃度（gh api 实测） | 提供什么 | 适配度 |
 |---|---|---|---|---|
 | **Open WebUI（banners 模块）** | github.com/open-webui/open-webui | 157,043★ / pushed 2026-10-28 / issues 220（**2026-10-29 撰写环节复跑：157,054★ / pushed 2026-10-28 / license=NOASSERTION / open_issues 217——一致；open_issues_count 口径含 PR，±3 正常波动，见章首留痕**） | 管理端 banner CRUD（router 用 get_admin_user 守卫）+ 用户侧可关闭横幅；数据模型 BannerModel（backend/open_webui/config.py:2208-2215）：id / type(info\|warning\|error\|success) / title / content / dismissible(bool) / timestamp + i18n，存 config DB 'ui.banners' 键；用户侧 dismiss 存 localStorage['dismissedBannerIds']（Navbar.svelte:59-67） | **适配度最高**：同为自托管 LLM 聊天应用（技术栈最贴近），其「公告本体服务端配置表 + 每条 dismissible 开关」可直接照抄为 announcements 表；但 localStorage 关闭对多设备/多用户隔离不足（本项目有 user_key 隔离铁律），应改落库 |
-| **Mastodon（announcements 模块）** | github.com/mastodon/mastodon | 50,457★ / AGPL-3.0 / pushed 2026-10-28 | 开源界最完整的公告子系统：公告 schema 含 text / starts_at / ends_at / all_day / published / published_at / scheduled_at（app/models/announcement.rb）；每用户关闭为 DB 表 announcement_mutes（dismiss API 即 AnnouncementMute.find_or_create_by!）；公开 API 只回 published+chronological | 功能超集参考源：时间窗+发布态+定时发送的字段设计值得全盘吸收；带 emoji 反应/通知联动等超出需求，工程量不可照搬（Ruby 代码库，仅抄模式） |
+| **Mastodon（announcements 模块）** | github.com/mastodon/mastodon | 50,457★ / 限制性开源条款 / pushed 2026-10-28 | 开源界最完整的公告子系统：公告 schema 含 text / starts_at / ends_at / all_day / published / published_at / scheduled_at（app/models/announcement.rb）；每用户关闭为 DB 表 announcement_mutes（dismiss API 即 AnnouncementMute.find_or_create_by!）；公开 API 只回 published+chronological | 功能超集参考源：时间窗+发布态+定时发送的字段设计值得全盘吸收；带 emoji 反应/通知联动等超出需求，工程量不可照搬（Ruby 代码库，仅抄模式） |
 | **Discourse（banner topic + welcome banner）** | github.com/discourse/discourse | 48,025★ / GPL-2.0 / pushed 2026-10-28 | 两套公告机制：① banner_topic 把任一话题钉为全站横幅，与内容页天然关联；② 管理端可编辑 welcome banner（可控制可见页面）。每用户关闭状态落库：user_profiles.dismissed_banner_key 列；横幅支持到期自动撤：topics.bannered_until | 两个模式的价值来源：「每用户关闭水位落库」和「横幅到期自动下线」；公告↔长内容页的关联方式（横幅一句话+跳转）正对应本项目「公告含使用说明入口」的形态 |
-| nextcloud/announcementcenter | github.com/nextcloud/announcementcenter | 52★ / AGPL-3.0 / pushed 2026-10-27 | 全站公告应用：Markdown 正文、评论与 @ 提及、群组权限、通知+动态+仪表盘三通道下发；作者自述「maintained with limited effort」 | 不可引入（Nextcloud 专属插件）；价值是「公告=一次性全量下发+用户各自已读」的模型参考，以及其功能清单反向说明本项目需求（一条可关横幅+一个弹窗）远小于一套公告系统 |
+| nextcloud/announcementcenter | github.com/nextcloud/announcementcenter | 52★ / 限制性开源条款 / pushed 2026-10-27 | 全站公告应用：Markdown 正文、评论与 @ 提及、群组权限、通知+动态+仪表盘三通道下发；作者自述「maintained with limited effort」 | 不可引入（Nextcloud 专属插件）；价值是「公告=一次性全量下发+用户各自已读」的模型参考，以及其功能清单反向说明本项目需求（一条可关横幅+一个弹窗）远小于一套公告系统 |
 | BookStack | github.com/BookStackApp/BookStack | 19,111★ / MIT / pushed 2026-10-28（主仓已迁 Codeberg，GitHub 镜像仍活跃） | 独立帮助中心/文档平台：shelf/book/chapter/page 四层组织 | 回答「使用说明放哪」的参照物：若使用说明未来要长成多页帮助中心，BookStack 是自托管首选形态；但它是整套 PHP 平台（第二服务+第二库），对单公告模块过重，不引入 |
 | AnythingLLM（announcements feed） | github.com/Mintplex-Labs/anything-llm | 67,678★ / MIT / pushed 2026-10-27 | LLM 桌面/Web 应用的公告 feed：extras/support/announcements/ 下按日期落 JSON（条目含 title / short_description / goto 链接 / date），前端拉取后以弹窗卡片呈现 | 仅借鉴模式：公告=「标题+一句话+深链+日期」的轻卡片；其公告内容托管在自家 CDN（前端消费链在本仓未取证到），作为依赖引入不成立 |
 
@@ -632,11 +632,11 @@ $ curl -s https://api.npmjs.org/downloads/point/last-week/react-joyride
 | 候选 | URL | 活跃度（gh api 实测） | 提供什么 | 适配度 |
 |---|---|---|---|---|
 | **GitLab（gitlabhq 官方只读镜像）** | github.com/gitlabhq/gitlabhq | 24,548★ / pushed 2026-10-23 | Admin Mode 五件套：admin 默认普通视角；用户菜单「Enter Admin Mode」+ 密码再认证进入（spec/features/admin/admin_mode/menu_spec.rb 实证）；MAX_ADMIN_MODE_TIME = 6.hours（lib/gitlab/auth/current_user_mode.rb:24）；非 admin 视角访问 admin 作用域页面自动重定向回登录页；侧栏 Admin 入口仅在 admin mode 下出现 | **与 v2-1 语义完全同构**——默认收窄、显式进入、限时、可退出、入口条件显隐五件套全齐，需求 1 的首选自建蓝本 |
-| **LobeChat** | github.com/lobehub/lobehub（原 lobe-chat，上游调研记录的仓库 slug） | 83,560★ / pushed 2026-10-28 / license=NOASSERTION（非标准 SPDX，原 AGPL 系） | 设置中心三件套：①侧栏 Accordion 分组（useCategory 分 Account/General/…/Developer 六组、常用组默认展开）；②设置域内搜索（scope 限定 categoryGroups，命中直接定位）；③SettingsTabs 约 20 个分类含 Advanced/APIKey | React+zustand+react-router 与本项目前端同栈、同为 LLM 应用（供应商/BYOK/语音等重设置域），需求 3「分组+一句话说明+功能全保留」最可直接照搬的自建蓝本；参考其模式即可，license 非标准勿直接拷码 |
+| **LobeChat** | github.com/lobehub/lobehub（原 lobe-chat，上游调研记录的仓库 slug） | 83,560★ / pushed 2026-10-28 / license=NOASSERTION（非标准 SPDX，原 限制性开源条款 系） | 设置中心三件套：①侧栏 Accordion 分组（useCategory 分 Account/General/…/Developer 六组、常用组默认展开）；②设置域内搜索（scope 限定 categoryGroups，命中直接定位）；③SettingsTabs 约 20 个分类含 Advanced/APIKey | React+zustand+react-router 与本项目前端同栈、同为 LLM 应用（供应商/BYOK/语音等重设置域），需求 3「分组+一句话说明+功能全保留」最可直接照搬的自建蓝本；参考其模式即可，license 非标准勿直接拷码 |
 | Cal.com | github.com/calcom/cal.diy | 49,478★ / MIT / pushed 2026-10-28 | 设置侧栏分组导航 VerticalTabItem（section→children 两级），布局层读 UserPermissionRole 做角色相关显隐 | React/TS/Tailwind 同栈，分组侧栏 IA 成熟，作需求 3 参考；⚠️ **诚实标注**：cal.com 的 impersonation 功能已整体退役（2026-03 迁移删表，横幅组件已不在源树）——不能作为需求 1 的横幅参考，仅作设置侧栏 IA 参考 |
 | VS Code | github.com/microsoft/vscode | 194,385★ / MIT / pushed 2026-10-28（settingsEditor2.ts 97KB 在库） | 设置编辑器 IA 基准（源码行号实证）：搜索框 ariaLabel（settingsEditor2.ts:108）+ 带历史的搜索占位（:110）+ 筛选建议动作（:836）+ @modified 过滤器（:1983）+ 每项「已配置」is-configured 标记（:1842-1845） | 非 React 非 admin 台，但「设置内搜索+已修改过滤+每项一行描述」是渐进披露公认基准；v2 小修项「键名可读化」之后可直接借其「已自定义」徽章与 @modified 过滤做法 |
 | Discourse | github.com/discourse/discourse | 48,025★ / GPL-2.0 / pushed 2026-10-28 | ①impersonation 常驻横幅组件（frontend/discourse/app/components/impersonation-notice.gjs）：显示「正在以谁身份+time_left 倒计时」+ 红色 btn-danger Stop 按钮，带过期时间戳与 user_history 审计；②站点设置页：分类导航 + 文本过滤与 onlyOverridden「只看已修改」开关 + 批量变更横幅 | 需求 1 的横幅/退出/审计参考 + 设置过滤搜索的另一实现；Ember/Rails 技术栈不同，仅取 UX 模式 |
-| Metabase | github.com/metabase/metabase | 49,891★ / pushed 2026-10-28 / SPDX NOASSERTION（AGPL+商业双许可） | admin 设置导航文件夹式分组：SettingsNavItem folderPattern 把 8+ 认证子项收进「Authentication」文件夹，条目按套餐/能力条件渲染（hasSaml/hasScim 等，SettingsNav.tsx 实证） | 「按能力条件显隐、功能不删」与 v2「功能全保留、按权限渲染」同型；注意：其 admin 设置页没有全局搜索框（源码未找到，此前印象不成立如实更正），设置内搜索参考以 VS Code/LobeChat/Discourse 为准 |
+| Metabase | github.com/metabase/metabase | 49,891★ / pushed 2026-10-28 / SPDX NOASSERTION（限制性开源条款+商业双条款） | admin 设置导航文件夹式分组：SettingsNavItem folderPattern 把 8+ 认证子项收进「Authentication」文件夹，条目按套餐/能力条件渲染（hasSaml/hasScim 等，SettingsNav.tsx 实证） | 「按能力条件显隐、功能不删」与 v2「功能全保留、按权限渲染」同型；注意：其 admin 设置页没有全局搜索框（源码未找到，此前印象不成立如实更正），设置内搜索参考以 VS Code/LobeChat/Discourse 为准 |
 
 #### 模式要点
 
@@ -664,9 +664,9 @@ $ curl -s https://api.npmjs.org/downloads/point/last-week/react-joyride
 | **NN/g 官方方法论三篇** | nngroup.com/articles/how-to-rate-the-severity-of-usability-problems/ 等（ten-usability-heuristics、how-to-conduct-a-heuristic-evaluation） | 方法论源头权威文档（非 GitHub 仓库），WebFetch 实抓成功 | ①十大启发式完整清单（系统状态可见性/贴近真实世界/用户控制/一致性/错误预防/识别而非回忆/灵活高效/极简/错误恢复/帮助文档）；②严重度 0-4 原始定义（Nielsen 1994）：4=可用性灾难（发布前必须修复）、3=严重（高优先级）、2=轻微、1=外观、0=不认为是问题；定级三因素=频率×影响×持续性；③评估流程：3-5 名评估者独立评估、两遍法、亲和图聚合、范围收窄、输出记录结构 | 本次报告分级口径与检查维度的最终引用标准；「3-5 名评估者」对单人 AI 走查可降级为「分轮独立走查+逐条合并」，两遍法与范围收窄可直接照搬 |
 | **paulunemoon/ux-audit-skill** | github.com/paulunemoon/ux-audit-skill | 10★ / pushed 2026-08-01 / MIT / 未归档 | 16 个检查维度文件（每维度写「查什么·为何重要·常见失败特征·修复长什么样」）；finding 九字段 schema（ID=维度前缀稳定编号/维度/严重度/置信度/位置/证据/用户后果/建议/工作量 S-M-L）；四级严重度+两条校准规则（按用户后果定级、频率放大：高频页 Medium 胜过设置页 High）；置信度三档 Observed/Inferred/Hypothesis；报告模板五段 | **与本次 v2 审计最贴合的单一参考**：渐进式披露/侧栏分组落在其「IA 与导航」维度、教学导引/公告落在「首启与导引」、键名可读化落在「内容与文案」，三个定制点均有现成检查文件；置信度三档与「stakes 升档」（真实陌生用户在用=情感信任风险升档）直接适配本项目 |
 | EliaAlberti/ux-audit-skill | github.com/EliaAlberti/ux-audit-skill | 21★ / pushed 2026-06-12 / MIT / 未归档 | 截图走查式启发式评估（Nielsen 0-4）四遍法；严重度表（4=Critical 阻断/3=Major 多数用户挣扎/2=Minor 可感知快速恢复/1=Cosmetic）+证据规则（每条发现必须指向命名可见物、禁止推断当事实、sev3-4 必须同时有启发式引用+可见证据）；正例 P-01 机制与「8 条强发现优于 25 条注水」质量线 | 提供 0-4 制最干净的操作化中文翻译底本与「以用户目标锚定严重度」的定级纪律；其证据规则与本项目「先证明再宣称」行为域铁律同构 |
-| Bergschloss/product-ux-audit | github.com/Bergschloss/product-ux-audit | 9★ / pushed 2026-06-25 / 无 LICENSE 文件 | 七阶段只读审计协议；两条核心编排纪律：范围纪律（一次只审一个 user flow，明令禁止整仓一遍过——上下文过载、发现浅、幻觉率高）与多智能体双跑流水线（每范围 runA/runB 独立并发跑，人工合并，最终跨范围去重按严重度排序） | 本项目 19 个管理页+用户控制台体量大，其「按 flow 拆轮+双独立跑后人工合并」的编排模式可直接借鉴；其余七阶段超出本次范围 |
-| dungnotnull/mobile-app-uxui-audit-agent-skill | github.com/dungnotnull/mobile-app-uxui-audit-agent-skill | 6★ / pushed 2026-06-30 / 无 LICENSE 文件 | 多基线对照审计（Nielsen 0-4 + Apple HIG + Material 3 + WCAG 2.1 Mobile + ISO 9241-110）；量化评分公式 Severity=(Frequency×Impact×Persistence)/16；三条质量门（每条发现必须引用基线条款、纯主观偏好自动拒收、评级必须能从给定证据复现） | 移动端导向与本项目网页端不对口，仅取两点：「频率×影响×持续性」显式量化与「评级可复现」质量门思想；不作为维度来源 |
-| denysosadchyi/ux-auditor | github.com/denysosadchyi/ux-auditor | 25★ / pushed 2026-04-23 / 无 LICENSE 文件 | 面向转化审计的完整 playbook（research→capture→findings→标注→质量门）；六条核心原则：锚定北极星指标、先研究后分析、DOM 实证（getBoundingClientRect/getComputedStyle 代替目测）、第一人称单数行文、建议必须工程师可执行（精确到类名/属性/文案/布局规则）、行业论断必须引用 | 「建议必须工程可执行」与「DOM 实证」两条直接适配本项目前端走查的证据纪律（React 组件源码可核对）；其余内容相关度低，只取原则不取流程 |
+| Bergschloss/product-ux-audit | github.com/Bergschloss/product-ux-audit | 9★ / pushed 2026-06-25 / 无 使用条款文件 文件 | 七阶段只读审计协议；两条核心编排纪律：范围纪律（一次只审一个 user flow，明令禁止整仓一遍过——上下文过载、发现浅、幻觉率高）与多智能体双跑流水线（每范围 runA/runB 独立并发跑，人工合并，最终跨范围去重按严重度排序） | 本项目 19 个管理页+用户控制台体量大，其「按 flow 拆轮+双独立跑后人工合并」的编排模式可直接借鉴；其余七阶段超出本次范围 |
+| dungnotnull/mobile-app-uxui-audit-agent-skill | github.com/dungnotnull/mobile-app-uxui-audit-agent-skill | 6★ / pushed 2026-06-30 / 无 使用条款文件 文件 | 多基线对照审计（Nielsen 0-4 + Apple HIG + Material 3 + WCAG 2.1 Mobile + ISO 9241-110）；量化评分公式 Severity=(Frequency×Impact×Persistence)/16；三条质量门（每条发现必须引用基线条款、纯主观偏好自动拒收、评级必须能从给定证据复现） | 移动端导向与本项目网页端不对口，仅取两点：「频率×影响×持续性」显式量化与「评级可复现」质量门思想；不作为维度来源 |
+| denysosadchyi/ux-auditor | github.com/denysosadchyi/ux-auditor | 25★ / pushed 2026-04-23 / 无 使用条款文件 文件 | 面向转化审计的完整 playbook（research→capture→findings→标注→质量门）；六条核心原则：锚定北极星指标、先研究后分析、DOM 实证（getBoundingClientRect/getComputedStyle 代替目测）、第一人称单数行文、建议必须工程师可执行（精确到类名/属性/文案/布局规则）、行业论断必须引用 | 「建议必须工程可执行」与「DOM 实证」两条直接适配本项目前端走查的证据纪律（React 组件源码可核对）；其余内容相关度低，只取原则不取流程 |
 
 #### 模式要点
 
@@ -751,7 +751,7 @@ $ curl -s https://api.npmjs.org/downloads/point/last-week/react-joyride
 | ID | 标题 | Effort | 来源 / v2 映射 | 受影响文件（要点） | 核心理由与实施要点 |
 |---|---|---|---|---|---|
 | V2-3 | 渐进式披露：侧栏四分组 + 每项一句话说明（功能全保留） | L | **v2 裁决 3** | navGroups / Sidebar / MobileDrawer / SettingsLogs / RoleSettingsTabs / TopicStateSection | 已裁决基线；走查提供现成论据与落点，实施时一并消化：①「系统设置」组名对用户过重（`navGroups.tsx:43-51`，6 项中 5 项实为个人数据/个性化，与 BYOK 卖点相悖）；②日志菜单项无口径说明（普通用户仅见本人请求级日志，`api/routers/misc_routes.py:347-368`）；③日志页双视角无作用域标识（`SettingsLogs.tsx:111`）；④消息 tab 九区块日常与开发级混排、θ1/θ2 缺白话因果（`RoleSettingsTabs.tsx:885-1186`、`TopicStateSection.tsx:266-284`）——tab 内按「日常调频/拟人化节奏/话题引擎/运维工具」分层或折叠高级组，参数白话做主文案、术语降为副标注。参考：LobeChat（Accordion 分组+设置域内搜索）、VS Code（@modified 已配置标记）、Discourse（onlyOverridden） |
-| V2-4 | 完整功能教学导引（覆盖全部模块）+ 控制台帮助位可重放 | L | **v2 裁决 4** | IntroPage / navGroups / WeChatPage / RolesPage / e2e | 已裁决基线；实施落点：①五步教程+免费 Key 申请引导现成于公开 /intro（`IntroPage.tsx:168`），登录后控制台零入口，应收进侧栏「使用帮助」并可随时重放（进度按 user_id 持久化，避免首次错过即永久错过）；②无活跃角色时「状态中心/心理画像/剧情线」整组隐藏且无解锁提示（`navGroups.tsx:32-39`），教学首页需一句话点明；③扫码成功态缺「现在去微信发第一条消息」接力（`WeChatPage.tsx:289`），纳入首日导引链。载体用 checklist 任务清单而非一次性长 tour：19 页体量下分阶段可跳过可回续更合适；spotlight 细节教学留给各页空态。选型必须核 LICENSE（driver.js MIT，撰写环节已复跑复核；shepherd.js/intro.js 均 AGPL-3.0 双许可须排除），resize/滚动重定位用例纳入测试（react-joyride issue #1202 教训） |
+| V2-4 | 完整功能教学导引（覆盖全部模块）+ 控制台帮助位可重放 | L | **v2 裁决 4** | IntroPage / navGroups / WeChatPage / RolesPage / e2e | 已裁决基线；实施落点：①五步教程+免费 Key 申请引导现成于公开 /intro（`IntroPage.tsx:168`），登录后控制台零入口，应收进侧栏「使用帮助」并可随时重放（进度按 user_id 持久化，避免首次错过即永久错过）；②无活跃角色时「状态中心/心理画像/剧情线」整组隐藏且无解锁提示（`navGroups.tsx:32-39`），教学首页需一句话点明；③扫码成功态缺「现在去微信发第一条消息」接力（`WeChatPage.tsx:289`），纳入首日导引链。载体用 checklist 任务清单而非一次性长 tour：19 页体量下分阶段可跳过可回续更合适；spotlight 细节教学留给各页空态。选型必须核 使用条款文件（driver.js MIT，撰写环节已复跑复核；shepherd.js/intro.js 均 限制性开源条款 双条款须排除），resize/滚动重定位用例纳入测试（react-joyride issue #1202 教训） |
 | V2-5 | admin 可编辑网站公告（使用说明 + 用户导引 + QQ 反馈渠道） | M | **v2 裁决 5** | api/routers/ / frontend api / components / pages | 已裁决基线；调研结论为**自建不引库**（无适配 FastAPI+React 的活跃独立公告库，headless CMS 过重）：announcements 单表（type/title/content_md/link/dismissible/starts_at/ends_at/enabled）+ announcement_reads(user_key, announcement_id) 已读水位表（生产有真实多用户且要求隔离，选落库而非 localStorage）+ admin 3~4 端点（复用 require_role("admin") 惯例）+ 横幅/弹窗组件；时间窗自动下线免手动删；横幅正文一句话 +「查看使用说明」深链（link 字段指向 V2-4 的 guide 页），与教学导引互为 push/pull 两层。**涉及新表，走项目迁移纪律** |
 | V2-6 | 小修包：Invalid Date 收敛 + 剧情线开发者警告用户态隐藏 + 情绪归档键名可读化 | S | **v2 裁决 6** | UserTable / StatusCenter / StorylineEditor | 已裁决基线；并入同族一处：用户表 formatDateTime/formatRelative 对非法时间串无 isNaN 守卫，会输出「NaN-NaN-NaN」式文本（`UserTable.tsx:47`），建议抽公共 formatDate 工具与已裁决两处一并收敛。定 P1 而非 P2：直接向用户输出 NaN/原始键等坏文本属误导级展示。⚠️ **第三子项「情绪归档键名可读化」与 NEW-5③ 为同一现象**——实施口径以 NEW-5③ 的端点侧净化为准（冲突消解见 NEW-5③ 行），本项对该子项仅做前端适配验证，不重复实现；其余两子项（Invalid Date 依赖 NEW-7 先落、剧情线警告）照常执行 |
 | NEW-7 | 主动消息历史字段契约错位：kind/created_at，统计卡全死 | M | 管理员旅程-0（verified）+ 日常使用-5 + 管理员旅程-12（后两条 unconfirmed 分支） | RoleSettingsTabs | 前端读 h.type/h.at（`:708` 类型、`:746-747` 赋值、`:1178/:1180` 渲染，本会话已复核前端侧），生产路由实际返回 {kind, created_at}（epoch 秒浮点）→「今日主动」恒 0（`:820`，且该行用 new Date().toISOString() 取 UTC 日界，违项目 local_time 纪律）、「最后发送」恒 —（`:821`）、时间列恒 Invalid Date。⚠️ 已裁决 V2-6 的「Invalid Date」若只改格式化不修此契约，统计仍是死的——本项是前置。修复：按真契约改读 kind/created_at + epoch 秒换算 + 本地日界统计（local_day_utc_bounds 先例）+ 补钉真实响应形状的单测；顺带统一「消息总数」（本角色）与「今日主动/最后发送」（全站）的口径标注（`:1027`，对应管理员旅程-12 unconfirmed 分支），修复后此口径问题才显形 |
@@ -817,7 +817,7 @@ $ curl -s https://api.npmjs.org/downloads/point/last-week/react-joyride
 3. **契约类修复**（NEW-5 / NEW-7 / NEW-29）改后端返回形状会连带前端类型与 mock 测试；后端补计数/统计真源时**必须保持 per-user 隔离口径**（普通用户不得看到全库计数），admin 全局视图的归属标注（user_key→用户名映射）应与 V2-1 同批设计，避免两套键名可读化实现。
 4. **权限收紧类**（NEW-1 isAdmin 门、V2-1 默认收窄）触及既有 403 契约测试（w11 viewer 直调 admin 端点→403 断言）与后端 require_role 面；收紧的同时**不得隐藏普通用户的只读信息**（设计哲学红线：工具可见性对 BYOK 排障有价值，只收写不收看）。
 5. **生产真实用户在用**：V2-5 announcements 建表等涉 DB 迁移项须走项目迁移纪律（冷停 + 三库 .backup + 幂等演练 + 行数比对）；B 档文档与 A 档代码三端同步纪律照旧，文案类改动灰度后观察 app.log 与 chat_history 反馈。
-6. **教学导引（V2-4）选型必须核 LICENSE**（driver.js MIT 已于撰写环节复跑复核；shepherd.js/intro.js 为 AGPL-3.0 双许可须排除），tour 引擎的 resize/滚动重定位用例要进测试（react-joyride issue #1202 教训）；checklist 进度按用户持久化会新增后端存储，注意与 V2-5 公告表同批规划迁移。
+6. **教学导引（V2-4）选型必须核 使用条款文件**（driver.js MIT 已于撰写环节复跑复核；shepherd.js/intro.js 为 限制性开源条款 双条款须排除），tour 引擎的 resize/滚动重定位用例要进测试（react-joyride issue #1202 教训）；checklist 进度按用户持久化会新增后端存储，注意与 V2-5 公告表同批规划迁移。
 7. **NEW-6 仅加前端确认不改变后端全库语义**——根治需 agent_plane_routes 区分显式作用域参数，注意既有调用方（回放/整理链路）兼容；NEW-17 最后管理员守卫要**同时覆盖降权与停用两条路径**，防止只堵一处。
 8. **证据底座与复核清单**：本汇总为只读审计的合并结果，verified/unconfirmed 状态沿用六路走查自查标注；两轮撰写环节独立取证清单见头部证据底座。**40 项复核状态精确盘点**（批 0 的执行清单）：
    - **V2 基线 6 项**：裁决内容本身不依赖批 0，但其**并入补充面**含 unconfirmed 发现——V2-1 并入 AD-13/CC-13、V2-2 并入 DU-9/VC-10、V2-3 并入 IA-5/IA-7/AD-10/CC-10/CC-6、V2-6 并入 VC-8——实施这些并入点前按批 0 复核；

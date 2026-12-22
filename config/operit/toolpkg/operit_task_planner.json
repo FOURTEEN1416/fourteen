@@ -1,0 +1,11 @@
+{
+  "toolpkg_id": "operit_task_planner",
+  "display_name": "端侧任务拆解器",
+  "version": "1.0.0",
+  "api_version": 2,
+  "main": "operit_task_planner.js",
+  "permissions": ["notify"],
+  "tools": [
+    {"name": "plan_task", "description": "把目标拆为 3-5 个可验证步骤"}
+  ]
+}

@@ -4,10 +4,11 @@
 
 - 本路由：``GET /plugins``、``POST /plugins/install``、``POST /plugins/{id}/enable|disable``、
   ``DELETE /plugins/{id}``、``PUT /plugins/{id}/config``；
-- kernel 路由：``/plugins/{id}/reload``、``/plugins/{id}/capability``、``/plugins/audit``、``/extensions``。
+- kernel 路由：``/plugins/kernel``（内核视角清单）、``/plugins/{id}/reload``、
+  ``/plugins/{id}/capability``、``/plugins/audit``、``/extensions``。
 
-鉴权口径照抄 routes_world.py（``deps.current_user``）。启停覆盖层按
-``user_id + character_id`` 隔离；内置核心默认启用。审计事件名 ``plugin.install /
+鉴权口径照抄 routes_world.py（``deps.current_user``）。v2 插件启停按 ``user_id`` 写独立
+覆盖层；内置核心插件启停按 ``user_id + character_id`` 隔离，默认启用。审计事件名 ``plugin.install /
 enable / disable / uninstall / config``，落既有 ``agent_v2_audit`` 表，可经
 ``/agent/audit`` 查询。
 """
@@ -124,7 +125,7 @@ async def list_plugins(user: User = Depends(deps.current_user)) -> dict[str, Any
     svc = service_registry.get_service_registry()
 
     merged: dict[str, dict[str, Any]] = {}
-    for entry in registry.public_items():
+    for entry in registry.public_items(user_id=int(user.id)):
         entry["ready"] = svc.inject_ready(entry.get("inject", []))
         merged[entry["id"]] = entry
 
@@ -190,7 +191,7 @@ async def enable_plugin(
     _require_plugin(plugin_id)
     registry = module_registry.get_registry()
     if registry.by_id(plugin_id) is not None:
-        module_registry.set_enabled(plugin_id, True)
+        module_registry.set_enabled(plugin_id, True, user_id=int(user.id))
     _kernel_mirror(int(user.id), deps.active_character_id(), plugin_id, True)
     service_registry.get_service_registry().fire("on_enable", plugin_id)
     _audit(int(user.id), plugin_id, "plugin.enable")
@@ -205,7 +206,7 @@ async def disable_plugin(
     _require_plugin(plugin_id)
     registry = module_registry.get_registry()
     if registry.by_id(plugin_id) is not None:
-        module_registry.set_enabled(plugin_id, False)
+        module_registry.set_enabled(plugin_id, False, user_id=int(user.id))
     _kernel_mirror(int(user.id), deps.active_character_id(), plugin_id, False)
     service_registry.get_service_registry().fire("on_disable", plugin_id)
     _audit(int(user.id), plugin_id, "plugin.disable")
@@ -238,7 +239,7 @@ async def update_plugin_config(
     registry = module_registry.get_registry()
     if registry.by_id(plugin_id) is None:
         raise AppError(ERR_MODULE, "这个插件还没装上", status_code=404)
-    config = module_registry.update_config(plugin_id, body.config)
+    config = module_registry.update_config(plugin_id, body.config, user_id=int(user.id))
     service_registry.get_service_registry().fire("on_config_change", plugin_id)
     _audit(int(user.id), plugin_id, "plugin.config")
     return {"ok": True, "id": plugin_id, "config": config}

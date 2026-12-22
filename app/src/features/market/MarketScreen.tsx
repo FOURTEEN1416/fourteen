@@ -3,7 +3,7 @@
  *
  *  - 顶部搜索 + 7 个分区 chips：小程序 App / 插件 / 技能 / MCP / 角色包 / 已安装 / 最近使用；
  *  - 统一条目卡片：icon · 标题 · 一句描述 · 作者 · 版本 · 状态按钮；
- *  - 详情页：权限预览 · 能做什么（tools / 技能触发词）· 来源 · 版本 / 许可 / 仓库 · 安装 / 启用 / 禁用 / 卸载；
+ *  - 详情页：权限预览 · 能做什么（tools / 技能触发词）· 来源 · 版本 / 仓库 · 安装 / 启用 / 禁用 / 卸载；
  *  - 「小程序 App」分区仅展示索引返回的测试条目，无条目时给空态；不预置任何具体应用。
  *
  * 后端不可用时按失败降级：错误态 + 重试，不崩；「最近使用」读本地记录。
@@ -445,7 +445,6 @@ function DetailModal({ vm, busy, onClose, onInstall, onToggle, onUninstall, onOp
           <View style={styles.detailMeta}>
             {vm.author ? <MetaLine label="作者" value={vm.author} /> : null}
             {vm.source ? <MetaLine label="来源" value={vm.source} /> : null}
-            {vm.license ? <MetaLine label="许可" value={vm.license} /> : null}
             {vm.repository?.url ? <MetaLine label="仓库" value={vm.repository.url} /> : null}
             {vm.homepage ? <MetaLine label="主页" value={vm.homepage} /> : null}
           </View>
