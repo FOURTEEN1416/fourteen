@@ -33,6 +33,7 @@ def _sub_routers() -> list[tuple[str, object]]:
         routes_characters,
         routes_chat,
         routes_chat_manage_v18,
+        routes_device,
         routes_diag_v18,
         routes_groups,
         routes_identity,
@@ -82,6 +83,7 @@ def _sub_routers() -> list[tuple[str, object]]:
         ("me", routes_me.router),
         ("portal", routes_portal.router),
         ("agent_v2", routes_agent_v2.router),
+        ("device", routes_device.router),
     ]
 
 

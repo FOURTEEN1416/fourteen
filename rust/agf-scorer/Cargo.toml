@@ -1,0 +1,21 @@
+[package]
+name = "agf-scorer"
+version = "0.1.0"
+edition = "2021"
+description = "BM25 scoring sidecar for the ai-girlfriend knowledge retriever"
+license = "MIT"
+
+[[bin]]
+name = "agf-scorer"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.7"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

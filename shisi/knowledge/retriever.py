@@ -7,6 +7,8 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from shisi.knowledge import rust_scorer
+
 
 @dataclass
 class KnowledgeChunk:
@@ -113,13 +115,17 @@ class KeywordRetriever:
                 tokens.append(bigram)
         return tokens
 class BM25Retriever(KeywordRetriever):
-    def __init__(self, k1: float = 1.5, b: float = 0.75):
+    def __init__(self, k1: float = 1.5, b: float = 0.75, use_rust: bool | None = None):
         super().__init__()
         self._k1 = k1
         self._b = b
         self._avg_doc_len: float = 0.0
         self._idf_cache: dict[str, float] = {}
         self.sources_version: int = 0
+        # None → 跟随 env（rust_scorer.is_configured()）；显式 True/False 覆盖。
+        self.use_rust = (
+            use_rust if use_rust is not None else rust_scorer.is_configured()
+        )
     def save(self, path: str | Path, sources_version: int = 0) -> None:
         data = {
             "k1": self._k1,
@@ -174,6 +180,54 @@ class BM25Retriever(KeywordRetriever):
                     self._idf_cache[token] = idf
     def add_chunks(self, chunks: list[KnowledgeChunk]) -> None:
         self.index(self._chunks + chunks)
+
+    def rust_stats(self) -> dict[str, int]:
+        """Rust sidecar 调用统计快照（透传 rust_scorer.get_stats）。"""
+        return rust_scorer.get_stats()
+
+    def _score_with_rust(
+        self, query_counter: Counter
+    ) -> list[tuple[float, int]] | None:
+        """构造 compact payload 调 Rust sidecar；不可用 / 失败返回 None。"""
+        if not self.use_rust:
+            return None
+        docs = [
+            {"id": idx, "len": chunk_tokens.total(), "tf": dict(chunk_tokens)}
+            for idx, chunk_tokens in enumerate(self._chunk_token_counts)
+        ]
+        result = rust_scorer.score_bm25(
+            k1=self._k1,
+            b=self._b,
+            avg_doc_len=self._avg_doc_len,
+            idf=self._idf_cache,
+            query=list(query_counter.items()),
+            docs=docs,
+        )
+        if result is None:
+            return None
+        return [(score, idx) for idx, score in result]
+
+    def search(self, query: str, top_k: int = 5) -> RetrievalResult:
+        if not self._chunks or not query.strip():
+            return RetrievalResult(chunks=list(self._chunks), total_chunks=self._total_chunks)
+        query_tokens = self._tokenize(query)
+        if not query_tokens:
+            return RetrievalResult(chunks=list(self._chunks), total_chunks=self._total_chunks)
+        query_counter = Counter(query_tokens)
+        scored = self._score_with_rust(query_counter)
+        if scored is None:
+            scored = []
+            for idx, chunk_tokens in enumerate(self._chunk_token_counts):
+                score = self._compute_score(
+                    query_counter, chunk_tokens, self._chunks[idx].content
+                )
+                scored.append((score, idx))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        result_chunks: list[KnowledgeChunk] = []
+        for score, idx in scored[:top_k]:
+            result_chunks.append(replace(self._chunks[idx], score=score))
+        return RetrievalResult(chunks=result_chunks, total_chunks=self._total_chunks)
+
     def _compute_score(self, query_tokens: Counter, chunk_tokens: Counter, content: str) -> float:
         if not chunk_tokens or not self._avg_doc_len:
             return 0.0

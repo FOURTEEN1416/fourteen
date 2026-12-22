@@ -29,11 +29,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Avatar } from '../../components/Avatar';
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
-import { avatarColor, radius, space } from '../../theme/tokens';
+import { radius, space } from '../../theme/tokens';
 import { light as lightHaptic } from '../../lib/haptics';
 import { usePortrait, type PortraitSlot } from '../../lib/portrait';
+import { resolveCharacterKey } from '../pet/petLogic';
+import { LayeredCharacter } from '../pet/LayeredCharacter';
 
-import { initialChar, normalizeTilt, PSEUDO3D_DEFAULTS } from './pseudo3dLogic';
+import { normalizeTilt, PSEUDO3D_DEFAULTS } from './pseudo3dLogic';
 
 interface Pseudo3DCharacterCardProps {
   cid: string;
@@ -67,7 +69,9 @@ export function Pseudo3DCharacterCard({
   const reduceMotion = useApp((s) => s.settings.reduce_motion);
   const portrait = usePortrait(cid, slot, name ? { name } : {});
 
-  const source = sceneSource ?? (portrait.uri ? { uri: portrait.uri } : portrait.source);
+  // 生活照（life-*）走原图；其余角色形象走同套分层 LayeredCharacter。
+  const photoSource = sceneSource ?? (portrait.uri ? { uri: portrait.uri } : null);
+  const charKey = resolveCharacterKey(cid, name);
 
   const [size, setSize] = useState({ w: 0, h: 0 });
   const responderRef = useRef<ReturnType<typeof PanResponder.create> | null>(null);
@@ -185,19 +189,22 @@ export function Pseudo3DCharacterCard({
         ]}
       />
 
-      {/* 人物层：本位视差 */}
+      {/* 人物层：本位视差；生活照走原图，其余走分层立绘 */}
       <Animated.View
         style={[
           styles.character,
           { transform: [{ translateX: px }, { translateY: py }] },
         ]}
       >
-        {source ? (
-          <Image source={source} style={styles.characterImage} resizeMode="cover" />
+        {photoSource ? (
+          <Image source={photoSource} style={styles.characterImage} resizeMode="cover" />
         ) : (
-          <View style={[styles.fallback, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
-            <Text style={[type.title, { color: avatarColor(cid), fontSize: 40 }]}>{initialChar(name)}</Text>
-          </View>
+          <LayeredCharacter
+            charKey={charKey}
+            state="idle"
+            reduceMotion={reduceMotion}
+            style={styles.characterImage}
+          />
         )}
       </Animated.View>
 
@@ -255,13 +262,6 @@ const styles = StyleSheet.create({
   backdrop: StyleSheet.absoluteFill,
   character: { width: '100%', height: '100%' },
   characterImage: { width: '100%', height: '100%' },
-  fallback: {
-    width: '100%',
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-  },
   glow: StyleSheet.absoluteFill,
   label: {
     position: 'absolute',

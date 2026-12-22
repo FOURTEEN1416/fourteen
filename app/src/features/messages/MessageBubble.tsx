@@ -12,7 +12,17 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import type { AudioPlayer } from 'expo-audio';
@@ -22,7 +32,7 @@ import { authHeaders } from '../../api/client';
 import { playUrl, stopPlayback } from '../../api/audio';
 import type { SourceRef, VoiceSegment } from '../../shared/contracts';
 import type { ChatMessage } from './model';
-import { bodyText, isRecalled, stickerSource } from './model';
+import { bodyText, isRecalled, isTextFile, stickerSource } from './model';
 import { queueStatusLabel } from './offlineSendState';
 import { ME_AVATAR } from '../../lib/meAvatar';
 import { PortraitAvatar } from './PortraitAvatar';
@@ -94,7 +104,32 @@ function MessageBubbleImpl({
   const [playing, setPlaying] = useState(false);
   const [imagePreview, setImagePreview] = useState<MediaSource | null>(null);
   const [videoMediaId, setVideoMediaId] = useState<string | null>(null);
+  const [filePreview, setFilePreview] = useState<{
+    filename: string;
+    content: string;
+    loading: boolean;
+    error: string | null;
+  } | null>(null);
   const playerRef = useRef<AudioPlayer | null>(null);
+
+  /** 拉取文本类文件正文；非文本 / 无 mediaId 不动作；加载失败给轻提示，不崩溃。 */
+  const openFilePreview = async (msg: ChatMessage) => {
+    if (!msg.mediaId || !isTextFile(msg.mediaMime, msg.mediaFilename)) return;
+    const filename = msg.mediaFilename || msg.voiceText || '文档';
+    setFilePreview({ filename, content: '', loading: true, error: null });
+    try {
+      const res = await fetch(mediaUrl(msg.mediaId), { headers: authHeaders() });
+      const content = await res.text();
+      setFilePreview({ filename, content, loading: false, error: null });
+    } catch (err) {
+      setFilePreview({
+        filename,
+        content: '',
+        loading: false,
+        error: err instanceof Error ? err.message : '读取失败',
+      });
+    }
+  };
 
   // 离开消息时停掉本条语音；播放器由 audio 模块单例回收。
   useEffect(() => {
@@ -505,6 +540,7 @@ function MessageBubbleImpl({
             onLongPress={() => onLongPress(msg)}
             onPress={() => {
               if (selectable) onToggleSelect?.();
+              else void openFilePreview(msg);
             }}
             delayLongPress={280}
             hitSlop={8}
@@ -530,6 +566,9 @@ function MessageBubbleImpl({
             </View>
           </Pressable>
           {renderSelectBadge()}
+          {filePreview ? (
+            <FilePreviewModal preview={filePreview} onClose={() => setFilePreview(null)} />
+          ) : null}
           {renderMentions()}
           {renderStatus()}
         </View>
@@ -849,6 +888,76 @@ function ImagePreviewModal({ source, onClose }: { source: MediaSource; onClose: 
   );
 }
 
+/** 文本文件预览：浅色纸感 Modal，文件名 + 正文滚动；分享 / 关闭。 */
+function FilePreviewModal({
+  preview,
+  onClose,
+}: {
+  preview: { filename: string; content: string; loading: boolean; error: string | null };
+  onClose: () => void;
+}) {
+  const { theme, type } = useTheme();
+
+  const share = async () => {
+    if (!preview.content) return;
+    try {
+      await Share.share({ title: preview.filename, message: preview.content });
+    } catch {
+      /* 用户取消分享：忽略 */
+    }
+  };
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={[styles.previewBg, { backgroundColor: cover.paper }]}>
+        <PaperBackdrop calm />
+        <View style={[styles.fileModal, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+          <Text style={[type.meta, styles.fileName, { color: theme.text }]} numberOfLines={2}>
+            {preview.filename}
+          </Text>
+          {preview.loading ? (
+            <View style={styles.fileBodyCenter}>
+              <ActivityIndicator color={cover.indigoInk} />
+            </View>
+          ) : preview.error ? (
+            <Text style={[type.meta, { color: theme.danger }]}>{preview.error}</Text>
+          ) : (
+            <ScrollView style={styles.fileBodyScroll} contentContainerStyle={styles.fileBodyContent}>
+              <Text style={[type.meta, { color: theme.text2, fontSize: 13, lineHeight: 20 }]}>
+                {preview.content}
+              </Text>
+            </ScrollView>
+          )}
+          <View style={styles.fileActions}>
+            <Pressable
+              onPress={onClose}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="关闭"
+              style={[styles.fileActionBtn, { borderColor: theme.line }]}
+            >
+              <Text style={[type.meta, { color: theme.text2 }]}>关闭</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => void share()}
+              disabled={!preview.content}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="分享"
+              style={[
+                styles.fileActionBtn,
+                { backgroundColor: theme.accentSoft, borderColor: theme.accent },
+              ]}
+            >
+              <Text style={[type.meta, { color: theme.accent, fontWeight: '600' }]}>分享</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 /** 视频弹层：独立小组件持有 player，避免条件调用 hooks；纸间浅底播放 */
 function VideoPlayerModal({ mediaId, onClose }: { mediaId: string; onClose: () => void }) {
   const player: VideoPlayer = useVideoPlayer(
@@ -1030,6 +1139,26 @@ const styles = StyleSheet.create({
   fileBody: { flex: 1, minWidth: 0, gap: 2 },
   fileName: { fontSize: 13, flexShrink: 1 },
   fileMeta: { fontSize: 11 },
+  fileModal: {
+    width: '88%',
+    maxHeight: '78%',
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: space.lg,
+    gap: space.md,
+  },
+  fileBodyCenter: { paddingVertical: space.xl, alignItems: 'center' },
+  fileBodyScroll: { maxHeight: '52%' },
+  fileBodyContent: { paddingBottom: space.sm },
+  fileActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm },
+  fileActionBtn: {
+    height: 36,
+    paddingHorizontal: space.md,
+    borderRadius: radius.button,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   sourcesBlock: { marginTop: 4, gap: 3 },
   sourcesToggle: { flexDirection: 'row', alignItems: 'center', gap: 3, minHeight: 22 },
   sourcesList: { gap: 4, paddingLeft: 15 },

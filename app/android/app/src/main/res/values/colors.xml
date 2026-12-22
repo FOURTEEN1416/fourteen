@@ -1,0 +1,6 @@
+<resources>
+  <color name="splashscreen_background">#EDEDED</color>
+  <color name="iconBackground">#EDEDED</color>
+  <color name="colorPrimary">#07C160</color>
+  <color name="notification_icon_color">#07C160</color>
+</resources>

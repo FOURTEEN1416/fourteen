@@ -1,0 +1,10 @@
+<resources>
+  <string name="app_name">唯一的你</string>
+  <string name="expo_system_ui_user_interface_style" translatable="false">automatic</string>
+  <string name="shortcut_messages">消息</string>
+  <string name="shortcut_messages_long">打开对话列表</string>
+  <string name="shortcut_mood">她的心情</string>
+  <string name="shortcut_mood_long">看她最近的情绪与回忆</string>
+  <string name="agf_accessibility_label">唯一的你 · 手机操控</string>
+  <string name="agf_accessibility_desc">仅在你于 Agent 助理里批准设备操作后，用于读取当前屏幕、点按与输入文字。支付、密码、验证码与系统设置永远不会自动执行。</string>
+</resources>

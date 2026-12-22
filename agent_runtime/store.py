@@ -61,7 +61,27 @@ CREATE TABLE IF NOT EXISTS agent_v2_mcp(
   created_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, id)
 );
+CREATE TABLE IF NOT EXISTS agent_pending(
+  id TEXT NOT NULL PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  session_id TEXT NOT NULL DEFAULT '',
+  character_id TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL CHECK(status IN (
+    'awaiting_confirm','awaiting_client','done','denied','expired','cancelled')),
+  kind TEXT NOT NULL DEFAULT 'server',
+  tool TEXT NOT NULL,
+  args_json TEXT NOT NULL DEFAULT '{}',
+  messages_json TEXT NOT NULL DEFAULT '[]',
+  context_json TEXT NOT NULL DEFAULT '{}',
+  round INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 """
+
+# 确认 / 客户端回执挂起的有效期（秒）；过期自动 expired，不再执行。
+PENDING_TTL_SECONDS = 120
 
 _LOCK = threading.Lock()
 _INIT: set[str] = set()
@@ -343,3 +363,161 @@ def set_mcp_enabled(user_id: int, mcp_id: str, enabled: bool) -> bool:
             (1 if enabled else 0, user_id, mcp_id),
         )
     return cur.rowcount > 0
+
+
+# ── 确认 / 客户端回执挂起（跨 worker 持久化）──────────────────
+
+
+def new_pending_id() -> str:
+    """随机不可猜的挂起 id（URL-safe 明文，不暴露自增序号）。"""
+    import secrets
+
+    return secrets.token_urlsafe(16)
+
+
+def _row_to_pending(row: sqlite3.Row) -> dict[str, Any]:
+    try:
+        messages = json.loads(row["messages_json"]) if row["messages_json"] else []
+    except (TypeError, ValueError):
+        messages = []
+    try:
+        context = json.loads(row["context_json"]) if row["context_json"] else {}
+    except (TypeError, ValueError):
+        context = {}
+    try:
+        args = json.loads(row["args_json"]) if row["args_json"] else {}
+    except (TypeError, ValueError):
+        args = {}
+    return {
+        "id": row["id"],
+        "user_id": int(row["user_id"]),
+        "session_id": row["session_id"],
+        "character_id": row["character_id"],
+        "status": row["status"],
+        "kind": row["kind"],
+        "tool": row["tool"],
+        "args": args,
+        "messages": messages,
+        "context": context,
+        "round": int(row["round"]),
+        "expires_at": int(row["expires_at"]),
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+def create_pending(
+    *,
+    user_id: int,
+    session_id: str,
+    character_id: str,
+    status: str,
+    kind: str,
+    tool: str,
+    args: dict[str, Any],
+    messages: list[dict[str, Any]],
+    context: dict[str, Any],
+    round: int = 0,
+    ttl: int = PENDING_TTL_SECONDS,
+) -> dict[str, Any]:
+    now = int(time.time())
+    pending_id = new_pending_id()
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO agent_pending(id,user_id,session_id,character_id,status,kind,"
+            "tool,args_json,messages_json,context_json,round,expires_at,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                pending_id, user_id, session_id, character_id, status, kind, tool,
+                json.dumps(args, ensure_ascii=False),
+                json.dumps(messages, ensure_ascii=False),
+                json.dumps(context, ensure_ascii=False),
+                round, now + ttl, now, now,
+            ),
+        )
+    record = get_pending(pending_id, user_id)
+    assert record is not None  # created above
+    return record
+
+
+def get_pending(pending_id: str, user_id: int) -> dict[str, Any] | None:
+    """按 owner 读取挂起；已过期且仍在等待态的记录就地标记 expired。"""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM agent_pending WHERE id=? AND user_id=?",
+            (pending_id, user_id),
+        ).fetchone()
+        if row is None:
+            return None
+        record = _row_to_pending(row)
+    if record["status"] in ("awaiting_confirm", "awaiting_client") and record["expires_at"] < int(time.time()):
+        update_pending(pending_id, user_id, status="expired")
+        record["status"] = "expired"
+    return record
+
+
+def update_pending(
+    pending_id: str,
+    user_id: int,
+    *,
+    status: str | None = None,
+    messages: list[dict[str, Any]] | None = None,
+    context: dict[str, Any] | None = None,
+    tool: str | None = None,
+    args: dict[str, Any] | None = None,
+    round: int | None = None,
+    expires_at: int | None = None,
+) -> dict[str, Any]:
+    fields: list[str] = []
+    values: list[Any] = []
+    now = int(time.time())
+    if status is not None:
+        fields.append("status=?")
+        values.append(status)
+    if messages is not None:
+        fields.append("messages_json=?")
+        values.append(json.dumps(messages, ensure_ascii=False))
+    if context is not None:
+        fields.append("context_json=?")
+        values.append(json.dumps(context, ensure_ascii=False))
+    if tool is not None:
+        fields.append("tool=?")
+        values.append(tool)
+    if args is not None:
+        fields.append("args_json=?")
+        values.append(json.dumps(args, ensure_ascii=False))
+    if round is not None:
+        fields.append("round=?")
+        values.append(round)
+    if expires_at is not None:
+        fields.append("expires_at=?")
+        values.append(expires_at)
+    fields.append("updated_at=?")
+    values.append(now)
+    values.extend([pending_id, user_id])
+    with connect() as conn:
+        cur = conn.execute(
+            f"UPDATE agent_pending SET {', '.join(fields)} WHERE id=? AND user_id=?",
+            values,
+        )
+        if cur.rowcount == 0:
+            raise LookupError("pending_not_found")
+    record = get_pending(pending_id, user_id)
+    assert record is not None
+    return record
+
+
+def list_pending(user_id: int, status: str | None = None) -> list[dict[str, Any]]:
+    with connect() as conn:
+        if status is None:
+            rows = conn.execute(
+                "SELECT * FROM agent_pending WHERE user_id=? ORDER BY updated_at DESC",
+                (user_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM agent_pending WHERE user_id=? AND status=? "
+                "ORDER BY updated_at DESC",
+                (user_id, status),
+            ).fetchall()
+    return [_row_to_pending(r) for r in rows]

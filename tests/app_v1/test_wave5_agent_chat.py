@@ -70,8 +70,10 @@ class FakeTool(BaseTool):
         self.name = name
         self._data = data
         self._fail = fail
+        self.calls: list[dict[str, Any]] = []
 
     def execute(self, **kwargs: Any) -> ToolResult:
+        self.calls.append(kwargs)
         if self._fail:
             return ToolResult(False, error="boom")
         return ToolResult(True, data=self._data)
@@ -149,11 +151,12 @@ async def test_multi_step_weather_search_loop_feeds_persona() -> None:
 
 @pytest.mark.asyncio
 async def test_sensitive_tool_emits_confirm_and_does_not_execute() -> None:
+    from agent_runtime import store
+
     forget = FakeTool("forget_facts", data={"ok": True})
     orch, llm = _build_orch([forget])
     llm.replies = [
         _reply("", [_tc("forget_facts", {"fact_id": "f1"}, "c1")]),
-        _reply("这条记忆我先记着，等你点头再删。"),
     ]
 
     reply, used, events = await orch._run_agent_turn(
@@ -169,14 +172,21 @@ async def test_sensitive_tool_emits_confirm_and_does_not_execute() -> None:
     grouped = _events_by_type(events)
     confirms = grouped.get("tool_confirm", [])
     assert len(confirms) == 1
-    assert confirms[0]["id"] == "c1"
-    assert "忘记" in confirms[0]["label"]
-    # 敏感工具未被调度执行（forget_facts 不在 dispatch 结果里）。
-    # 回灌模型的是等待确认的占位说明，而不是工具成功结果。
-    last_msgs = llm.calls[-1].get("messages") or []
-    pending = [m for m in last_msgs if m.get("role") == "tool"]
-    assert pending and "确认" in pending[0]["content"]
-    assert reply == "这条记忆我先记着，等你点头再删。"
+    confirm = confirms[0]
+    assert confirm["tool"] == "forget_facts"
+    assert "忘记" in confirm["label"]
+    assert confirm["expires_in"] == store.PENDING_TTL_SECONDS
+    # 敏感工具未被调度执行。
+    assert forget.calls == []
+    # 挂起持久化：按 owner 可重新加载待确认记录。
+    pending = store.get_pending(confirm["id"], 1)
+    assert pending is not None
+    assert pending["status"] == "awaiting_confirm"
+    assert pending["tool"] == "forget_facts"
+    assert pending["messages"]
+    # 本轮挂起：回复为空，不回退普通生成“等待确认”假回复。
+    assert reply == ""
+    assert used is True
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,385 @@
+{
+  "version": "2.0.0",
+  "canvas": {
+    "width": 512,
+    "height": 640
+  },
+  "layerOrder": [
+    "back_hair",
+    "body",
+    "face",
+    "eyes_open",
+    "eyes_closed",
+    "mouth",
+    "mouth_open",
+    "front_hair",
+    "ornament"
+  ],
+  "layers": {
+    "back_hair": {
+      "z": 0,
+      "depth": 0.55,
+      "occludes": [
+        "body"
+      ],
+      "spring": {
+        "stiffness": 120,
+        "damping": 14
+      }
+    },
+    "body": {
+      "z": 1,
+      "depth": 0.8,
+      "occludes": [],
+      "spring": {
+        "stiffness": 100,
+        "damping": 16
+      }
+    },
+    "face": {
+      "z": 2,
+      "depth": 1.0,
+      "occludes": [],
+      "parallax": {
+        "x": 1.0,
+        "y": 1.0
+      }
+    },
+    "eyes_open": {
+      "z": 3,
+      "depth": 1.0,
+      "occludes": [],
+      "gaze": {
+        "maxX": 6,
+        "maxY": 3
+      }
+    },
+    "eyes_closed": {
+      "z": 3,
+      "depth": 1.0,
+      "occludes": [],
+      "gaze": {
+        "maxX": 6,
+        "maxY": 3
+      }
+    },
+    "mouth": {
+      "z": 4,
+      "depth": 1.0,
+      "occludes": []
+    },
+    "mouth_open": {
+      "z": 4,
+      "depth": 1.0,
+      "occludes": []
+    },
+    "front_hair": {
+      "z": 5,
+      "depth": 1.12,
+      "occludes": [
+        "face",
+        "eyes_open",
+        "eyes_closed"
+      ],
+      "spring": {
+        "stiffness": 90,
+        "damping": 12
+      },
+      "parallax": {
+        "x": 1.15,
+        "y": 1.1
+      }
+    },
+    "ornament": {
+      "z": 6,
+      "depth": 1.2,
+      "occludes": [
+        "front_hair"
+      ],
+      "spring": {
+        "stiffness": 70,
+        "damping": 10
+      }
+    }
+  },
+  "blink": {
+    "minIntervalMs": 2000,
+    "maxIntervalMs": 5000,
+    "closedMs": 120
+  },
+  "breath": {
+    "scaleY": 1.03,
+    "translateY": -3,
+    "periodMs": 3200
+  },
+  "gaze": {
+    "maxX": 6,
+    "maxY": 3
+  },
+  "characters": {
+    "shisi": {
+      "anchors": {
+        "face": {
+          "x": 255,
+          "y": 278,
+          "rx": 94,
+          "ry": 84
+        },
+        "eyes": [
+          {
+            "x": 211,
+            "y": 305,
+            "rx": 19,
+            "ry": 16
+          },
+          {
+            "x": 289,
+            "y": 297,
+            "rx": 19,
+            "ry": 16
+          }
+        ],
+        "mouth": {
+          "x": 255,
+          "y": 328,
+          "rx": 10,
+          "ry": 7
+        },
+        "head": {
+          "x": 255,
+          "y": 248
+        }
+      },
+      "stateFlags": {
+        "idle": {
+          "blink": true,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        },
+        "happy": {
+          "blink": true,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        },
+        "sleep": {
+          "blink": false,
+          "breath": true,
+          "spring": false,
+          "gaze": false
+        },
+        "read": {
+          "blink": false,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        },
+        "listen": {
+          "blink": false,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        }
+      }
+    },
+    "alan": {
+      "anchors": {
+        "face": {
+          "x": 255,
+          "y": 288,
+          "rx": 86,
+          "ry": 80
+        },
+        "eyes": [
+          {
+            "x": 214,
+            "y": 302,
+            "rx": 17,
+            "ry": 15
+          },
+          {
+            "x": 292,
+            "y": 300,
+            "rx": 17,
+            "ry": 15
+          }
+        ],
+        "mouth": {
+          "x": 255,
+          "y": 332,
+          "rx": 11,
+          "ry": 8
+        },
+        "head": {
+          "x": 255,
+          "y": 258
+        }
+      },
+      "stateFlags": {
+        "idle": {
+          "blink": true,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        },
+        "happy": {
+          "blink": true,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        },
+        "sleep": {
+          "blink": false,
+          "breath": true,
+          "spring": false,
+          "gaze": false
+        },
+        "read": {
+          "blink": false,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        },
+        "listen": {
+          "blink": false,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        }
+      }
+    },
+    "xiaoman": {
+      "anchors": {
+        "face": {
+          "x": 258,
+          "y": 292,
+          "rx": 80,
+          "ry": 76
+        },
+        "eyes": [
+          {
+            "x": 221,
+            "y": 287,
+            "rx": 15,
+            "ry": 12
+          },
+          {
+            "x": 297,
+            "y": 287,
+            "rx": 15,
+            "ry": 12
+          }
+        ],
+        "mouth": {
+          "x": 258,
+          "y": 316,
+          "rx": 8,
+          "ry": 5
+        },
+        "head": {
+          "x": 258,
+          "y": 262
+        }
+      },
+      "stateFlags": {
+        "idle": {
+          "blink": true,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        },
+        "happy": {
+          "blink": true,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        },
+        "sleep": {
+          "blink": false,
+          "breath": true,
+          "spring": false,
+          "gaze": false
+        },
+        "read": {
+          "blink": false,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        },
+        "listen": {
+          "blink": false,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        }
+      }
+    },
+    "generic": {
+      "anchors": {
+        "face": {
+          "x": 255,
+          "y": 286,
+          "rx": 96,
+          "ry": 84
+        },
+        "eyes": [
+          {
+            "x": 216,
+            "y": 308,
+            "rx": 18,
+            "ry": 15
+          },
+          {
+            "x": 291,
+            "y": 311,
+            "rx": 18,
+            "ry": 15
+          }
+        ],
+        "mouth": {
+          "x": 255,
+          "y": 334,
+          "rx": 10,
+          "ry": 7
+        },
+        "head": {
+          "x": 255,
+          "y": 256
+        }
+      },
+      "stateFlags": {
+        "idle": {
+          "blink": true,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        },
+        "happy": {
+          "blink": true,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        },
+        "sleep": {
+          "blink": false,
+          "breath": true,
+          "spring": false,
+          "gaze": false
+        },
+        "read": {
+          "blink": false,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        },
+        "listen": {
+          "blink": false,
+          "breath": true,
+          "spring": true,
+          "gaze": true
+        }
+      }
+    }
+  }
+}

@@ -13,10 +13,16 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from agent_runtime import engine, registry, store
+from agent_runtime import engine, registry, store, turn_runner
 from agent_runtime.mcp_client import McpClient, McpError, demo_handle
 from api.app_v1 import deps
-from api.app_v1.contracts import ERR_INPUT, ERR_MODULE, ERR_OFFLINE, AppError
+from api.app_v1.contracts import (
+    ERR_DUPLICATE,
+    ERR_INPUT,
+    ERR_MODULE,
+    ERR_OFFLINE,
+    AppError,
+)
 from api.database import User
 
 logger = logging.getLogger("api.app_v1.routes_agent_v2")
@@ -47,6 +53,18 @@ class ClientResultBody(BaseModel):
     ok: bool
     result: Any = None
     error: str = ""
+
+
+class ConfirmBody(BaseModel):
+    confirm_id: str = Field(..., min_length=1, max_length=64)
+    allow: bool
+
+
+class ConfirmClientResultBody(BaseModel):
+    id: str = Field(..., min_length=1, max_length=64)
+    ok: bool
+    result: Any = None
+    error: str | None = None
 
 
 class InterjectBody(BaseModel):
@@ -136,6 +154,53 @@ async def client_result(
     return await engine.client_result(
         int(user.id), task_id, body.step_id, body.ok, body.result, body.error
     )
+
+
+# ── 聊天内确认 / 客户端回执续写（2.0.0）───────────────────────
+
+
+@router.post("/agent/confirm")
+async def agent_confirm(
+    body: ConfirmBody,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """敏感工具确认：allow 真执行并续写同一角色回复；拒绝则自然说明。"""
+    user_id = int(user.id)
+    pending = store.get_pending(body.confirm_id, user_id)
+    if pending is None:
+        raise AppError(ERR_INPUT, "确认不存在或已过期", retryable=False)
+    if pending["status"] in ("done", "denied", "cancelled"):
+        raise AppError(ERR_DUPLICATE, "该操作已处理", retryable=False)
+    if pending["status"] == "expired":
+        return {
+            "ok": True,
+            "status": "expired",
+            "reply": turn_runner.EXPIRED_REPLY,
+            "text": turn_runner.EXPIRED_REPLY,
+            "bubbles": [turn_runner.EXPIRED_REPLY],
+        }
+    outcome = await turn_runner.resume_pending(pending, allow=body.allow)
+    return turn_runner.outcome_response(outcome)
+
+
+@router.post("/agent/client-result")
+async def agent_client_result(
+    body: ConfirmClientResultBody,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """客户端工具回执：把执行结果 / 错误回灌并续写同一角色回复。"""
+    user_id = int(user.id)
+    pending = store.get_pending(body.id, user_id)
+    if pending is None:
+        raise AppError(ERR_INPUT, "客户端回执不存在", retryable=False)
+    if pending["status"] != "awaiting_client":
+        raise AppError(ERR_DUPLICATE, "客户端回执不存在或已处理", retryable=False)
+    outcome = await turn_runner.resume_pending(
+        pending,
+        allow=True,
+        client_result={"ok": body.ok, "result": body.result, "error": body.error},
+    )
+    return turn_runner.outcome_response(outcome)
 
 
 @router.post("/agent/tasks/{task_id}/interject")

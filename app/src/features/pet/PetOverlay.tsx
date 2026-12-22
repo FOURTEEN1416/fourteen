@@ -19,7 +19,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   AppState,
-  Easing,
   Image,
   Modal,
   PanResponder,
@@ -65,7 +64,10 @@ import {
   type PetPosition,
   type PetState,
 } from './petLogic';
+import { LayeredCharacter } from './LayeredCharacter';
 import {
+  addPetOverlayClosedListener,
+  consumeOverlayClosedFlag,
   stopSystemOverlay,
   updateSystemOverlay,
 } from './petOverlayNative';
@@ -79,35 +81,12 @@ interface PetOverlayProps {
   preview?: boolean;
 }
 
-const SPRITES: Record<PetCharacter, Record<PetState, ImageSourcePropType>> = {
-  shisi: {
-    idle: require('../../../assets/pets/shisi/idle.png'),
-    happy: require('../../../assets/pets/shisi/happy.png'),
-    sleep: require('../../../assets/pets/shisi/sleep.png'),
-    read: require('../../../assets/pets/shisi/read.png'),
-    listen: require('../../../assets/pets/shisi/listen.png'),
-  },
-  alan: {
-    idle: require('../../../assets/pets/alan/idle.png'),
-    happy: require('../../../assets/pets/alan/happy.png'),
-    sleep: require('../../../assets/pets/alan/sleep.png'),
-    read: require('../../../assets/pets/alan/read.png'),
-    listen: require('../../../assets/pets/alan/listen.png'),
-  },
-  xiaoman: {
-    idle: require('../../../assets/pets/xiaoman/idle.png'),
-    happy: require('../../../assets/pets/xiaoman/happy.png'),
-    sleep: require('../../../assets/pets/xiaoman/sleep.png'),
-    read: require('../../../assets/pets/xiaoman/read.png'),
-    listen: require('../../../assets/pets/xiaoman/listen.png'),
-  },
-  generic: {
-    idle: require('../../../assets/pets/generic/idle.png'),
-    happy: require('../../../assets/pets/generic/happy.png'),
-    sleep: require('../../../assets/pets/generic/sleep.png'),
-    read: require('../../../assets/pets/generic/read.png'),
-    listen: require('../../../assets/pets/generic/listen.png'),
-  },
+/** 收起态小立绘用静态 idle 单图；展开态走分层 LayeredCharacter。 */
+const IDLE_SPRITES: Record<PetCharacter, ImageSourcePropType> = {
+  shisi: require('../../../assets/pets/shisi/idle.png'),
+  alan: require('../../../assets/pets/alan/idle.png'),
+  xiaoman: require('../../../assets/pets/xiaoman/idle.png'),
+  generic: require('../../../assets/pets/generic/idle.png'),
 };
 
 const CHARACTERS: Array<{ key: PetCharacter; label: string }> = [
@@ -133,6 +112,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
   const setState = usePetStore((s) => s.setState);
   const say = usePetStore((s) => s.say);
   const dismiss = usePetStore((s) => s.dismiss);
+  const setSystemOverlay = usePetStore((s) => s.setSystemOverlay);
 
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -152,8 +132,6 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
   const [menuOpen, setMenuOpen] = useState(false);
   const [petting, setPetting] = useState(false);
 
-  const breathe = useRef(new Animated.Value(1)).current;
-  const sway = useRef(new Animated.Value(0)).current;
   const dragRef = useRef({
     dragging: false,
     moved: false,
@@ -203,32 +181,25 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
     };
   }, [prefs.line]);
 
-  // 呼吸 / 摇摆循环；reduce-motion 或预览态静态显示。
+  // 系统悬浮窗被 × 关闭：原生事件回写 prefs.systemOverlay=false 并停止同步；
+  // 进程死亡 / 事件丢失时，App 回到前台消费关闭标志位兜底。
   useEffect(() => {
-    if (reduceMotion || preview) {
-      breathe.setValue(1);
-      sway.setValue(0);
-      return;
-    }
-    const breatheLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(breathe, { toValue: 1.04, duration: 900, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
-        Animated.timing(breathe, { toValue: 1, duration: 900, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
-      ]),
-    );
-    const swayLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(sway, { toValue: 1.5, duration: 1100, useNativeDriver: true }),
-        Animated.timing(sway, { toValue: -1.5, duration: 1100, useNativeDriver: true }),
-      ]),
-    );
-    breatheLoop.start();
-    swayLoop.start();
-    return () => {
-      breatheLoop.stop();
-      swayLoop.stop();
+    const unsubscribe = addPetOverlayClosedListener(() => {
+      setSystemOverlay(false);
+    });
+    const onActive = () => {
+      void consumeOverlayClosedFlag().then((closed) => {
+        if (closed) setSystemOverlay(false);
+      });
     };
-  }, [reduceMotion, preview, breathe, sway]);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') onActive();
+    });
+    return () => {
+      unsubscribe();
+      sub.remove();
+    };
+  }, [setSystemOverlay]);
 
   // 世界状态 / 亲密度联动：读真实接口，失败本地降级（保留当前状态与台词）。
   const refreshWorld = useCallback(async () => {
@@ -272,7 +243,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
   );
 
   const shownState: PetState = petting ? 'happy' : resolveSpriteState(charKey, prefs.state);
-  const source = SPRITES[charKey][shownState];
+  const speaking = lineVisible && Boolean(prefs.line);
 
   // 系统桌面悬浮窗同步：仅开启且桌宠在运行时更新；关闭时停止。
   useEffect(() => {
@@ -401,7 +372,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
           accessibilityLabel={`展开桌宠${name ? `（${name}）` : ''}`}
           hitSlop={8}
         >
-          <Image source={SPRITES[charKey].idle} style={styles.miniSprite} resizeMode="contain" />
+          <Image source={IDLE_SPRITES[charKey]} style={styles.miniSprite} resizeMode="contain" />
         </Pressable>
       </View>
     );
@@ -415,7 +386,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
         style={[
           styles.petBox,
           preview ? styles.previewPetBox : { left: position.x, top: position.y },
-          { height: spriteHeight, transform: [{ scaleY: breathe }, { rotate: `${sway}deg` }] },
+          { height: spriteHeight },
         ]}
         {...(preview ? {} : responder.panHandlers)}
         accessibilityRole="button"
@@ -432,7 +403,14 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
         {/* 柔和椭圆落影 */}
         <View style={[styles.shadow, { backgroundColor: theme.shadow }]} />
 
-        <Image source={source} style={styles.sprite} resizeMode="contain" />
+        <LayeredCharacter
+          charKey={charKey}
+          state={shownState}
+          speaking={speaking}
+          reduceMotion={reduceMotion}
+          preview={preview}
+          width={PET_SIZE}
+        />
       </Animated.View>
 
       {!preview ? (

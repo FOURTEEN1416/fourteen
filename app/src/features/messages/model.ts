@@ -6,6 +6,7 @@
  */
 
 import type {
+  AgentFile,
   AppMessage,
   GroupEventView,
   MessageStatus,
@@ -284,6 +285,62 @@ export function lineFromGroupEvent(
     sources: [],
     stickerId: null,
     voiceText: '',
+    voice: null,
+    localUri: null,
+    localBase64: null,
+  };
+}
+
+/** 可在内联预览的文本类文件（txt/md/csv/json/log/markdown）；其余二进制文件不在此弹正文。 */
+export function isTextFile(mime: string, filename: string): boolean {
+  const lower = `${mime} ${filename}`.toLowerCase();
+  return (
+    lower.includes('text') ||
+    lower.includes('markdown') ||
+    lower.endsWith('.md') ||
+    lower.endsWith('.txt') ||
+    lower.endsWith('.csv') ||
+    lower.endsWith('.json') ||
+    lower.endsWith('.log')
+  );
+}
+
+/**
+ * 由本轮回复附带文件构造本地文件消息（字段口径与上传文件消息一致）。
+ * bubbles 为空、voiceText 带文件名；key 以 message_id 加文件序号保证唯一。
+ */
+export function buildFileChatMessage(
+  characterId: string,
+  name: string,
+  f: AgentFile,
+  index: number,
+  messageId: string | null,
+): ChatMessage {
+  return {
+    key: `${messageId || 'agt'}-f-${index}`,
+    messageId: messageId ?? null,
+    clientMsgId: null,
+    sender: 'character',
+    characterId,
+    name,
+    bubbles: [],
+    ts: Math.floor(Date.now() / 1000),
+    status: 'sent',
+    emotionTag: '',
+    replyTo: null,
+    replySnippet: null,
+    recalledAt: 0,
+    recalledBy: '',
+    mentions: [],
+    streaming: false,
+    messageType: 'file',
+    mediaId: f.media_id,
+    mediaMime: f.mime,
+    mediaDurationMs: 0,
+    mediaFilename: f.filename,
+    sources: [],
+    stickerId: null,
+    voiceText: f.filename,
     voice: null,
     localUri: null,
     localBase64: null,

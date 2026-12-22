@@ -6,7 +6,6 @@ import json
 import logging
 import threading
 import time
-import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -80,22 +79,6 @@ def remaining_turn_llm_budget(deadline: float | None) -> float:
     return max(0.0, float(deadline) - time.monotonic())
 
 
-def _agent_sources(name: str, rd: Any) -> list[dict[str, str]]:
-    """从工具结果提取真实来源（仅 search 链路）；无来源返回空数组。"""
-    if name != "search" or not isinstance(rd, dict):
-        return []
-    data = rd.get("data")
-    if not isinstance(data, list):
-        return []
-    out: list[dict[str, str]] = []
-    for item in data[:3]:
-        if not isinstance(item, dict):
-            continue
-        title = str(item.get("title") or "").strip()
-        url = str(item.get("href") or "").strip()
-        if url:
-            out.append({"title": title or url, "url": url})
-    return out
 def _memory_recall_available(components: dict[str, Any] | None) -> bool:
     try:
         tools = (components or {}).get("tools")
@@ -155,58 +138,8 @@ AGENT_HIDE_RULE = (
     "内部计划，也不要旁白「我刚刚查了 / 让我检索一下」之类过程，直接说结果。\n"
     "- 一个任务可以连续多步调用工具（例如先搜索再读网页），直到信息足够再回答。\n"
 )
-# 只读 / 低风险工具：自动执行，只发轻量状态事件。
-_AGENT_AUTO_LABELS: dict[str, str] = {
-    "weather": "正在查天气",
-    "search": "正在查资料",
-    "web_search": "正在查资料",
-    "calendar": "正在看日程",
-    "calculator": "正在算一下",
-    "time_awareness": "正在看时间",
-    "web_summary": "正在读网页",
-    "memory": "正在回忆",
-    "query_reminders": "正在看提醒",
-    "query_profile": "正在看你的资料",
-    "remember_facts": "正在记下",
-    "set_reminder": "正在设提醒",
-    "agent_memory_add": "正在记下",
-    "agent_memory_search": "正在回忆",
-    "agent_knowledge_add": "正在整理知识",
-    "agent_knowledge_search": "正在查角色资料",
-    "agent_world_state": "正在看状态",
-    "agent_reminder_create": "正在设提醒",
-}
-# 敏感 / 有副作用工具：不自动执行，发确认信号后由 App 回确认。
-_AGENT_CONFIRM_TOOLS: frozenset[str] = frozenset(
-    {"forget_facts", "manage_reminder", "update_user_profile"}
-)
-_AGENT_CONFIRM_LABELS: dict[str, str] = {
-    "forget_facts": "要忘记这条记忆吗？",
-    "manage_reminder": "要修改这条提醒吗？",
-    "update_user_profile": "要更新你的资料吗？",
-}
 
 
-def _agent_confirm_detail(name: str, args_raw: Any) -> str:
-    """把敏感工具参数转成一句人话，不把 JSON 直接展示给用户。"""
-    try:
-        args = json.loads(args_raw) if isinstance(args_raw, str) else (args_raw or {})
-    except (TypeError, ValueError):
-        args = {}
-    if not isinstance(args, dict):
-        return ""
-    if name == "forget_facts":
-        topic = str(args.get("topic") or args.get("query") or args.get("fact") or "").strip()
-        return f"关于「{topic}」" if topic else "这条记忆"
-    if name == "manage_reminder":
-        action = str(args.get("action") or "").strip()
-        content = str(args.get("content") or "").strip()
-        lead = {"delete": "删除提醒", "update": "修改提醒", "complete": "完成提醒"}.get(action, "调整提醒")
-        return f"{lead}：{content}" if content else lead
-    if name == "update_user_profile":
-        values = [str(v).strip() for v in args.values() if str(v or "").strip()]
-        return "、".join(values[:2])[:80] or "更新个人资料"
-    return ""
 def _tools_inline_available(components: dict[str, Any] | None) -> bool:
     try:
         if not MAIN_CHAIN_AGENT_ENABLED:
@@ -436,6 +369,21 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                 "tool": name,
                 "success": True,
                 "result": "已安排用语音条回复（系统会把你的话转成语音发出）。",
+                "call_id": call_id,
+            }
+        # 敏感有副作用工具：L1 门禁止无确认直接执行（agent 轮次走确认挂起），
+        # 杜绝绕过 _run_agent_turn 的确认链路。
+        from agent_runtime import registry as _agent_registry
+
+        if name in _agent_registry.SENSITIVE_SERVER:
+            logger.info(
+                "[tool_gate] 敏感工具挂起 session=%s tool=%s", session_key, name
+            )
+            return {
+                "name": name,
+                "tool": name,
+                "success": False,
+                "result": {"success": False, "error": "pending_confirmation", "data": None},
                 "call_id": call_id,
             }
         tool_inst = (
@@ -711,10 +659,12 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         """聊天内多步工具循环（Plan → Act → Observe → Refine）。
 
         普通单聊与 SSE 流式两条链路共用；返回 ``(reply, used, events)``。
-        ``events`` 为极轻 SSE 事件：``tool_status``（start/done，done 可带
-        ``sources``）与 ``tool_confirm``（敏感操作确认信号）。工具结果回灌给
-        同一角色人格，由模型用自己的口吻自然转述。
+        策略三档由 ``agent_runtime.registry`` 裁决：``auto`` 自动执行、``ask`` 挂起
+        等确认、``deny`` 拒绝。挂起状态持久化到 ``agent_pending``，跨 worker 可经
+        确认 / 回执端点续写。
         """
+        from agent_runtime import turn_runner
+
         if not MAIN_CHAIN_AGENT_ENABLED or llm is None:
             logger.info("[agent] skip session=%s reason=disabled_or_no_llm", session_key)
             return "", False, []
@@ -722,159 +672,35 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         if tools is None or not getattr(tools, "registry", None):
             logger.info("[agent] skip session=%s reason=no_tools_component", session_key)
             return "", False, []
-        try:
-            tool_list = list(tools.registry.get_tools_by_permission(affinity_level))
-        except Exception:  # noqa: BLE001
-            logger.warning("[agent] skip session=%s reason=registry_error", session_key)
-            return "", False, []
-        tool_list = tool_gate.filter_tool_defs(session_key, tool_list)
-        logger.info(
-            "[agent] turn_start session=%s affinity=%s tools=%d names=%s",
-            session_key, affinity_level, len(tool_list),
-            [(t.get("function") or {}).get("name") for t in tool_list],
-        )
-        if not tool_list:
-            return "", False, []
-        if tool_gate.is_tool_allowed(session_key, "send_voice"):
-            try:
-                from orchestrator import tool_gate as _tg
-
-                tool_list.append(_tg.SEND_VOICE_TOOL)
-            except Exception:  # noqa: BLE001
-                pass
 
         full_system = (system_prompt or "").rstrip() + "\n" + AGENT_HIDE_RULE
-        built_messages: list | None = None
-        events: list[dict[str, Any]] = []
-        used = False
-        content = ""
-        for _round in range(max(1, AGENT_TURN_MAX_ROUNDS)):
-            timeout_s = AGENT_TURN_ROUND_TIMEOUT_SECONDS
-            if llm_deadline is not None:
-                timeout_s = max(1.0, min(timeout_s, remaining_turn_llm_budget(llm_deadline)))
-            kwargs: dict[str, Any] = dict(
-                query=query,
-                system_prompt=full_system,
-                history=history,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                tools=tool_list,
-            )
-            if built_messages is None:
-                kwargs["attachments"] = attachments
-            else:
-                kwargs["messages"] = built_messages
-            try:
-                resp = await asyncio.wait_for(llm.chat_with_tools(**kwargs), timeout=timeout_s)
-            except Exception as exc:  # noqa: BLE001 —— 单步失败降级，不拖垮整轮
-                logger.warning("[agent] 第 %d 步调用失败: %s", _round + 1, exc)
-                break
-            if not isinstance(resp, dict):
-                return "", used, events
-            used = True
-            tool_calls = resp.get("tool_calls") or []
-            content = str(resp.get("content") or "").strip()
-            logger.info(
-                "[agent] llm_round session=%s round=%d tool_calls=%s content_len=%d",
-                session_key, _round + 1,
-                [
-                    str((tc.get("function") or {}).get("name") or "")
-                    for tc in tool_calls
-                    if isinstance(tc, dict)
-                ],
-                len(content),
-            )
-            if not tool_calls:
-                return content, used, events
+        ctx: dict[str, Any] = {
+            "orch": self,
+            "llm": llm,
+            "user_id": int(user_id) if user_id is not None else 0,
+            "session_id": session_key,
+            "character_id": str(character_id or ""),
+            "query": query,
+            "system_prompt": full_system,
+            "history": history or [],
+            "attachments": attachments,
+            "affinity_level": affinity_level,
+            "session_key": session_key,
+            "turn_id": turn_id,
+            "voice_decision": voice_decision,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        messages: list[dict[str, Any]] = []
+        if full_system:
+            messages.append({"role": "system", "content": full_system})
+        for row in history or []:
+            messages.append(row)
+        messages.append({"role": "user", "content": query})
 
-            results: list[dict[str, Any]] = []
-            for tc in tool_calls:
-                fn = tc.get("function", {}) if isinstance(tc, dict) else {}
-                name = fn.get("name", "") if isinstance(fn, dict) else ""
-                args_raw = fn.get("arguments", "{}") if isinstance(fn, dict) else "{}"
-                call_id = str(tc.get("id") or uuid.uuid4().hex[:12])
-                if name in _AGENT_CONFIRM_TOOLS:
-                    label = _AGENT_CONFIRM_LABELS.get(name, "要执行这个操作吗？")
-                    detail = _agent_confirm_detail(name, args_raw)
-                    events.append(
-                        {"type": "tool_confirm", "id": call_id, "label": label, "detail": detail}
-                    )
-                    results.append(
-                        {
-                            "name": name,
-                            "result": {"success": False, "error": "pending_confirmation", "data": None},
-                            "call_id": call_id,
-                            "success": False,
-                        }
-                    )
-                    continue
-                label = _AGENT_AUTO_LABELS.get(name, "正在处理")
-                events.append({"type": "tool_status", "phase": "start", "label": label})
-                r = await self._dispatch_tool_call(
-                    tc,
-                    tools=tools,
-                    affinity_level=affinity_level,
-                    session_key=session_key,
-                    user_id=user_id,
-                    turn_id=turn_id,
-                    character_id=character_id,
-                    voice_decision=voice_decision,
-                )
-                sources = _agent_sources(name, r.get("result"))
-                events.append(
-                    {"type": "tool_status", "phase": "done", "label": label, "sources": sources}
-                )
-                results.append(r)
-
-            logger.info(
-                "[agent][step=tool_round] session=%s round=%d tools=%s",
-                session_key, _round + 1, [str(r.get("name") or "") for r in results],
-            )
-            built_messages = []
-            if full_system:
-                built_messages.append({"role": "system", "content": full_system})
-            for row in history or []:
-                built_messages.append(row)
-            built_messages.append({"role": "user", "content": query})
-            built_messages.append(
-                {
-                    "role": "assistant",
-                    "content": str(resp.get("content") or ""),
-                    "tool_calls": tool_calls,
-                }
-            )
-            for tc, r in zip(tool_calls, results, strict=False):
-                call_id = str(tc.get("id") or r.get("call_id") or "")
-                if r.get("success") is False and r.get("result", {}).get("error") == "pending_confirmation":
-                    payload = "该操作等待用户确认后再执行。"
-                else:
-                    payload = json.dumps(r.get("result"), ensure_ascii=False, default=str)
-                built_messages.append(
-                    {"role": "tool", "tool_call_id": call_id, "content": payload[:4000]}
-                )
-
-        if not content and built_messages is not None:
-            try:
-                timeout_s = AGENT_TURN_ROUND_TIMEOUT_SECONDS
-                if llm_deadline is not None:
-                    timeout_s = max(1.0, min(timeout_s, remaining_turn_llm_budget(llm_deadline)))
-                resp = await asyncio.wait_for(
-                    llm.chat_with_tools(
-                        messages=built_messages,
-                        system_prompt="",
-                        history=None,
-                        query="",
-                        temperature=temperature,
-                        max_tokens=max_tokens,
-                        tools=None,
-                    ),
-                    timeout=timeout_s,
-                )
-                if isinstance(resp, dict):
-                    content = str(resp.get("content") or "").strip()
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("[agent] 收尾纯文本生成失败（交给调用方兜底）: %s", exc)
-        return content, used, events
+        outcome = await turn_runner.run_rounds(ctx, messages)
+        used = bool(outcome.events) or bool(outcome.reply)
+        return outcome.reply, used, outcome.events
 
     async def _run_tools_if_needed(
         self,
@@ -898,6 +724,11 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                 session_key, tools is not None, llm is not None,
             )
             return "", ""
+        # 敏感有副作用工具不走旧 L1 门：从复核工具表剔除，返回结果也再过滤一次，
+        # 交主 _run_agent_turn 走确认挂起链路（见 agent_runtime.registry.SENSITIVE_SERVER）。
+        from agent_runtime import registry as _agent_registry
+
+        _sensitive_server = set(_agent_registry.SENSITIVE_SERVER)
         sm = getattr(self.components.get("memory"), "structured_memory", None)
         pending: dict | None = None
         if sm is not None and session_key:
@@ -924,6 +755,16 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             except (TypeError, ValueError, json.JSONDecodeError):
                 pending_slots = {"intent": pending.get("intent", "set_reminder")}
             pending_ask_count = int(pending.get("ask_count") or 0)
+        _offered: list[dict[str, Any]] = [
+            *tools.registry.get_tools_by_permission(affinity_level),
+            tool_gate.ASK_USER_TOOL,
+        ]
+        if tool_gate.is_tool_allowed(session_key, "send_voice"):
+            _offered.append(tool_gate.SEND_VOICE_TOOL)
+        _offered = [
+            d for d in _offered
+            if str((d.get("function", {}) or {}).get("name") or "") not in _sensitive_server
+        ]
         review_system, review_query = tool_gate.build_review_messages(
             query,
             system_prompt,
@@ -943,18 +784,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                         review_system + extra_rule if extra_rule else review_system
                     ),
                     history=history or [],
-                    tools=tool_gate.filter_tool_defs(
-                        session_key,
-                        [
-                            *tools.registry.get_tools_by_permission(affinity_level),
-                            tool_gate.ASK_USER_TOOL,
-                        ]
-                        + (
-                            [tool_gate.SEND_VOICE_TOOL]
-                            if tool_gate.is_tool_allowed(session_key, "send_voice")
-                            else []
-                        ),
-                    ),
+                    tools=tool_gate.filter_tool_defs(session_key, _offered),
                     temperature=0.3,
                     max_tokens=1024,
                 )
@@ -1013,6 +843,18 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                 character_id=character_id,
                 voice_decision=voice_decision,
             )
+
+        def _tc_name(tc: dict[str, Any]) -> str:
+            return str((tc.get("function", {}) or {}).get("name") or "")
+
+        # 敏感工具即使 L1 硬返回也不调度、不包 tool_results；交主 agent turn 确认挂起。
+        _sensitive_hit = [tc for tc in tool_calls if _tc_name(tc) in _sensitive_server]
+        if _sensitive_hit:
+            logger.info(
+                "[tool_gate] 敏感工具交主 agent turn 确认 session=%s tools=%s",
+                session_key, [_tc_name(t) for t in _sensitive_hit],
+            )
+            return "", ""
         ask = tool_gate.extract_ask_user(tool_calls)
         if ask is not None:
             if sm is None or not session_key:
@@ -1038,7 +880,8 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
         real_calls = tool_gate.limit_tool_calls(
             [
                 tc for tc in tool_calls
-                if (tc.get("function", {}) or {}).get("name") != "ask_user"
+                if _tc_name(tc) != "ask_user"
+                and _tc_name(tc) not in _sensitive_server
             ]
         )
         if real_calls:
@@ -1719,6 +1562,11 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
             system_prompt = (
                 f"{system_prompt}\n\n# 她此刻的状态\n{_world_state}"
             )
+        from orchestrator.device_context import device_context_block
+
+        _device_block = device_context_block(user_id, character_id)
+        if _device_block:
+            system_prompt = f"{system_prompt}\n\n{_device_block}"
         if persona_enhancement:
             system_prompt = f"{system_prompt}\n\n{persona_enhancement}"
         affinity_level = self._get_affinity_level(emotion_state)

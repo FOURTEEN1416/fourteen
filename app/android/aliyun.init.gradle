@@ -1,0 +1,17 @@
+// 本地构建专用：dl.google.com 在当前网络下不可达，所有 Gradle 构建（含 includedBuild）
+// 统一先走阿里云镜像。此文件仅用于本机打包，不影响运行时。
+def mirrors = { repos ->
+  repos.maven { url = uri('https://repo.huaweicloud.com/repository/maven') }
+  repos.maven { url = uri('https://repo.huaweicloud.com/repository/maven') }
+  repos.maven { url = uri('https://repo.huaweicloud.com/repository/maven') }
+}
+
+beforeSettings { settings ->
+  mirrors(settings.pluginManagement.repositories)
+  mirrors(settings.dependencyResolutionManagement.repositories)
+}
+
+gradle.beforeProject { project ->
+  mirrors(project.buildscript.repositories)
+  mirrors(project.repositories)
+}

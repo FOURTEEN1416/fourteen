@@ -33,7 +33,7 @@ _FEATURE_MODULES: dict[str, str] = {
 }
 
 _DEFAULT_MIN_VERSION = "1.1.0"
-_LATEST_APP_VERSION = "1.9.1"
+_LATEST_APP_VERSION = "2.0.0"
 
 
 def _module_available(module_path: str) -> bool:

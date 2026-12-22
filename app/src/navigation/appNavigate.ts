@@ -74,6 +74,7 @@ export function resolveRoute(path: string): Resolved | null {
   if (parts[0] === 'settings' && parts[1] === 'feedback') return { name: 'SettingsFeedback' };
   if (parts[0] === 'settings' && parts[1] === 'about') return { name: 'SettingsAbout' };
   if (parts[0] === 'settings' && parts[1] === 'app-lock') return { name: 'SettingsAppLock' };
+  if (parts[0] === 'settings' && parts[1] === 'device-sense') return { name: 'DeviceSense' };
   if (parts[0] === 'notices') return { name: 'Notices' };
   if (parts[0] === 'settings') return { name: 'Settings' };
 
@@ -99,6 +100,13 @@ export function navigatePath(navigation: NavLike, path: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** 组件外命令式跳转（客户端工具 / 浮层使用）：命中路由返回 true，否则 false。 */
+export function navigateApp(path: string): boolean {
+  const nav = rootNavigation;
+  if (!nav) return false;
+  return navigatePath(nav, path);
 }
 
 /** 组件内首选：`const go = useAppNavigate(); go('/chat/' + cid)`。

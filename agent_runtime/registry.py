@@ -20,7 +20,17 @@ from agent_runtime.mcp_client import DEMO_SERVER_ID
 logger = logging.getLogger("agent_runtime.registry")
 
 # ── 敏感工具清单（禁止 auto）────────────────────────────────
-SENSITIVE_TOOLS: frozenset[str] = frozenset(
+# 服务端有副作用 / 改记忆 / 改资料的工具：默认 ask，策略层不允许落到 auto。
+SENSITIVE_SERVER: frozenset[str] = frozenset(
+    {
+        "forget_facts",
+        "manage_reminder",
+        "update_user_profile",
+    }
+)
+
+# 客户端敏感工具：逐次确认，不允许自动执行。
+SENSITIVE_CLIENT: frozenset[str] = frozenset(
     {
         "client_share_text",
         "client_device_screen",
@@ -29,6 +39,41 @@ SENSITIVE_TOOLS: frozenset[str] = frozenset(
         "client_device_back",
         "client_device_open_app",
     }
+)
+
+# 兼容旧名：凡在两套清单内都视为敏感。
+SENSITIVE_TOOLS: frozenset[str] = SENSITIVE_SERVER | SENSITIVE_CLIENT
+
+# 只读 / 低风险服务端工具：默认自动执行（仍受 tool_gate 用户开关约束）。
+# 有写入 / 改记忆 / 改资料 / 建提醒副作用的工具默认 ask，交确认链路裁决。
+AUTO_SERVER: frozenset[str] = frozenset(
+    {
+        "weather",
+        "time_awareness",
+        "search",
+        "web_search",
+        "calendar",
+        "calculator",
+        "web_summary",
+        "memory",
+        "query_reminders",
+        "query_profile",
+        "remember_facts",
+        "fetch_webpage",
+        "write_text_file",
+    }
+)
+
+# 高风险内容特征：一旦出现在待输入 / 待分享文本里，后端策略直接 deny，不代输密码 / 验证码。
+_HIGH_RISKEY_PATTERNS: tuple[str, ...] = (
+    "支付密码",
+    "银行卡密码",
+    "账号密码",
+    "登录密码",
+    "短信验证码",
+    "手机验证码",
+    "验证码",
+    "密码",
 )
 
 # 客户端工具定义（App 执行并回传）
@@ -104,7 +149,12 @@ _CLIENT_TOOLS: list[dict[str, Any]] = [
     {
         "name": "client_device_open_app",
         "title": "打开应用",
-        "description": "按包名打开另一应用（敏感操作，需逐次确认）",
+        "description": (
+            "按包名打开另一应用（敏感操作，需逐次确认）。常见包名："
+            "设置 com.android.settings、微信 com.tencent.mm、QQ com.tencent.mobileqq、"
+            "抖音 com.ss.android.ugc.aweme、支付宝 com.eg.android.AlipayGphone、"
+            "浏览器 com.android.chrome、相册 com.android.gallery3d、短信 com.android.mms"
+        ),
         "parameters": {
             "type": "object",
             "properties": {"package": {"type": "string", "description": "应用包名"}},
@@ -276,6 +326,94 @@ def _reminder_create(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _fetch_webpage(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
+    """真实抓取网页正文（httpx + 截断）；失败明确返回，不编造。"""
+    import re
+    from html import unescape
+
+    url = str(args.get("url") or "").strip()
+    if not url:
+        return {"ok": False, "error": "url_required", "data": None}
+    if not url.startswith(("http://", "https://")):
+        return {"ok": False, "error": "url_scheme_required", "data": None}
+    try:
+        import httpx
+
+        resp = httpx.get(
+            url,
+            timeout=10.0,
+            follow_redirects=True,
+            headers={"User-Agent": "Mozilla/5.0 (AgfAgent)"},
+        )
+        resp.raise_for_status()
+        html = resp.text or ""
+        title_match = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
+        title = unescape(title_match.group(1).strip()) if title_match else ""
+        body = re.sub(r"<script[\s\S]*?</script>", " ", html, flags=re.I)
+        body = re.sub(r"<style[\s\S]*?</style>", " ", body, flags=re.I)
+        body = re.sub(r"<[^>]+>", " ", body)
+        body = unescape(re.sub(r"\s+", " ", body)).strip()
+        text = body[:4000]
+        return {
+            "ok": True,
+            "data": {"title": title[:120], "url": str(resp.url), "text": text},
+            "error": "",
+        }
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("fetch_webpage failed url=%s err=%s", url, exc)
+        return {"ok": False, "error": f"fetch_failed: {exc}", "data": None}
+
+
+def _write_text_file(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
+    """把内容落 app_media（owner=user_id），回传 media_id 供 App 取文件卡片。
+
+    正文不回灌 LLM 上下文，避免长文档撑爆上下文；App 经 ``GET /media/{media_id}``
+    下载 / 预览 / 分享。
+    """
+    import re
+
+    content = str(args.get("content") or "").strip()
+    if not content:
+        return {"ok": False, "error": "content_required", "data": None}
+    filename = str(args.get("filename") or "note.txt").strip()
+    if not re.search(r"\.(txt|md)$", filename):
+        filename = f"{filename}.txt"
+    safe = re.sub(r"[^\w.\-一-龥]", "_", filename)
+    mime = "text/markdown" if safe.endswith(".md") else "text/plain"
+    payload = content.encode("utf-8")
+    try:
+        from api.app_v1 import threads
+
+        media = threads.save_media(
+            int(ctx["user_id"]), "file", mime, payload, filename=safe
+        )
+        return {
+            "ok": True,
+            "data": {
+                "media_id": media["media_id"],
+                "filename": media["filename"],
+                "mime": mime,
+                "size": media["size"],
+            },
+            "error": "",
+        }
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("write_text_file failed err=%s", exc)
+        return {"ok": False, "error": f"write_failed: {exc}", "data": None}
+
+
+def contains_high_risk_secret(*values: Any) -> bool:
+    """待输入 / 待分享文本里是否含密码 / 验证码等高风险内容。"""
+    for value in values:
+        text = str(value or "")
+        if not text:
+            continue
+        for pattern in _HIGH_RISKEY_PATTERNS:
+            if pattern in text:
+                return True
+    return False
+
+
 _CUSTOM_SERVER: dict[str, Handler] = {
     "agent_memory_add": _memory_add,
     "agent_memory_search": _memory_search,
@@ -283,6 +421,8 @@ _CUSTOM_SERVER: dict[str, Handler] = {
     "agent_knowledge_search": _knowledge_search,
     "agent_world_state": _world_state,
     "agent_reminder_create": _reminder_create,
+    "fetch_webpage": _fetch_webpage,
+    "write_text_file": _write_text_file,
 }
 
 _CUSTOM_SERVER_SPECS: list[dict[str, Any]] = [
@@ -357,6 +497,31 @@ _CUSTOM_SERVER_SPECS: list[dict[str, Any]] = [
                 "trigger_time": {"type": "string", "description": "触发时间 YYYY-MM-DD HH:MM"},
             },
             "required": ["content", "trigger_time"],
+        },
+    },
+    {
+        "name": "fetch_webpage",
+        "title": "读取网页",
+        "description": "抓取指定网页的正文内容（截断返回；失败会明确说明，不要编造网页信息）",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "网页完整地址 http/https"},
+            },
+            "required": ["url"],
+        },
+    },
+    {
+        "name": "write_text_file",
+        "title": "保存文本产物",
+        "description": "把一段文字保存为 txt/md 文件，供用户稍后查看或分享",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "content": {"type": "string", "description": "要保存的正文内容"},
+                "filename": {"type": "string", "description": "文件名（可带 .txt/.md 后缀）"},
+            },
+            "required": ["content"],
         },
     },
 ]
@@ -476,8 +641,39 @@ def resolve_spec(user_id: int, name: str) -> dict[str, Any] | None:
     return None
 
 
+def default_policy(spec: dict[str, Any]) -> str:
+    """未在策略表里显式覆盖时的默认档位。
+
+    - 敏感工具一律 ``ask``，绝不落到 ``auto``；
+    - 只读 / 低风险服务端工具与非敏感客户端工具默认 ``auto``；
+    - 其余保守给 ``ask``。
+    """
+    name = spec["name"]
+    if spec["kind"] == "client":
+        return "auto" if name not in SENSITIVE_CLIENT else "ask"
+    if name in SENSITIVE_SERVER:
+        return "ask"
+    if name in AUTO_SERVER:
+        return "auto"
+    return "ask"
+
+
+def classify_server_tool(name: str) -> str:
+    """编排器内置工具（未进 _all_specs）的默认档位判定。"""
+    if name in SENSITIVE_SERVER:
+        return "ask"
+    if name in AUTO_SERVER:
+        return "auto"
+    return "ask"
+
+
 def policy_for(user_id: int, spec: dict[str, Any]) -> str:
-    return store.get_policy(user_id, spec["name"]) or "ask"
+    override = store.get_policy(user_id, spec["name"])
+    if override:
+        if spec["name"] in SENSITIVE_TOOLS and override == "auto":
+            return "ask"
+        return override
+    return default_policy(spec)
 
 
 def list_specs(user_id: int) -> list[dict[str, Any]]:
@@ -516,14 +712,15 @@ def list_mcp_servers(user_id: int) -> list[dict[str, Any]]:
 
 def set_policy(user_id: int, name: str, policy: str) -> dict[str, Any]:
     spec = resolve_spec(user_id, name)
-    if spec is None:
-        raise KeyError("tool_not_found")
     if policy not in store.VALID_POLICIES:
         raise ValueError("invalid_policy")
-    if spec["sensitive"] and policy == "auto":
+    sensitive = bool(spec and spec["sensitive"]) or name in SENSITIVE_TOOLS
+    if spec is None and not sensitive:
+        raise KeyError("tool_not_found")
+    if sensitive and policy == "auto":
         raise PermissionError("sensitive_tool_cannot_auto")
     store.put_policy(user_id, name, policy)
-    return {"ok": True, "name": name, "policy": policy, "sensitive": spec["sensitive"]}
+    return {"ok": True, "name": name, "policy": policy, "sensitive": sensitive}
 
 
 def openai_tools(user_id: int) -> list[dict[str, Any]]:

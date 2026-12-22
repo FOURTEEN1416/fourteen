@@ -32,12 +32,14 @@ import {
 } from 'react-native';
 
 import {
+  confirmAgentAction,
   getThread,
   getTranscript,
   recallMessage,
   recallGroupMessage,
   groupStreamPath,
   groupSimulatePath,
+  submitAgentClientResult,
   tts,
   uploadMedia,
   type ModuleRunResult,
@@ -68,7 +70,12 @@ import {
   sessionOf,
 } from '../../lib/threadSessions';
 import { useApp } from '../../store/appStore';
-import type { GroupStreamEvent } from '../../shared/contracts';
+import type {
+  AgentContinuationResponse,
+  AgentFile,
+  GroupStreamEvent,
+  SourceRef,
+} from '../../shared/contracts';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
 
@@ -95,9 +102,11 @@ import {
   sanitizeReasoningText,
   summaryOf,
   timeBreak,
+  buildFileChatMessage,
   type ChatMessage,
 } from './model';
 import { useChatStream, type ChatStreamHandle } from './useChatStream';
+import { executeClientTool } from '../chat/agentClientTools';
 import {
   isQueueableError,
   messageStatusForQueue,
@@ -172,8 +181,16 @@ export default function ChatShell({
   const [sending, setSending] = useState(false);
   /** 工具执行极轻状态文案（如「正在查天气…」）；无工具状态时为 null */
   const [toolLabel, setToolLabel] = useState<string | null>(null);
-  /** 待确认的敏感操作（后端确认接口就绪前只渲染并预留回调） */
-  const [confirmReq, setConfirmReq] = useState<{ id: string; label: string; detail: string } | null>(null);
+  /** 待确认的敏感操作；回传 confirm_id 与选择，续轮可能再弹确认框 */
+  const [confirmReq, setConfirmReq] = useState<{
+    id: string;
+    label: string;
+    detail: string;
+    tool?: string | null;
+    expires_in?: number;
+  } | null>(null);
+  /** 确认请求进行中：防重复点击 / 并发回传 */
+  const confirmBusyRef = useRef(false);
 
   // 1.8.0：线程内搜索 / 多选 / 转发 / 收藏（导出与清空在聊天信息页）
   const [searchOpen, setSearchOpen] = useState(false);
@@ -388,6 +405,127 @@ export default function ChatShell({
     return () => clearTimeout(t);
   }, [toast]);
 
+  /** 追加一条她的消息（确认 / 客户端工具续写回复共用）；字段口径对齐 handleCapabilityResult。 */
+  const appendCharacterMessage = useCallback(
+    (messageId: string | null, bubbles: string[], sources: SourceRef[] = []) => {
+      const finalBubbles = bubbles.length > 0 ? bubbles : [''];
+      const localId = messageId || `agt_${Date.now().toString(36)}`;
+      setMessages((prev) => [
+        ...prev,
+        {
+          key: localId,
+          messageId: messageId ?? null,
+          clientMsgId: null,
+          sender: 'character',
+          characterId: targetId,
+          name: character?.name || title,
+          bubbles: finalBubbles,
+          ts: Math.floor(Date.now() / 1000),
+          status: 'sent',
+          emotionTag: '',
+          replyTo: null,
+          replySnippet: null,
+          recalledAt: 0,
+          recalledBy: '',
+          mentions: [],
+          streaming: false,
+          messageType: 'text',
+          mediaId: null,
+          mediaMime: '',
+          mediaDurationMs: 0,
+          mediaFilename: '',
+          sources,
+          stickerId: null,
+          voiceText: '',
+          voice: null,
+          localUri: null,
+          localBase64: null,
+        },
+      ]);
+    },
+    [character?.name, targetId, title],
+  );
+
+  /** 追加本轮回复附带的文件（逐条独立消息，字段口径与文件消息一致）。 */
+  const appendFileMessages = useCallback(
+    (messageId: string | null, files: AgentFile[]) => {
+      if (files.length === 0) return;
+      setMessages((prev) => [
+        ...prev,
+        ...files.map((f, i) =>
+          buildFileChatMessage(targetId, character?.name || title, f, i, messageId),
+        ),
+      ]);
+    },
+    [character?.name, targetId, title],
+  );
+
+  /**
+   * 确认 / 客户端工具回传后的续轮归一化：
+   * ok/denied/expired → 追加回复并收起输入态；needs_client → 执行下一个客户端工具后递归；
+   * needs_confirm → 弹下一个确认框。任何一环出错 toast，不崩溃。
+   */
+  async function handleAgentContinuation(res: AgentContinuationResponse | null): Promise<void> {
+    if (!res) return;
+    switch (res.status) {
+      case 'ok':
+      case 'denied':
+      case 'expired': {
+        const bubbles = res.bubbles?.length
+          ? res.bubbles.map((b) => sanitizeReasoningText(b))
+          : res.text
+            ? [sanitizeReasoningText(res.text)]
+            : res.reply
+              ? [sanitizeReasoningText(res.reply)]
+              : [];
+        const meaningful = bubbles.filter((b) => b.length > 0);
+        if (meaningful.length > 0) {
+          appendCharacterMessage(res.message_id ?? null, meaningful, res.sources ?? []);
+        }
+        appendFileMessages(res.message_id ?? null, res.files ?? []);
+        setTyping(false);
+        setToolLabel(null);
+        break;
+      }
+      case 'needs_confirm': {
+        const c = res.confirm;
+        if (c) {
+          setConfirmReq({
+            id: c.id,
+            label: c.label,
+            detail: c.detail,
+            tool: c.tool ?? null,
+            expires_in: c.expires_in,
+          });
+        }
+        break;
+      }
+      case 'needs_client': {
+        const call = res.client_call;
+        if (!call) break;
+        const executed = await executeClientTool(call.name, call.args ?? {});
+        try {
+          const next = await submitAgentClientResult(
+            call.id,
+            executed.ok,
+            executed.result,
+            executed.error ?? null,
+          );
+          await handleAgentContinuation(next);
+        } catch (err) {
+          setToast({
+            id: Date.now(),
+            text: err instanceof Error ? err.message : '客户端工具回传失败',
+            retryable: false,
+          });
+          setTyping(false);
+          setToolLabel(null);
+        }
+        break;
+      }
+    }
+  }
+
   // ── 单聊 SSE 回执 ───────────────────────────────────────
   const stream: ChatStreamHandle = useChatStream(targetId, {
     onAck: (localId, messageId, ts, sessionId) => {
@@ -402,7 +540,29 @@ export default function ChatShell({
     onToolStatus: (_messageId, phase, label) => {
       setToolLabel(phase === 'start' ? label : null);
     },
-    onToolConfirm: (id, label, detail) => setConfirmReq({ id, label, detail }),
+    onToolConfirm: (id, label, detail, extra) =>
+      setConfirmReq({ id, label, detail, tool: extra?.tool ?? null, expires_in: extra?.expires_in }),
+    onClientToolCall: async (id, name, args, label) => {
+      setToolLabel(label || '正在处理');
+      const executed = await executeClientTool(name, args);
+      try {
+        const res = await submitAgentClientResult(
+          id,
+          executed.ok,
+          executed.result,
+          executed.error ?? null,
+        );
+        await handleAgentContinuation(res);
+      } catch (err) {
+        setToast({
+          id: Date.now(),
+          text: err instanceof Error ? err.message : '客户端工具回传失败',
+          retryable: false,
+        });
+        setTyping(false);
+        setToolLabel(null);
+      }
+    },
     onBubble: (messageId, index, text, delayMs) => {
       const apply = () =>
         setMessages((prev) => {
@@ -478,7 +638,7 @@ export default function ChatShell({
             : m,
         ),
       ),
-    onDone: (messageId, bubbles, text, ts, sessionId, stickerId, voice, sources) => {
+    onDone: (messageId, bubbles, text, ts, sessionId, stickerId, voice, sources, files) => {
       clearTimers();
       setMessages((prev) =>
         prev.map((m) =>
@@ -497,6 +657,7 @@ export default function ChatShell({
             : m,
         ),
       );
+      appendFileMessages(messageId, files ?? []);
       setTyping(false);
       setToolLabel(null);
       if (sessionId) void rememberSession(threadId, sessionId);
@@ -1323,10 +1484,31 @@ export default function ChatShell({
     ]);
   }, [messages.length, targetId]);
 
-  /** 敏感操作确认：后端确认接口就绪前先关闭弹窗；TODO 接口落地后回传 id 与选择。 */
-  const resolveToolConfirm = useCallback((_accepted: boolean) => {
-    setConfirmReq(null);
-  }, []);
+  /**
+   * 敏感操作确认：回传 confirm_id 与选择，按续轮响应递归处理
+   * （放行回复 / 拒绝 / 过期 / 下一客户端工具 / 下一确认框）。busy ref 防重复点击与并发。
+   */
+  const resolveToolConfirm = useCallback(
+    async (accepted: boolean) => {
+      if (!confirmReq || confirmBusyRef.current) return;
+      confirmBusyRef.current = true;
+      const req = confirmReq;
+      setConfirmReq(null);
+      try {
+        const res = await confirmAgentAction(req.id, accepted);
+        await handleAgentContinuation(res);
+      } catch (err) {
+        setToast({
+          id: Date.now(),
+          text: err instanceof Error ? err.message : '确认操作失败',
+          retryable: false,
+        });
+      } finally {
+        confirmBusyRef.current = false;
+      }
+    },
+    [confirmReq],
+  );
 
   const handleCapabilityResult = useCallback(
     (result: ModuleRunResult) => {
@@ -1610,25 +1792,25 @@ export default function ChatShell({
               ) : null}
               <View style={styles.confirmActions}>
                 <Pressable
-                  onPress={() => resolveToolConfirm(false)}
+                  onPress={() => void resolveToolConfirm(false)}
                   hitSlop={8}
                   accessibilityRole="button"
-                  accessibilityLabel="取消"
+                  accessibilityLabel="拒绝"
                   style={[styles.confirmBtn, { borderColor: theme.line }]}
                 >
-                  <Text style={[type.meta, { color: theme.text2 }]}>取消</Text>
+                  <Text style={[type.meta, { color: theme.text2 }]}>拒绝</Text>
                 </Pressable>
                 <Pressable
-                  onPress={() => resolveToolConfirm(true)}
+                  onPress={() => void resolveToolConfirm(true)}
                   hitSlop={8}
                   accessibilityRole="button"
-                  accessibilityLabel="确认"
+                  accessibilityLabel="允许"
                   style={[
                     styles.confirmBtn,
                     { backgroundColor: theme.accentSoft, borderColor: theme.accent },
                   ]}
                 >
-                  <Text style={[type.meta, { color: theme.accent, fontWeight: '600' }]}>确认</Text>
+                  <Text style={[type.meta, { color: theme.accent, fontWeight: '600' }]}>允许</Text>
                 </Pressable>
               </View>
             </View>

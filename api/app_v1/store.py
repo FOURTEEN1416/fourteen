@@ -94,6 +94,28 @@ CREATE TABLE IF NOT EXISTS app_prefs_local(
   last_login TEXT NOT NULL DEFAULT '',
   updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS app_device_prefs(
+  user_id INTEGER NOT NULL,
+  device_id TEXT NOT NULL,
+  battery INTEGER NOT NULL DEFAULT 1,
+  location INTEGER NOT NULL DEFAULT 1,
+  usage INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, device_id)
+);
+CREATE TABLE IF NOT EXISTS app_device_context(
+  user_id INTEGER NOT NULL,
+  device_id TEXT NOT NULL,
+  platform TEXT NOT NULL DEFAULT '',
+  battery_json TEXT NOT NULL DEFAULT 'null',
+  location_json TEXT NOT NULL DEFAULT 'null',
+  usage_json TEXT NOT NULL DEFAULT 'null',
+  screen_on INTEGER,
+  network TEXT NOT NULL DEFAULT '',
+  collected_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, device_id)
+);
 """
 
 

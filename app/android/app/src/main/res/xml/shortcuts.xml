@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面长按图标快捷方式（1.8.0 移动端增强）：直接落到已有深链路由 agf:// -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_messages"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_messages"
+        android:shortcutLongLabel="@string/shortcut_messages_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.fourteen.aigirlfriend"
+            android:targetClass="com.fourteen.aigirlfriend.MainActivity"
+            android:data="agf://messages" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_her_mood"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_mood"
+        android:shortcutLongLabel="@string/shortcut_mood_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.fourteen.aigirlfriend"
+            android:targetClass="com.fourteen.aigirlfriend.MainActivity"
+            android:data="agf://me/insights" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

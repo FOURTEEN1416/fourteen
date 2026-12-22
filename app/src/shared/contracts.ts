@@ -215,6 +215,52 @@ export interface SourceRef {
   url: string;
 }
 
+// ── 敏感确认 / 客户端工具（2.0.0）─────────────────────────
+
+/** 待确认的敏感操作（tool_confirm 事件载荷 / confirm 响应内嵌结构） */
+export interface AgentConfirmInfo {
+  id: string;
+  label: string;
+  detail: string;
+  tool?: string | null;
+  expires_in?: number;
+}
+
+/** 需 App 本地执行的客户端工具调用（client_tool_call 事件 / client_call 响应内嵌结构） */
+export interface AgentClientCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+  label: string;
+}
+
+/** 本轮回复附带的文件（done 事件 / confirm·client-result 响应内嵌结构） */
+export interface AgentFile {
+  media_id: string;
+  filename: string;
+  mime: string;
+  size: number;
+  kind?: string;
+}
+
+/**
+ * 确认 / 客户端工具回传后的续轮响应。
+ * status：ok=放行并给回复；denied=用户拒绝；expired=确认已过期；
+ * needs_client=还需执行下一个客户端工具；needs_confirm=还需弹下一个确认框。
+ */
+export interface AgentContinuationResponse {
+  ok: boolean;
+  status: "ok" | "denied" | "expired" | "needs_client" | "needs_confirm";
+  reply?: string;
+  text?: string;
+  bubbles?: string[];
+  message_id?: string;
+  sources?: SourceRef[];
+  files?: AgentFile[];
+  client_call?: AgentClientCall;
+  confirm?: AgentConfirmInfo;
+}
+
 /** 引用块快照（引用一条消息时随气泡带下来，不依赖二次查询） */
 export interface QuoteSnippet {
   message_id: string;
@@ -506,11 +552,27 @@ export type ChatStreamEvent =
       sticker_id?: string | null;
       voice?: VoicePayload | null;
       sources?: SourceRef[];
+      files?: AgentFile[];
     }
   /** 工具执行状态（极轻状态文案，仅在打字指示 / 气泡内展示；phase=done 文案消失） */
   | { type: "tool_status"; message_id?: string; phase: "start" | "done"; label: string }
-  /** 敏感操作待确认：弹浅色轻量确认框；后端确认接口就绪前只渲染并预留回调 */
-  | { type: "tool_confirm"; id: string; label: string; detail: string }
+  /** 敏感操作待确认：弹浅色轻量确认框，回传 confirm_id 与选择 */
+  | {
+      type: "tool_confirm";
+      id: string;
+      label: string;
+      detail: string;
+      tool?: string | null;
+      expires_in?: number;
+    }
+  /** 需 App 本地执行的客户端工具；执行后把结果回传后端继续续轮 */
+  | {
+      type: "client_tool_call";
+      id: string;
+      name: string;
+      args: Record<string, unknown>;
+      label: string;
+    }
   /** 表情包回复（契约 08 §4）：bubble 之后、done 之前可选下发 */
   | { type: "sticker"; message_id: string; sticker_id: string; label: string }
   /** 语音回复：可带 audio_base64 直放；否则按 media_id 走 /media/{id}；segments 为多段短语音 */

@@ -1035,6 +1035,8 @@ async def stream_message(
         emotion: Any = None
         sticker_id: str | None = None
         voice_payload: dict[str, Any] | None = None
+        pending: bool = False
+        files: list[dict[str, Any]] = []
         try:
             # 1) ack：携带服务端回传的用户消息 ID + 这段对话的 session_id
             yield _sse(
@@ -1092,8 +1094,20 @@ async def stream_message(
                                         }
                                     )
                     elif etype == "tool_confirm":
-                        # 敏感操作确认信号：App 弹轻量确认，不阻塞本轮事件流。
+                        # 敏感操作确认信号：App 弹轻量确认；本轮挂起，不回退普通生成。
+                        pending = True
                         yield _sse(event)
+                    elif etype == "client_tool_call":
+                        # 待 App 执行的客户端工具：本轮挂起，等 client-result 回执续写。
+                        pending = True
+                        yield _sse(event)
+                    elif etype == "tool_files":
+                        # 服务端落库的文件产物：累计到本轮 done.files，供 App 渲染文件卡片。
+                        for item in event.get("files") or []:
+                            if not isinstance(item, dict) or not item.get("media_id"):
+                                continue
+                            if not any(x.get("media_id") == item["media_id"] for x in files):
+                                files.append(item)
                     elif etype == "error":
                         raise AppError(
                             ERR_INTERNAL,
@@ -1102,16 +1116,18 @@ async def stream_message(
                         )
 
             raw_reply = clean_reasoning("".join(reply_parts))
-            # 3) 确定性风格后处理：撞句式修正 → 按原始标点/换行切句再去标点打包。
-            #    不能先 de_punctuate：标点被删光后 plan_bubbles 只能把整段当成一个超长句。
-            diversified = style.diversify(
-                raw_reply, _recent_assistant_texts(user_id, cid, session_id)
-            )
-            bubbles = style.plan_bubbles(diversified, style=cfg)
-            if not bubbles:
-                clean = style.de_punctuate(diversified, keep_ellipsis=False)
-                if clean:
-                    bubbles = [clean]
+            bubbles: list[str] = []
+            if not pending:
+                # 3) 确定性风格后处理：撞句式修正 → 按原始标点/换行切句再去标点打包。
+                #    不能先 de_punctuate：标点被删光后 plan_bubbles 只能把整段当成一个超长句。
+                diversified = style.diversify(
+                    raw_reply, _recent_assistant_texts(user_id, cid, session_id)
+                )
+                bubbles = style.plan_bubbles(diversified, style=cfg)
+                if not bubbles:
+                    clean = style.de_punctuate(diversified, keep_ellipsis=False)
+                    if clean:
+                        bubbles = [clean]
 
             # 4) emotion（可选）：情感态存在且有标签时发一次
             emotion_payload = _emotion_payload(emotion)
@@ -1123,7 +1139,7 @@ async def stream_message(
             # 5) 打字态关闭（bubble 前必须发一次）
             yield _sse({"type": "typing", "state": False})
 
-            # 6) 一条条发过来（每条带延迟，前端按 delay 逐条上屏）
+            # 6) 一条条发过来（每条带延迟，前端按 delay 逐条上屏）；挂起轮无气泡。
             for idx, piece in enumerate(bubbles):
                 yield _sse(
                     {
@@ -1136,9 +1152,9 @@ async def stream_message(
                     }
                 )
 
-            # 7) 本轮回复的贴纸 / 语音：气泡之后、done 之前下发。
+            # 7) 本轮回复的贴纸 / 语音：挂起轮不合成、不下发。
             reply_text = "\n".join(bubbles)
-            if cached is None:
+            if cached is None and not pending:
                 sticker_id = _pick_sticker(inbound, emotion, reply_id)
                 need_voice = (
                     inbound["message_type"] == "voice"
@@ -1150,7 +1166,7 @@ async def stream_message(
                     else None
                 )
 
-            if sticker_id:
+            if sticker_id and not pending:
                 item = stickers.get(sticker_id)
                 yield _sse(
                     {
@@ -1160,7 +1176,7 @@ async def stream_message(
                         "label": str(item["label"]) if item else "",
                     }
                 )
-            if voice_payload:
+            if voice_payload and not pending:
                 yield _sse(
                     {
                         "type": "voice",
@@ -1173,8 +1189,8 @@ async def stream_message(
                     }
                 )
 
-            # 8) done 之前落幂等与绑定：客户端一收到 done 就引用 / 撤回也查得到。
-            if cached is None:
+            # 8) done 之前落幂等与绑定：挂起轮没有助手回复，不绑回复 meta。
+            if cached is None and not pending:
                 if client_msg_id:
                     deps.idem_store(
                         user_id,
@@ -1198,20 +1214,22 @@ async def stream_message(
                     sticker_id=sticker_id or "", voice=voice_payload,
                 )
 
-            # 9) done：权威全文 = 气泡按行拼接（前端以此校准）
-            yield _sse(
-                {
-                    "type": "done",
-                    "message_id": reply_id,
-                    "session_id": session_id,
-                    "text": reply_text,
-                    "bubbles": bubbles,
-                    "sticker_id": sticker_id or None,
-                    "voice": voice_payload,
-                    "sources": sources,
-                    "ts": int(time.time()),
-                }
-            )
+            # 9) done：权威全文 = 气泡按行拼接（前端以此校准）；挂起轮空文本 + pending。
+            done_payload: dict[str, Any] = {
+                "type": "done",
+                "message_id": reply_id,
+                "session_id": session_id,
+                "text": reply_text,
+                "bubbles": bubbles,
+                "sticker_id": sticker_id or None,
+                "voice": voice_payload,
+                "sources": sources,
+                "pending": pending,
+                "ts": int(time.time()),
+            }
+            if files:
+                done_payload["files"] = files
+            yield _sse(done_payload)
             yield "data: [DONE]\n\n"
         except asyncio.CancelledError:
             # 断连：关闭上游生成器后再向上抛

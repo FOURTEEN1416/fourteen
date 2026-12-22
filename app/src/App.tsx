@@ -28,6 +28,7 @@ import {
 import { useDynamicFontScale } from './lib/a11y';
 import { installErrorReporting } from './lib/errorReporter';
 import { bindDevice, configureHandler, syncUnreadBadge, unbindDevice } from './lib/notifications';
+import { syncDeviceContextIfAllowed } from './lib/deviceContextReporter';
 import { PortraitProvider } from './lib/portrait';
 import { pullAndMergeAvatars, pullAndMergePrefs } from './lib/syncPrefs';
 import { Routes } from './navigation/routes';
@@ -92,6 +93,16 @@ function Shell() {
       void unbindDevice();
     }
   }, [status, features.push, settings.notifications_enabled]);
+
+  // 设备感知：就绪态同步一次；回前台按当前开关自动同步（全关时 reporter 不上报）
+  useEffect(() => {
+    if (status !== 'ready') return;
+    void syncDeviceContextIfAllowed().catch(() => undefined);
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void syncDeviceContextIfAllowed().catch(() => undefined);
+    });
+    return () => sub.remove();
+  }, [status]);
 
   const minutesAgo = Math.max(0, Math.round((Date.now() - lastSyncAt) / 60000));
 

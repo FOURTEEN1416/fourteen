@@ -45,7 +45,8 @@ scripts/out/
 
 # generated native folders
 /ios
-/android
+# /android 自 2.0.0 起随仓库跟踪原生 Kotlin 模块 / Manifest / 资源；
+# 构建产物、.gradle、.cxx、local.properties 由 app/android/.gitignore 排除。
 
 # 本地凭据与调试产物（不入库）
 .demo.env

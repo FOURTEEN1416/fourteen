@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { streamPath } from '../../api/appApi';
 import { ApiError } from '../../api/client';
 import { streamRequest, type StreamHandle } from '../../api/sse';
-import type { ChatStreamEvent, SourceRef, VoicePayload } from '../../shared/contracts';
+import type { AgentFile, ChatStreamEvent, SourceRef, VoicePayload } from '../../shared/contracts';
 import { sanitizeReasoningText } from './model';
 
 export interface StreamCallbacks {
@@ -41,6 +41,7 @@ export interface StreamCallbacks {
     stickerId?: string | null,
     voice?: VoicePayload | null,
     sources?: SourceRef[],
+    files?: AgentFile[],
   ) => void;
   /** 表情包回复事件（契约 08 §4） */
   onSticker: (messageId: string, stickerId: string, label: string) => void;
@@ -48,8 +49,15 @@ export interface StreamCallbacks {
   onVoice: (messageId: string, voice: VoicePayload, audioBase64?: string) => void;
   /** 工具执行状态：极轻状态文案；phase=done 时文案消失 */
   onToolStatus: (messageId: string | undefined, phase: 'start' | 'done', label: string) => void;
-  /** 敏感操作待确认：弹浅色轻量确认框（后端确认接口就绪前只渲染并预留回调） */
-  onToolConfirm: (id: string, label: string, detail: string) => void;
+  /** 敏感操作待确认：弹浅色轻量确认框，回传 confirm_id 与选择 */
+  onToolConfirm: (
+    id: string,
+    label: string,
+    detail: string,
+    extra?: { tool?: string | null; expires_in?: number },
+  ) => void;
+  /** 客户端工具调用：App 本地执行后把结果回传后端续轮 */
+  onClientToolCall: (id: string, name: string, args: Record<string, unknown>, label: string) => void;
   /** error：本地气泡置 failed，携带是否可重试 */
   onError: (localId: string, detail: string, retryable: boolean) => void;
 }
@@ -143,7 +151,13 @@ export function useChatStream(cid: string, callbacks: StreamCallbacks): ChatStre
               cb.onToolStatus(ev.message_id, ev.phase, ev.label);
               break;
             case 'tool_confirm':
-              cb.onToolConfirm(ev.id, ev.label, ev.detail);
+              cb.onToolConfirm(ev.id, ev.label, ev.detail, {
+                tool: ev.tool ?? null,
+                expires_in: ev.expires_in,
+              });
+              break;
+            case 'client_tool_call':
+              cb.onClientToolCall(ev.id, ev.name, ev.args ?? {}, ev.label);
               break;
             case 'done':
               cb.onDone(
@@ -155,6 +169,7 @@ export function useChatStream(cid: string, callbacks: StreamCallbacks): ChatStre
                 ev.sticker_id ?? null,
                 ev.voice ?? null,
                 ev.sources ?? [],
+                ev.files ?? [],
               );
               break;
             case 'error':

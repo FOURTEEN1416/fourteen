@@ -141,6 +141,16 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
           </View>
         </View>
 
+        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>设备感知</Text>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+          <EntryRow
+            icon="phone-portrait-outline"
+            title="手机状态"
+            subtitle="电量、位置城市、应用使用摘要"
+            onPress={() => go('/settings/device-sense', () => undefined)}
+          />
+        </View>
+
         <Text style={[styles.section, type.meta, { color: theme.text3 }]}>能力与记忆</Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <EntryRow

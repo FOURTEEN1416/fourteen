@@ -561,6 +561,16 @@ def build_proactive_context(
                 _w_block = str(_world_svc.prompt_block(int(_w_uid), _w_cid) or "").strip()
                 if _w_block:
                     parts.append("【她此刻的状态】\n" + _w_block[:400])
+    # 设备状态（电量 / 城市 / 使用摘要 / 屏幕网络时间）：同意分区才出现，不写记忆。
+    if session_key:
+        with contextlib.suppress(Exception):
+            from orchestrator.device_context import device_context_block
+
+            _d_uid = owner_of(str(session_key))
+            if _d_uid is not None:
+                _d_block = device_context_block(int(_d_uid), str(character_id or ""))
+                if _d_block:
+                    parts.append("【设备状态参照】\n" + _d_block[:400])
     if next_plan:
         _plan_topic = str(next_plan.get("topic") or "").strip()
         _plan_intent = str(next_plan.get("intent") or "").strip()

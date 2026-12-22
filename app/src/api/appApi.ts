@@ -6,6 +6,7 @@
 import { getBaseUrl, request } from './client';
 import { streamRequest, type StreamHandle } from './sse';
 import type {
+  AgentContinuationResponse,
   AppMessage,
   AppMoment,
   AppMomentComment,
@@ -536,5 +537,98 @@ export const deleteKnowledgeSource = (sourceId: string, characterId: string) =>
 export const searchKnowledge = (payload: { character_id: string; query: string; top_k?: number }) =>
   request<{ hits: KnowledgeHit[] }>(`${V1}/knowledge/search`, { method: 'POST', body: payload });
 
+// ── 敏感确认 / 客户端工具（2.0.0）──────────────────────────
+
+/** 回传敏感操作确认结果；响应可能继续要求客户端工具或下一个确认框 */
+export const confirmAgentAction = (confirmId: string, allow: boolean) =>
+  request<AgentContinuationResponse>(`${V1}/agent/confirm`, {
+    method: 'POST',
+    body: { confirm_id: confirmId, allow },
+  });
+
+/** 回传客户端工具执行结果；响应可能继续 needs_client / needs_confirm / ok / denied / expired */
+export const submitAgentClientResult = (
+  id: string,
+  ok: boolean,
+  result: unknown,
+  error?: string | null,
+) =>
+  request<AgentContinuationResponse>(`${V1}/agent/client-result`, {
+    method: 'POST',
+    body: { id, ok, result, error: error ?? null },
+  });
+
+// ── 设备感知（2.0.0）：手机状态采集，只上报摘要，不上传屏幕内容 / 密码 ──
+
+/** 三项独立采集开关；false 对应项不采集、不上报 */
+export interface DeviceConsent {
+  battery: boolean;
+  location: boolean;
+  usage: boolean;
+}
+
+export interface DeviceBatteryInfo {
+  level: number;
+  charging: boolean;
+  temperature_c?: number | null;
+}
+
+export interface DeviceLocationInfo {
+  lat?: number | null;
+  lon?: number | null;
+  city?: string | null;
+}
+
+export interface DeviceUsageApp {
+  package: string;
+  label?: string | null;
+  minutes: number;
+  launches: number;
+}
+
+export interface DeviceUsageSummary {
+  window_minutes: number;
+  top_apps: DeviceUsageApp[];
+  total_minutes: number;
+}
+
+/** POST /device/context 上报体；未授权 / 关闭的项对应字段为 null */
+export interface DeviceContextPayload {
+  device_id: string;
+  platform: 'ios' | 'android' | 'web';
+  consent: DeviceConsent;
+  battery: DeviceBatteryInfo | null;
+  location: DeviceLocationInfo | null;
+  usage: DeviceUsageSummary | null;
+  screen_on?: boolean | null;
+  network?: string | null;
+  collected_at: number;
+}
+
+/** PUT /device/preferences：保存本机三项采集开关 */
+export const putDevicePreferences = (deviceId: string, consent: DeviceConsent) =>
+  request<{ ok: boolean; consent: DeviceConsent }>(`${V1}/device/preferences`, {
+    method: 'PUT',
+    body: { device_id: deviceId, consent },
+  });
+
+/** GET /device/preferences：读取本机已存的采集开关 */
+export const getDevicePreferences = (deviceId: string) =>
+  request<{ consent: DeviceConsent }>(`${V1}/device/preferences`, { query: { device_id: deviceId } });
+
+/** POST /device/context：上报最近一次手机状态摘要 */
+export const postDeviceContext = (payload: DeviceContextPayload) =>
+  request<{ ok: boolean }>(`${V1}/device/context`, { method: 'POST', body: payload });
+
+/** GET /device/context：读取最近一次上报的状态摘要 */
+export const getDeviceContext = (deviceId: string) =>
+  request<DeviceContextPayload | null>(`${V1}/device/context`, { query: { device_id: deviceId } });
+
 // 再导出类型，便于页面从 appApi 引用（权威定义仍在 shared/contracts）
-export type { KnowledgeSource, KnowledgeHit, PluginItem, MemoryBankItem } from '../shared/contracts';
+export type {
+  AgentContinuationResponse,
+  KnowledgeSource,
+  KnowledgeHit,
+  PluginItem,
+  MemoryBankItem,
+} from '../shared/contracts';

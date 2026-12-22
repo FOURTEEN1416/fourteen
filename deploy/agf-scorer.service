@@ -1,0 +1,24 @@
+[Unit]
+Description=AGF BM25 Scorer sidecar (Rust agf-scorer)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/ai-girlfriend
+# 只监听回环；8765 是主服务 WebSocket 推送通道，打分 sidecar 用 8766。
+Environment=AGF_SCORER_BIND=127.0.0.1:8766
+# 可选 Bearer 鉴权；不设则本地无鉴权。
+# Environment=AGF_SCORER_TOKEN=change-me
+ExecStart=/opt/ai-girlfriend/rust/agf-scorer
+Restart=always
+RestartSec=3
+StandardOutput=append:/var/log/agf-scorer.log
+StandardError=append:/var/log/agf-scorer.log
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
