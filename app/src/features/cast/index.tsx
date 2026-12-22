@@ -2,8 +2,8 @@
  * 通讯录（微信式）：搜索 + 白底分组列表。
  *
  * - 顶部居中标题「通讯录」+ 右侧新建；下方白底圆角搜索框（按名字/关系/一句话过滤）。
- * - 「她们」：全宽白底行，方形二次元头像 + 名字 + 一句话；正在陪你的人排第一并带绿色标记；
- *   点进资料页，长按切换「正在陪你的人」。
+ * - 「她们」：全宽白底行，方形二次元头像 + 名字 + 一句话；每个角色按后端可见列表显示激活状态，
+ *   当前选中只标「当前选中」，不伪造在线；点进资料页，长按切换当前选中。
  * - 「群聊」：群头像叠层 + 群名 + 人数；底部「拉她们一起」入口。
  */
 
@@ -54,6 +54,8 @@ export default function CastScreen() {
     );
   }, [characters, activeId, q]);
 
+  const activatedCount = useMemo(() => characters.filter((c) => c.active).length, [characters]);
+
   const filteredGroups = useMemo(() => {
     if (!q) return groups;
     return groups.filter((g) => String(g.name || '').toLowerCase().includes(q));
@@ -69,7 +71,7 @@ export default function CastScreen() {
     try {
       await activateCharacter(c.id);
       await refresh();
-      showToast(`现在陪着你的是${c.name}`);
+      showToast(`已切换到${c.name}`);
     } catch {
       showToast('她暂时没过来');
     } finally {
@@ -158,13 +160,19 @@ export default function CastScreen() {
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         {orderedChars.length > 0 ? (
           <>
-            <Text style={[styles.sectionTitle, { color: theme.text2 }]}>她们</Text>
+            <View style={styles.sectionHead}>
+              <Text style={[styles.sectionTitle, { color: theme.text2 }]}>她们</Text>
+              <Text style={[type.meta, { color: theme.text3, fontSize: 12 }]}>
+                {activatedCount} 位已激活
+              </Text>
+            </View>
             <View style={[styles.group, { backgroundColor: theme.surface }]}>
               {orderedChars.map((c, i) => (
                 <CastRow
                   key={c.id}
                   c={c}
-                  active={c.id === activeId}
+                  activated={c.active}
+                  selected={c.id === activeId}
                   last={i === orderedChars.length - 1}
                   busy={activatingId === c.id}
                   onPress={() => openProfile(c.id)}
@@ -233,20 +241,23 @@ export default function CastScreen() {
 
 function CastRow({
   c,
-  active,
+  activated,
+  selected,
   last,
   busy,
   onPress,
   onLongPress,
 }: {
   c: CharacterSummary;
-  active: boolean;
+  activated: boolean;
+  selected: boolean;
   last: boolean;
   busy: boolean;
   onPress: () => void;
   onLongPress: () => void;
 }) {
   const { theme, type } = useTheme();
+  const badge = selected ? '当前选中' : activated ? '已激活' : null;
   return (
     <Pressable
       onPress={onPress}
@@ -257,7 +268,7 @@ function CastRow({
         { backgroundColor: pressed ? theme.line : 'transparent' },
       ]}
     >
-      <Avatar id={c.id} name={c.name} size={44} online={active} />
+      <Avatar id={c.id} name={c.name} size={44} online={activated} />
       <View style={styles.rowBody}>
         <View style={styles.rowTop}>
           <Text style={[type.body, styles.rowName, { color: theme.text }]} numberOfLines={1}>
@@ -268,14 +279,18 @@ function CastRow({
               {c.relationship}
             </Text>
           ) : null}
-          {active ? (
-            <View style={[styles.activeTag, { backgroundColor: theme.accentSoft }]}>
-              <Text style={[styles.activeTagText, { color: theme.accent }]}>正在陪你</Text>
+          {badge ? (
+            <View
+              style={[styles.activeTag, { backgroundColor: theme.accentSoft }]}
+            >
+              <Text style={[styles.activeTagText, { color: selected ? theme.her : theme.accent }]}>
+                {badge}
+              </Text>
             </View>
           ) : null}
         </View>
         <Text style={[type.meta, styles.rowSub, { color: theme.text2 }]} numberOfLines={1}>
-          {busy ? '正在过来…' : c.tagline || ''}
+          {busy ? '正在切换…' : c.tagline || ''}
         </Text>
       </View>
       {c.unread > 0 ? (
@@ -367,12 +382,15 @@ const styles = StyleSheet.create({
   },
   searchInput: { flex: 1, fontSize: 14.5, paddingVertical: 0 },
   body: { paddingBottom: 80 },
-  sectionTitle: {
-    fontSize: 12.5,
+  sectionHead: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: space.sm,
     paddingHorizontal: space.lg,
     paddingTop: 14,
     paddingBottom: 6,
   },
+  sectionTitle: { fontSize: 12.5 },
   group: { width: '100%' },
   row: {
     flexDirection: 'row',

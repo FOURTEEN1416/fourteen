@@ -235,7 +235,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "reduce_motion": False,
     "notifications_enabled": True,
     "language": "zh",
-    "roleplay_mode": "on",
+    "roleplay_mode": "unguarded",
 }
 
 
@@ -262,17 +262,22 @@ def put_settings(user_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
-def roleplay_mode(user_id: int) -> bool:
-    """用户级「酒馆 / 成人向」开关。
+def roleplay_mode_str(user_id: int) -> str:
+    """用户尺度分支，归一到 ``guard`` / ``unguarded``。
 
-    只认显式的 ``"off"``；其余值（含未知值、读不到、异常）一律落回 ``True``，
-    避免偏好存储抖动把用户已有体验一刀切关掉。
+    旧字段 ``on`` / ``off`` 迁移：on→unguarded，off→guard；未知值落回完整真人沉浸。
     """
+    from utils.tavern_mode import normalize_mode
+
     try:
-        value = get_settings(user_id).get("roleplay_mode", "on")
-        return value != "off"
+        return normalize_mode(get_settings(user_id).get("roleplay_mode", "unguarded"))
     except Exception:  # noqa: BLE001
-        return True
+        return "unguarded"
+
+
+def roleplay_mode(user_id: int) -> bool:
+    """兼容旧调用：True = 完整真人沉浸分支，False = 守护分支。"""
+    return roleplay_mode_str(user_id) == "unguarded"
 
 
 # ── 插件 / 能力开关（按 user_id 隔离，落在 app_settings.payload.plugins）─

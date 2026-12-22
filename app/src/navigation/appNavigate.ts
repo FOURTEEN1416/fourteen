@@ -31,7 +31,6 @@ export function resolveRoute(path: string): Resolved | null {
   // 发现域：她的生活 / 她的日常（都是栈页）
   if (parts[0] === 'discover' && parts[1] === 'life') return { name: 'Life' };
   if (parts[0] === 'discover' && parts[1] === 'moments') return { name: 'Moments' };
-  if (parts[0] === 'discover' && parts[1] === 'replay') return { name: 'WorldReplay' };
   if (parts[0] === 'life') return { name: 'Life' };
 
   // /group/new 必须先于 /group/:id
@@ -54,9 +53,7 @@ export function resolveRoute(path: string): Resolved | null {
   if (parts[0] === 'search') return { name: 'Search' };
   if (parts[0] === 'favorites') return { name: 'Favorites' };
   if (parts[0] === 'moments') return { name: 'Moments' };
-  if (parts[0] === 'replay') return { name: 'WorldReplay' };
   if (parts[0] === 'world' && parts[1] === 'today') return { name: 'Life' };
-  if (parts[0] === 'world' && parts[1] === 'replay') return { name: 'WorldReplay' };
   if (parts[0] === 'settings' && parts[1] === 'plugins') return { name: 'Plugins' };
   if (parts[0] === 'settings' && parts[1] === 'memories') return { name: 'MemoryBank' };
   if (parts[0] === 'settings' && parts[1] === 'knowledge') return { name: 'KnowledgeBase' };

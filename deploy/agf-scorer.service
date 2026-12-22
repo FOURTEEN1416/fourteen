@@ -9,7 +9,7 @@ WorkingDirectory=/opt/ai-girlfriend
 Environment=AGF_SCORER_BIND=127.0.0.1:8766
 # 可选 Bearer 鉴权；不设则本地无鉴权。
 # Environment=AGF_SCORER_TOKEN=change-me
-ExecStart=/opt/ai-girlfriend/rust/agf-scorer
+ExecStart=/opt/ai-girlfriend/rust/bin/agf-scorer
 Restart=always
 RestartSec=3
 StandardOutput=append:/var/log/agf-scorer.log

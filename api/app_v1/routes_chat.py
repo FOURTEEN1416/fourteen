@@ -803,6 +803,7 @@ async def send_message(
                 "bubbles": cached.get("bubbles") or [],
                 "sticker_id": cached.get("sticker_id") or None,
                 "voice": cached.get("voice") or None,
+                "files": cached.get("files") or [],
             }
 
     inbound = await _prepare_inbound(user_id, body)
@@ -818,8 +819,13 @@ async def send_message(
         character_id=cid,
         user_id=user_id,
         attachments=inbound["attachments"],
+        user_llm_config=getattr(user, "llm_config", None),
     )
 
+    files = [
+        f for f in (result.get("files") or [])
+        if isinstance(f, dict) and f.get("media_id")
+    ]
     raw_reply = clean_reasoning(str(result.get("reply") or ""))
     cfg = style.style_of(threads.get_style(user_id, cid))
     bubbles = style.plan_bubbles(raw_reply, style=cfg)
@@ -838,6 +844,8 @@ async def send_message(
         user_id, cid, session_id, reply_id,
         sticker_id=sticker_id or "", voice=voice_payload,
     )
+    # 本轮文件产物落独立 file 历史行（幂等，不绑到 assistant 文本行）。
+    _persist_file_history(user_id, cid, session_id, files)
     payload: dict[str, Any] = {
         "message_id": reply_id,
         "session_id": session_id,
@@ -846,6 +854,7 @@ async def send_message(
         "emotion": emotion,
         "sticker_id": sticker_id or None,
         "voice": voice_payload,
+        "files": files,
     }
     if client_msg_id:
         deps.idem_store(user_id, scope, client_msg_id, payload)
@@ -860,6 +869,7 @@ async def send_message(
         "bubbles": bubbles,
         "sticker_id": sticker_id or None,
         "voice": voice_payload,
+        "files": files,
     }
 
 
@@ -941,6 +951,64 @@ def _bind_reply_meta(
         )
     except Exception:  # noqa: BLE001 —— 绑定失败不影响回复本身
         logger.debug("绑定回复 meta 失败（忽略）", exc_info=True)
+
+
+def _persist_file_history(
+    user_id: int,
+    cid: str,
+    session_id: str,
+    files: list[dict[str, Any]],
+) -> None:
+    """为本轮生成的文件产物各落一条 assistant 历史行（``message_type=file``）。
+
+    幂等：同一 ``media_id`` 已在本会话写过 file 行则跳过；meta 挂
+    ``media_id/media_mime/media_filename``，历史接口按 ``message_type=file``
+    回出文件卡片。文件行不经过 ``_bind_reply_meta`` 的 assistant 最新行绑定。
+    """
+    if not files or not session_id:
+        return
+    try:
+        orch = deps.orchestrator()
+        sm = _structured_memory(orch)
+        if sm is None:
+            return
+        with sm.get_connection() as conn:
+            rows = conn.execute(
+                "SELECT turn_id FROM chat_history WHERE session_id=? AND character_id=? "
+                "AND channel='app-file'",
+                (session_id, cid),
+            ).fetchall()
+        seen = {str(r["turn_id"] or "") for r in rows}
+
+        for f in files:
+            if not isinstance(f, dict):
+                continue
+            media_id = str(f.get("media_id") or "").strip()
+            if not media_id or media_id in seen:
+                continue
+            filename = str(f.get("filename") or f.get("media_filename") or "").strip()
+            mime = str(f.get("mime") or f.get("media_mime") or "").strip()
+            row_id = sm.add_chat(
+                "assistant",
+                filename or media_id,
+                session_id=session_id,
+                character_id=cid,
+                turn_id=media_id,
+                channel="app-file",
+            )
+            if row_id:
+                threads.put_meta(
+                    user_id,
+                    str(row_id),
+                    thread=f"chat:{cid}",
+                    message_type="file",
+                    media_id=media_id,
+                    media_mime=mime,
+                    media_filename=filename,
+                )
+            seen.add(media_id)
+    except Exception:  # noqa: BLE001 —— 历史落库失败不影响回复本身
+        logger.debug("文件产物历史落库失败（忽略）", exc_info=True)
 
 
 @router.post("/chat/{cid}/messages/{message_id}/recall")
@@ -1058,6 +1126,10 @@ async def stream_message(
                 emotion = cached.get("emotion")
                 sticker_id = cached.get("sticker_id") or None
                 voice_payload = cached.get("voice") or None
+                files = [
+                    f for f in (cached.get("files") or [])
+                    if isinstance(f, dict) and f.get("media_id")
+                ]
             else:
                 stream_gen = orch.process_message_stream(
                     inbound["text"],
@@ -1066,6 +1138,7 @@ async def stream_message(
                     character_id=cid,
                     user_id=user_id,
                     attachments=inbound["attachments"],
+                    user_llm_config=getattr(user, "llm_config", None),
                 )
                 async for event in stream_gen:
                     if not isinstance(event, dict):
@@ -1080,6 +1153,11 @@ async def stream_message(
                         if event.get("reply"):
                             reply_parts = [str(event["reply"])]
                         emotion = event.get("emotion")
+                        for item in event.get("files") or []:
+                            if not isinstance(item, dict) or not item.get("media_id"):
+                                continue
+                            if not any(x.get("media_id") == item["media_id"] for x in files):
+                                files.append(item)
                         break
                     elif etype == "tool_status":
                         # 极轻执行状态：只透传中文标签，不带参数 / JSON / 思考过程。
@@ -1204,6 +1282,7 @@ async def stream_message(
                             "emotion": emotion,
                             "sticker_id": sticker_id or None,
                             "voice": voice_payload,
+                            "files": files,
                         },
                     )
                     _bind_client_id(
@@ -1213,6 +1292,8 @@ async def stream_message(
                     user_id, cid, session_id, reply_id,
                     sticker_id=sticker_id or "", voice=voice_payload,
                 )
+                # 本轮文件产物落独立 file 历史行（幂等，不绑到 assistant 文本行）。
+                _persist_file_history(user_id, cid, session_id, files)
 
             # 9) done：权威全文 = 气泡按行拼接（前端以此校准）；挂起轮空文本 + pending。
             done_payload: dict[str, Any] = {

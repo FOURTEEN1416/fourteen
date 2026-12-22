@@ -23,7 +23,7 @@ describe('底部 Tab 四格', () => {
   });
 });
 
-describe('发现域（她的生活 / 她的日常 / 你们走过的时间）', () => {
+describe('发现域（她的生活 / 她的日常）', () => {
   it('/discover/life → Life（栈页，带返回）', () => {
     expect(resolveRoute('/discover/life')?.name).toBe('Life');
   });
@@ -32,13 +32,10 @@ describe('发现域（她的生活 / 她的日常 / 你们走过的时间）', (
     expect(resolveRoute('/discover/moments')?.name).toBe('Moments');
   });
 
-  it('/discover/replay → WorldReplay（你们走过的时间）', () => {
-    expect(resolveRoute('/discover/replay')?.name).toBe('WorldReplay');
-  });
-
-  it('旧路径 /world/replay 与 /replay 归到同一屏', () => {
-    expect(resolveRoute('/world/replay')?.name).toBe('WorldReplay');
-    expect(resolveRoute('/replay')?.name).toBe('WorldReplay');
+  it('replay 回放屏已下线：相关深链不再映射到任何屏', () => {
+    expect(resolveRoute('/discover/replay')).toBeNull();
+    expect(resolveRoute('/world/replay')).toBeNull();
+    expect(resolveRoute('/replay')).toBeNull();
   });
 
   it('旧路径 /moments 仍然可用（已发出去的深链不能断）', () => {

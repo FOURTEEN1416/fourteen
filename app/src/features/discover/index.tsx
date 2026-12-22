@@ -47,14 +47,6 @@ const GROUPS: Entry[][] = [
       ink: cover.mossInk,
       path: '/discover/life',
     },
-    {
-      key: 'replay',
-      title: '你们走过的时间',
-      icon: 'time-outline',
-      fill: cover.indigoFill,
-      ink: cover.indigoInk,
-      path: '/discover/replay',
-    },
   ],
 ];
 

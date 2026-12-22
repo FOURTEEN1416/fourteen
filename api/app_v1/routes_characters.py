@@ -41,10 +41,21 @@ def _summary(
     active_id: str,
     unread: dict[str, int],
     request: Request,
+    *,
+    user_id: int | None = None,
 ) -> dict[str, Any]:
-    """角色库条目（CharacterSummary，DTO §2.2）。"""
+    """角色库条目（CharacterSummary，DTO §2.2）。
+
+    激活字段语义（不伪造）：
+    * `active` / `current_character_id`：当前**选中**的角色（个人选择，旧语义不变）；
+    * `chat_ready` / `activated`：该用户已为这个角色建立可聊会话（`app_thread`
+      direct 绑定存在），即「在陪 / 可聊」；没有会话一律 False，不按可见名单冒充。
+    """
     name = str(card.get("name") or character_id)
     avatar = str(card.get("avatar_url") or card.get("avatar") or "")
+    chat_ready = bool(
+        user_id is not None and threads.get_session(user_id, "direct", character_id)
+    )
     return {
         "id": character_id,
         "name": name,
@@ -63,6 +74,9 @@ def _summary(
             or ""
         ),
         "active": character_id == active_id,
+        "current_character_id": active_id,
+        "chat_ready": chat_ready,
+        "activated": chat_ready,
         "unread": int(unread.get(f"chat:{character_id}", 0) or 0),
         "last_message": None,
         "builtin": is_builtin(character_id),
@@ -142,7 +156,9 @@ async def list_characters(
             card = deps.character_card(cid)
         except Exception:  # noqa: BLE001 —— 坏卡跳过，不崩列表
             continue
-        out.append(_summary(card, cid, active_id, unread, request))
+        out.append(
+            _summary(card, cid, active_id, unread, request, user_id=int(user.id))
+        )
     return out
 
 
@@ -162,7 +178,7 @@ async def character_detail(
 
     active_id = deps.active_character_id()
     unread = store.unread_map(int(user.id))
-    summary = _summary(card, cid, active_id, unread, request)
+    summary = _summary(card, cid, active_id, unread, request, user_id=int(user.id))
     now = await _now_view(int(user.id), cid)
     return {**summary, "card": card, "now": now}
 
@@ -362,7 +378,7 @@ async def preview_character(
     这一步是「她是谁（描述生成）」与「聊天记录复刻 / 角色卡导入」真正的区别所在——
     三个入口的出口都是同一份 CharacterDraft，所以这里只负责把描述变成草稿。
     """
-    llm = deps.llm_of(deps.orchestrator())
+    llm = _user_llm(user)
     description = str(body.description or "").strip()
     if not description:
         raise deps.app_error(ERR_INPUT, "先说一句她是什么样的", retryable=False)
@@ -644,8 +660,15 @@ def _sanitize_interview_reply(raw: str) -> str:
     return out or "再跟我说说她吧"
 
 
-def _interview_llm() -> Any:
-    return deps.llm_of(deps.orchestrator())
+def _user_llm(user: User) -> Any:
+    """按当前账号 BYOK 配置解析 LLM；未配置时回落平台默认。"""
+    from llm_provider import select_request_llm
+
+    return select_request_llm(
+        deps.llm_of(deps.orchestrator()),
+        int(user.id),
+        getattr(user, "llm_config", None),
+    )
 
 
 async def _interview_chat(llm: Any, prompt: str) -> str:
@@ -680,7 +703,7 @@ async def character_interview(
         )
 
     base = _draft_from_request(body.draft)
-    llm = _interview_llm()
+    llm = _user_llm(user)
     prompt = _INTERVIEW_PROMPT.format(
         draft_block=_interview_draft_block(base),
         turns_block=_interview_turns_block(body.turns),
@@ -743,7 +766,10 @@ async def create_character(
     # 建完即激活：用户下一步就要跟她聊
     await _persist_active_character(db, int(user.id), cid)
     active_id = cid
-    summary = _summary(data, cid, active_id, store.unread_map(int(user.id)), request)
+    summary = _summary(
+        data, cid, active_id, store.unread_map(int(user.id)), request,
+        user_id=int(user.id),
+    )
     return {**summary, "created": True}
 
 
@@ -779,7 +805,13 @@ async def import_character(
     data = _card_from_draft(draft, _owner_for(user))
     cid = _save_new_character(data)
     await _persist_active_character(db, int(user.id), cid)
-    return {**_summary(data, cid, cid, store.unread_map(int(user.id)), request), "created": True}
+    return {
+        **_summary(
+            data, cid, cid, store.unread_map(int(user.id)), request,
+            user_id=int(user.id),
+        ),
+        "created": True,
+    }
 
 
 # ── 聊天记录复刻（G04/G08：上传 JSON → 提炼 → 预览）──────────────────
@@ -1184,7 +1216,8 @@ async def patch_profile(
     _persist_card(cid, data)
     refreshed = _load_card(cid)
     summary = _summary(
-        refreshed, cid, deps.active_character_id(), store.unread_map(int(user.id)), request
+        refreshed, cid, deps.active_character_id(), store.unread_map(int(user.id)), request,
+        user_id=int(user.id),
     )
     return {**summary, "card": refreshed}
 

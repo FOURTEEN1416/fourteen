@@ -319,6 +319,7 @@ async def call_turn(call_id: str, body: CallTurnBody, user: User = Depends(deps.
                 "voice",
                 character_id,
                 user_id=uid_id,
+                user_llm_config=getattr(user, "llm_config", None),
             )
         else:
             result = {}
@@ -524,6 +525,7 @@ async def call_turn_stream(
                     character_id=character_id,
                     user_id=uid_id,
                     voice_mode=True,
+                    user_llm_config=getattr(user, "llm_config", None),
                 )
             else:
                 stream_gen = None
@@ -563,6 +565,7 @@ async def call_turn_stream(
                     character_id,
                     user_id=uid_id,
                     voice_mode=True,
+                    user_llm_config=getattr(user, "llm_config", None),
                 )
                 reply_final = clean_reasoning(str((result or {}).get("reply") or ""))
                 emotion_label = _emotion_label((result or {}).get("emotion"))

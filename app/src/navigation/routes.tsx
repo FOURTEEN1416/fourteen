@@ -47,7 +47,6 @@ import DiaryScreen from '../features/me/DiaryScreen';
 import MessagesScreen from '../features/messages';
 import DiscoverScreen from '../features/discover';
 import MomentsScreen from '../features/moments';
-import ReplayView from '../features/world/ReplayView';
 import SettingsScreen from '../features/settings';
 import PluginsScreen from '../features/settings/PluginsScreen';
 import MemoryBankScreen from '../features/settings/MemoryBankScreen';
@@ -106,14 +105,12 @@ export type RootStackParamList = {
   CastProfile: { cid: string };
   // /character/new
   CharacterNew: undefined;
-  // /discover/life
-  Life: undefined;
+  // /discover/life（可选 ?cid= 指定初始角色）
+  Life: { cid?: string };
   // /discover/moments
   Moments: undefined;
   // /world/today（旧深链别名，仍指向生活页）
   WorldToday: undefined;
-  // /world/replay
-  WorldReplay: undefined;
   // /settings
   Settings: undefined;
   // /settings/plugins
@@ -258,7 +255,6 @@ type GroupNav = NativeStackNavigationProp<RootStackParamList, 'Group'>;
 type CreateGroupNav = NativeStackNavigationProp<RootStackParamList, 'CreateGroup'>;
 type CallNav = NativeStackNavigationProp<RootStackParamList, 'Call'>;
 type WorldNav = NativeStackNavigationProp<RootStackParamList, 'WorldToday'>;
-type WorldReplayNav = NativeStackNavigationProp<RootStackParamList, 'WorldReplay'>;
 
 function DirectChatRoute({
   route,
@@ -399,21 +395,10 @@ function WorldTodayRoute({ navigation }: { navigation: WorldNav }) {
   );
 }
 
-function WorldReplayRoute({ navigation }: { navigation: WorldReplayNav }) {
-  const boot = useApp((s) => s.boot);
-  const cid = activeCid(boot);
-  return (
-    <Screen padded={false}>
-      <AppBar title="你们走过的时间" onBack={() => navigation.goBack()} />
-      <ReplayView cid={cid} />
-    </Screen>
-  );
-}
-
 // /discover/life：她的生活（栈页，带返回）。不再是底部 Tab。
-function LifeRoute() {
+function LifeRoute({ route }: { route: RouteProp<RootStackParamList, 'Life'> }) {
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList, 'Life'>>();
-  return <WorldScreen onBack={() => nav.goBack()} />;
+  return <WorldScreen onBack={() => nav.goBack()} initialCid={route.params?.cid} />;
 }
 
 // /settings：独立设置屏（主题 / 字号 / 动效 / 提醒 / 账号 / 关于），不再是「我」页的复刻。
@@ -562,11 +547,10 @@ const linking: LinkingOptions<RootStackParamList> = {
       VideoCall: 'video-call/:cid',
       CastProfile: 'cast/:cid',
       CharacterNew: 'character/new',
-      // 发现域：/discover/life（她的生活）、/discover/moments（她的日常）、/discover/replay（你们走过的时间）
+      // 发现域：/discover/life（她的生活）、/discover/moments（她的日常）
       Life: 'discover/life',
       Moments: 'discover/moments',
-      WorldReplay: 'discover/replay',
-      // 旧别名仍指向同一屏（/world/today → 生活页，/world/replay → 回放）
+      // 旧别名仍指向同一屏（/world/today → 生活页）
       WorldToday: 'world/today',
       Settings: 'settings',
       Plugins: 'settings/plugins',
@@ -615,9 +599,7 @@ const linking: LinkingOptions<RootStackParamList> = {
         ? 'discover/moments'
         : path === 'world/today' || path === 'life'
           ? 'discover/life'
-          : path === 'world/replay' || path === 'replay'
-            ? 'discover/replay'
-            : path;
+          : path;
     return defaultGetStateFromPath(normalized, options);
   },
 };
@@ -700,7 +682,6 @@ export function Routes({ status }: { status: SessionStatus }) {
             <Stack.Screen name="Life" component={LifeRoute} />
             <Stack.Screen name="Moments" component={MomentsScreen} />
             <Stack.Screen name="WorldToday" component={WorldTodayRoute} />
-            <Stack.Screen name="WorldReplay" component={WorldReplayRoute} />
             <Stack.Screen name="Settings" component={SettingsRoute} />
             <Stack.Screen name="Plugins" component={PluginsRoute} />
             <Stack.Screen name="MemoryBank" component={MemoryBankRoute} />

@@ -43,7 +43,7 @@ cargo build --release         # 产物 target/release/agf-scorer.exe
 
 ## 部署到生产（Linux x86_64）
 
-二进制路径（生产）：`/opt/ai-girlfriend/rust/agf-scorer`
+二进制路径（生产）：`/opt/ai-girlfriend/rust/bin/agf-scorer`
 systemd unit：`/etc/systemd/system/agf-scorer.service`（仓库内模板 `deploy/agf-scorer.service`）。
 
 ### 方式 A：本机交叉编译后上传
@@ -55,16 +55,16 @@ cargo build --release --target x86_64-unknown-linux-musl
 
 # 上传二进制与 unit
 scp rust/agf-scorer/target/x86_64-unknown-linux-musl/release/agf-scorer `
-    agf-prod:/opt/ai-girlfriend/rust/agf-scorer
+    agf-prod:/opt/ai-girlfriend/rust/bin/agf-scorer
 scp deploy/agf-scorer.service agf-prod:/etc/systemd/system/agf-scorer.service
 ```
 
 ### 方式 B：服务器上直接构建（需 Rust 工具链）
 
 ```bash
-cd /opt/ai-girlfriend/rust/agf-scorer
+cd /opt/ai-girlfriend/rust/bin/agf-scorer
 cargo build --release
-cp target/release/agf-scorer /opt/ai-girlfriend/rust/agf-scorer
+mkdir -p /opt/ai-girlfriend/rust/bin && cp target/release/agf-scorer /opt/ai-girlfriend/rust/bin/agf-scorer
 ```
 
 ### 启用并验证
@@ -82,3 +82,4 @@ curl -s -X POST http://127.0.0.1:8766/bm25/score \
 > 主服务接入（由主控完成）：在主服务环境设
 > `AGF_RUST_SCORER_URL=http://127.0.0.1:8766` 后重启 `ai-girlfriend`；
 > 未设置时主服务保持纯 Python 打分路径。
+

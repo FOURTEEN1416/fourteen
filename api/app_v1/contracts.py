@@ -252,7 +252,7 @@ class SettingsBody(BaseModel):
     reduce_motion: bool = False
     notifications_enabled: bool = True
     language: str = Field("zh", pattern="^(zh|en)$")
-    roleplay_mode: str | None = Field(None, pattern="^(on|off)$")
+    roleplay_mode: str | None = Field(None, pattern="^(guard|unguarded|on|off)$")
 
 
 class ReplayQuery(BaseModel):

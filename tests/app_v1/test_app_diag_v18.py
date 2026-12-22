@@ -66,15 +66,17 @@ async def _register(c: httpx.AsyncClient) -> tuple[dict[str, str], int]:
     return headers, int(reg.json()["user"]["id"])
 
 
-def test_llm_settings_masks_key_and_writes_overlay() -> None:
+def test_llm_settings_masks_key_and_persists_per_user() -> None:
     async def _run() -> None:
+        from api.database import User, _async_session
+
         async with await _client() as c:
-            headers, _uid = await _register(c)
+            headers, uid = await _register(c)
 
             get = await c.get(f"{API_PREFIX}/settings/llm", headers=headers)
             assert get.status_code == 200, get.text
-            providers = [p for p in get.json()["providers"] if not p["is_special"]]
-            assert providers, "tracked 配置应有真实供应商"
+            providers = get.json()["providers"]
+            assert providers
             for p in providers:
                 assert p["api_key"] == ""
                 assert "has_key" in p
@@ -83,7 +85,7 @@ def test_llm_settings_masks_key_and_writes_overlay() -> None:
                 f"{API_PREFIX}/settings/llm",
                 headers=headers,
                 json={
-                    "provider": providers[0]["key"],
+                    "provider": "deepseek",
                     "api_key": SECRET,
                     "base_url": "https://api.example.com/v1",
                     "model": "test-model",
@@ -95,15 +97,35 @@ def test_llm_settings_masks_key_and_writes_overlay() -> None:
             assert entry["api_key"] == ""
             assert SECRET not in put.text
 
+            # 落库到当前用户的 llm_config（密钥明文只在库内，不进响应）。
+            async with _async_session() as db:
+                user = await db.get(User, uid)
+                cfg = user.llm_config
+            assert cfg["provider"] == "deepseek"
+            assert cfg["provider_key"] == "deepseek"
+            assert cfg["api_key"] == SECRET
+            assert cfg["api_base"] == "https://api.example.com/v1"
+            assert cfg["model"] == "test-model"
+
             get2 = await c.get(f"{API_PREFIX}/settings/llm", headers=headers)
             assert SECRET not in get2.text
-            masked = next(p for p in get2.json()["providers"] if p["key"] == entry["key"])
+            masked = next(p for p in get2.json()["providers"] if p["key"] == "deepseek")
             assert masked["has_key"] is True
             assert masked["api_key"] == ""
+            assert masked["api_base"] == "https://api.example.com/v1"
 
-            # tracked 配置文件不得被写入明文密钥
-            tracked = lp._CONFIG_PATH.read_text(encoding="utf-8")
-            assert SECRET not in tracked
+            # 第二个用户看不到别人的密钥 / 自定义地址。
+            headers_b, _ = await _register(c)
+            get_b = await c.get(f"{API_PREFIX}/settings/llm", headers=headers_b)
+            assert SECRET not in get_b.text
+            other = next(p for p in get_b.json()["providers"] if p["key"] == "deepseek")
+            assert other["has_key"] is False
+            assert other["api_base"] != "https://api.example.com/v1"
+
+            # 全局 overlay 文件不得被写入明文密钥。
+            overlay = lp._local_secrets_path()
+            if overlay.exists():
+                assert SECRET not in overlay.read_text(encoding="utf-8")
 
     asyncio.run(_run())
 
@@ -130,20 +152,29 @@ def test_llm_test_failure_path(monkeypatch) -> None:
     async def _run() -> None:
         async with await _client() as c:
             headers, _uid = await _register(c)
-            providers = [
-                p for p in (await c.get(f"{API_PREFIX}/settings/llm", headers=headers)).json()["providers"]
-                if not p["is_special"]
-            ]
+            await c.put(
+                f"{API_PREFIX}/settings/llm",
+                headers=headers,
+                json={"provider": "deepseek", "api_key": SECRET},
+            )
             resp = await c.post(
                 f"{API_PREFIX}/settings/llm/test",
                 headers=headers,
-                json={"provider": providers[0]["key"]},
+                json={"provider": "deepseek"},
             )
             assert resp.status_code == 200, resp.text
             body = resp.json()
             assert body["ok"] is False
             assert body["error"]
-            assert body["provider"] == providers[0]["key"]
+            assert body["provider"] == "deepseek"
+
+            # 未保存配置的供应商：测试拒绝（4xx），不伪成功。
+            resp2 = await c.post(
+                f"{API_PREFIX}/settings/llm/test",
+                headers=headers,
+                json={"provider": "openai"},
+            )
+            assert 400 <= resp2.status_code < 500
 
     asyncio.run(_run())
 

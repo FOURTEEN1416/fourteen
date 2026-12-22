@@ -383,3 +383,79 @@ async def test_multi_step_eight_round_loop() -> None:
     assert outcome.status == "ok"
     assert "晴" in outcome.reply
     assert len(weather.calls) == 7
+
+
+# ── 设备操控会话授权（多步不再逐次弹确认） ─────────────────────────
+
+def test_sensitive_app_package_hints() -> None:
+    assert registry.is_sensitive_app_package("com.eg.android.AlipayGphone")
+    assert registry.is_sensitive_app_package("com.icbc.mobilebank")
+    assert registry.is_sensitive_app_package("com.guosen.zszq")
+    assert not registry.is_sensitive_app_package("com.android.settings")
+    assert not registry.is_sensitive_app_package("")
+
+
+@pytest.mark.asyncio
+async def test_device_session_grant_continues_without_reconfirm() -> None:
+    orch, llm = _build([], [
+        # 首轮：打开系统设置（敏感 → 先问）
+        _reply(tool_calls=[_tc("client_device_open_app", {"package": "com.android.settings"}, "d0")]),
+        # 用户同意后，同轮点击坐标（应走会话授权，不再问）
+        _reply(tool_calls=[_tc("client_device_tap", {"x": 100, "y": 200}, "d1")]),
+        # 回执后：返回键（同样不再问）
+        _reply(tool_calls=[_tc("client_device_back", {}, "d2")]),
+        _reply("已经打开设置、点了一下，又退回来了。"),
+    ])
+    _inject(orch)
+
+    ctx = _ctx(orch)
+    first = await turn_runner.run_rounds(ctx, _initial_messages(ctx))
+    assert first.status == "needs_confirm"
+    assert first.confirm["tool"] == "client_device_open_app"
+
+    # 允许 → 转为待客户端执行
+    allowed = await turn_runner.resume_pending(first.pending, allow=True)
+    assert allowed.status == "needs_client"
+    assert allowed.client_call["name"] == "client_device_open_app"
+
+    # 回执 open_app 成功 → 下一轮 tap 自动执行（无需确认）
+    step2 = await turn_runner.resume_pending(
+        allowed.pending, allow=True,
+        client_result={"ok": True, "result": {"opened": True}},
+    )
+    assert step2.status == "needs_client"
+    assert step2.client_call["name"] == "client_device_tap"
+    assert step2.pending["context"]["device_granted"] is True
+
+    step3 = await turn_runner.resume_pending(
+        step2.pending, allow=True,
+        client_result={"ok": True, "result": {"tapped": True}},
+    )
+    assert step3.status == "needs_client"
+    assert step3.client_call["name"] == "client_device_back"
+
+    final = await turn_runner.resume_pending(
+        step3.pending, allow=True,
+        client_result={"ok": True, "result": {"back": True}},
+    )
+    assert final.status == "ok"
+    assert "设置" in final.reply
+
+
+@pytest.mark.asyncio
+async def test_device_session_grant_still_asks_sensitive_app() -> None:
+    orch, llm = _build([], [
+        _reply(tool_calls=[_tc("client_device_open_app", {"package": "com.android.settings"}, "d0")]),
+        _reply(tool_calls=[_tc("client_device_open_app", {"package": "com.eg.android.AlipayGphone"}, "d1")]),
+    ])
+    _inject(orch)
+    ctx = _ctx(orch)
+    first = await turn_runner.run_rounds(ctx, _initial_messages(ctx))
+    allowed = await turn_runner.resume_pending(first.pending, allow=True)
+    step2 = await turn_runner.resume_pending(
+        allowed.pending, allow=True,
+        client_result={"ok": True, "result": {"opened": True}},
+    )
+    # 支付类应用：即使已有设备会话授权也必须重新确认
+    assert step2.status == "needs_confirm"
+    assert step2.confirm["tool"] == "client_device_open_app"

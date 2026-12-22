@@ -1,11 +1,11 @@
-"""用户级「酒馆 / 成人向」开关：真生效的回归测试。
+"""用户级尺度分支（完整真人沉浸 / 未成年人守护）：真生效的回归测试。
 
 口径：不是「有字段 / 有入口 / 有占位」就算通，必须证明——
-  1. GET /me/settings 默认带 roleplay_mode="on"；
-  2. PUT off 后回读 off；PUT 非法值被 4xx 拦下，不静默吞掉；
-  3. 编排器 `_tavern_mode_enabled(user_id)` 按用户开关走，未设用户保持 on；
-  4. 群聊 compose.build_prompt 在 off 时不带 TAVERN_RULE，on 时带；
-  5. 静态守卫：注入仍被开关 gate 住，带参调用与导入都还在。
+  1. GET /me/settings 默认 roleplay_mode="unguarded"（完整真人沉浸）；
+  2. PUT guard 持久化；旧字段 on/off 迁移；非法值 4xx 不静默吞掉；关闭回完整；
+  3. 编排器 `_roleplay_mode(user_id)` 按用户分支走，全局守护是底线；
+  4. 群聊 compose.build_prompt 按分支拼对应规则块；
+  5. 静态守卫：注入仍按分支拼接。
 
 全部离线：tmp sqlite，不连真实 LLM、不写 data/。
 """
@@ -62,42 +62,58 @@ async def _auth_header(c: httpx.AsyncClient, tag: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {reg.json()['access_token']}"}
 
 
-# ── 1. 默认值 ──────────────────────────────────────────────
+# ── 1. 默认完整真人沉浸 ────────────────────────────────────
 
 
-def test_settings_default_roleplay_on() -> None:
+def test_settings_default_unguarded() -> None:
     async def _run() -> None:
         async with await _client() as c:
             tag = uuid.uuid4().hex[:8]
             h = await _auth_header(c, f"rp_{tag}")
             res = await c.get(f"{API_PREFIX}/me/settings", headers=h)
             assert res.status_code == 200, res.text
-            body = res.json()
-            assert body["roleplay_mode"] == "on"
+            assert res.json()["roleplay_mode"] == "unguarded"
 
     asyncio.run(_run())
 
 
-# ── 2. 切换 off + 非法值拦截 ───────────────────────────────
+# ── 2. 切换 + 旧字段迁移 + 非法值拦截 ──────────────────────
 
 
-def test_settings_toggle_off_and_reject_invalid() -> None:
+def test_settings_toggle_and_reject_invalid() -> None:
     async def _run() -> None:
         async with await _client() as c:
             tag = uuid.uuid4().hex[:8]
             h = await _auth_header(c, f"rp_{tag}")
 
-            off = await c.put(
+            guard = await c.put(
                 f"{API_PREFIX}/me/settings",
                 headers=h,
-                json={"roleplay_mode": "off"},
+                json={"roleplay_mode": "guard"},
             )
-            assert off.status_code == 200, off.text
-            assert off.json()["roleplay_mode"] == "off"
+            assert guard.status_code == 200, guard.text
+            assert guard.json()["roleplay_mode"] == "guard"
 
             back = await c.get(f"{API_PREFIX}/me/settings", headers=h)
-            assert back.status_code == 200, back.text
-            assert back.json()["roleplay_mode"] == "off"
+            assert back.json()["roleplay_mode"] == "guard"
+
+            # 关闭守护，回到完整真人沉浸。
+            reopen = await c.put(
+                f"{API_PREFIX}/me/settings",
+                headers=h,
+                json={"roleplay_mode": "unguarded"},
+            )
+            assert reopen.json()["roleplay_mode"] == "unguarded"
+
+            # 旧字段迁移：off→guard，on→unguarded。
+            legacy_off = await c.put(
+                f"{API_PREFIX}/me/settings", headers=h, json={"roleplay_mode": "off"}
+            )
+            assert legacy_off.json()["roleplay_mode"] == "guard"
+            legacy_on = await c.put(
+                f"{API_PREFIX}/me/settings", headers=h, json={"roleplay_mode": "on"}
+            )
+            assert legacy_on.json()["roleplay_mode"] == "unguarded"
 
             bad = await c.put(
                 f"{API_PREFIX}/me/settings",
@@ -109,44 +125,44 @@ def test_settings_toggle_off_and_reject_invalid() -> None:
 
             # 非法值没有被静默写进库里
             again = await c.get(f"{API_PREFIX}/me/settings", headers=h)
-            assert again.json()["roleplay_mode"] == "off"
+            assert again.json()["roleplay_mode"] == "unguarded"
 
     asyncio.run(_run())
 
 
-# ── 3. 编排器按用户开关走 ──────────────────────────────────
+# ── 3. 编排器按分支走 ──────────────────────────────────────
 
 
-def _orch(global_enabled: bool | None) -> Any:
+def _orch(roleplay: object | None) -> Any:
     from orchestrator.optimized_orchestrator import OptimizedOrchestrator
 
     orch = object.__new__(OptimizedOrchestrator)
-    roleplay = None if global_enabled is None else SimpleNamespace(tavern_mode=global_enabled)
-    cfg = None if global_enabled is None else SimpleNamespace(roleplay=roleplay)
+    cfg = None if roleplay is None else SimpleNamespace(roleplay=roleplay)
     orch.components = {"config": SimpleNamespace(config=cfg)}
     return orch
 
 
-def test_orchestrator_respects_user_switch() -> None:
-    off_uid = 100
-    on_uid = 101
-    store.put_settings(off_uid, {"roleplay_mode": "off"})
+def test_orchestrator_respects_branch() -> None:
+    guard_uid = 100
+    unguard_uid = 101
+    store.put_settings(guard_uid, {"roleplay_mode": "guard"})
+    store.put_settings(unguard_uid, {"roleplay_mode": "unguarded"})
 
-    orch_on = _orch(True)
-    assert orch_on._tavern_mode_enabled(off_uid) is False
-    assert orch_on._tavern_mode_enabled(on_uid) is True
+    orch_open = _orch(SimpleNamespace(mode="unguarded", tavern_mode=False))
+    assert orch_open._roleplay_mode(guard_uid) == "guard"
+    assert orch_open._roleplay_mode(unguard_uid) == "unguarded"
 
-    # 全局关掉时，任何用户都不再注入
-    orch_off = _orch(False)
-    assert orch_off._tavern_mode_enabled(off_uid) is False
-    assert orch_off._tavern_mode_enabled(on_uid) is False
+    # 全局守护是服务端底线，不被用户放宽。
+    orch_guard = _orch(SimpleNamespace(mode="guard", tavern_mode=True))
+    assert orch_guard._roleplay_mode(guard_uid) == "guard"
+    assert orch_guard._roleplay_mode(unguard_uid) == "guard"
 
-    # 无参调用保留旧行为（全局口径）
-    assert orch_on._tavern_mode_enabled() is True
-    assert orch_off._tavern_mode_enabled() is False
+    # 无参调用落回配置 / 默认完整真人沉浸。
+    assert orch_open._roleplay_mode() == "unguarded"
+    assert _orch(None)._roleplay_mode() == "unguarded"
 
 
-# ── 4. 群聊 prompt：off 不带规则，on 带规则 ─────────────────
+# ── 4. 群聊 prompt：按分支拼规则块 ──────────────────────────
 
 
 def _build_prompt(user_id: int) -> str:
@@ -173,27 +189,25 @@ def _build_prompt(user_id: int) -> str:
     return system_prompt
 
 
-def test_compose_excludes_tavern_when_off() -> None:
-    off_uid = 200
-    store.put_settings(off_uid, {"roleplay_mode": "off"})
-    system_prompt = _build_prompt(off_uid)
-    assert "成人向" not in system_prompt
-    assert "酒馆模式" not in system_prompt
+def test_compose_guard_branch_has_boundary() -> None:
+    guard_uid = 200
+    store.put_settings(guard_uid, {"roleplay_mode": "guard"})
+    system_prompt = _build_prompt(guard_uid)
+    assert "守住边界" in system_prompt
+    assert "真人沉浸模式" not in system_prompt
 
 
-def test_compose_includes_tavern_when_on() -> None:
-    on_uid = 201
-    system_prompt = _build_prompt(on_uid)
-    assert "成人向" in system_prompt
-    assert "酒馆模式" in system_prompt
+def test_compose_unguarded_branch_has_open_rule() -> None:
+    unguard_uid = 201
+    store.put_settings(unguard_uid, {"roleplay_mode": "unguarded"})
+    system_prompt = _build_prompt(unguard_uid)
+    assert "真人沉浸模式" in system_prompt
 
 
-# ── 5. 静态守卫：注入必须被开关 gate 住 ────────────────────
+# ── 5. 静态守卫：注入按分支拼接 ─────────────────────────────
 
 
 def test_orchestrator_source_static_guard() -> None:
     src = (ROOT / "orchestrator" / "optimized_orchestrator.py").read_text(encoding="utf-8")
-    assert "from utils.tavern_mode import TAVERN_RULE" in src
-    assert "self._tavern_mode_enabled(user_id)" in src
-    # 规则注入仍处在开关分支内，而不是无条件拼接
-    assert src.index("self._tavern_mode_enabled(user_id)") < src.index("TAVERN_RULE")
+    assert "from utils.tavern_mode import roleplay_rule" in src
+    assert "self._roleplay_mode(user_id)" in src

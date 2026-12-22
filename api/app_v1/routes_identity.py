@@ -489,9 +489,12 @@ async def put_settings(
     user_id: int = Depends(deps.uid),
 ) -> dict[str, Any]:
     """更新应用级偏好。"""
-    if body.roleplay_mode is not None and body.roleplay_mode not in ("on", "off"):
-        raise deps.app_error(ERR_INPUT, "roleplay_mode 仅支持 on / off", retryable=False)
-    return store.put_settings(user_id, body.model_dump())
+    from utils.tavern_mode import normalize_mode
+
+    if body.roleplay_mode is not None:
+        body.roleplay_mode = normalize_mode(body.roleplay_mode)
+    payload = body.model_dump()
+    return store.put_settings(user_id, payload)
 
 
 @router.post("/me/consent")

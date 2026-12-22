@@ -1,30 +1,26 @@
 /**
- * 「我」页：关于我画像 / 她记得的（记忆）/ 状态中心 / 陪伴设置。
+ * 「我」页：用户自身画像 / 连接排障 / 设置 / 关于。
  *
  * 红线：
  * - 不出现登录名/邮箱/编号这类技术标识；只显示「你」；
- * - 通知行写真实状态（已开启 / 去开启）；
  * - 没有二维码、没有管理员入口、不出现「无权限」；
  * - 版本号连点 7 次显示连接信息。
  *
+ * 角色向内容（状态中心、心情趋势、记忆完整编辑/筛选、成就墙、日记、情绪与心理）
+ * 已迁到世界页；本页只留一条紧凑的记忆摘要入口，完整记忆库在 /settings/memories。
+ *
  * 数据链：
- * - 画像：`getProfile` 读取，`putProfile` 局部更新；未保存改动有明确提示。
- * - 记忆：`getMemories` 分页 + 类别筛选；`patchMemory` 编辑，`deleteMemory` 删除（二次确认）。
- * - 状态中心：`getStatus(cid)`；取不到的块显示「暂时读不到」，不写 0 / 假数据。
- * - 清空这段记忆：`resetThread(cid)`，二次确认。
- * 入口显隐按 `bootstrap.features` 真实探针，不硬编码。
+ * - 画像：`getProfile` 读取；编辑在 `/me/profile` 独立页。
+ * - 记忆摘要：`getMemories(cid, 20)`，本地按类别计数 + 取最近 3 条预览，不做分页/编辑/删除。
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Alert,
   Modal,
-  Platform,
   Pressable,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -33,30 +29,18 @@ import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import { useFocusEffect } from '@react-navigation/native';
 
-import {
-  deleteMemory,
-  getMemories,
-  getProfile,
-  getStatus,
-  patchMemory,
-  resetThread,
-} from '../../api/appApi';
+import { getMemories, getProfile } from '../../api/appApi';
 import { getBaseUrl, refreshBaseUrl } from '../../api/client';
-import { getEmotionTrend, getPsychSnapshot, type PsychSnapshot } from '../../api/insightApi';
-import { normalizeTrend, type EmotionTrendPoint } from './insightModel';
 import { getSavedApiBase, isValidApiBase, setApiBase } from '../../api/base';
-import { bindDevice } from '../../lib/notifications';
 import { ME_AVATAR } from '../../lib/meAvatar';
 import { useAppNavigate } from '../../navigation/appNavigate';
 import { Divider, Screen } from '../../components/ui';
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, serifFamily, space } from '../../theme/tokens';
-import type { AppMemory, StatusCenter, UserProfile } from '../../shared/contracts';
+import type { AppMemory, UserProfile } from '../../shared/contracts';
 
 const APP_VERSION = Constants.expoConfig?.version ?? '—';
-
-const MEMORY_CATEGORIES = ['', '偏好', '习惯', '关系', '经历', '约定'] as const;
 
 function memoryDate(ts: number): string {
   if (!ts) return '';
@@ -64,48 +48,44 @@ function memoryDate(ts: number): string {
   return `${d.getMonth() + 1}月${d.getDate()}日`;
 }
 
-function confidenceLabel(confidence: number): string {
-  if (Number.isNaN(confidence)) return '';
-  const pct = confidence <= 1 ? Math.round(confidence * 100) : Math.round(confidence);
-  return `${pct}%`;
+export interface MemorySummary {
+  total: number;
+  byCategory: Record<string, number>;
+  latest: AppMemory[];
+}
+
+/** 纯函数：按类别计数并取最近 N 条预览；不调网络，便于单测。 */
+export function summarizeMemories(items: AppMemory[], total: number, preview = 3): MemorySummary {
+  const byCategory: Record<string, number> = {};
+  for (const m of items) {
+    const k = m.category || '其他';
+    byCategory[k] = (byCategory[k] ?? 0) + 1;
+  }
+  return { total, byCategory, latest: items.slice(0, preview) };
+}
+
+/** 纯函数：类别计数一行文案（最多展示前 3 类）。 */
+export function categoryLine(summary: MemorySummary): string {
+  return Object.entries(summary.byCategory)
+    .slice(0, 3)
+    .map(([k, v]) => `${k} ${v}`)
+    .join(' · ');
 }
 
 export default function MeScreen() {
   const { theme, type } = useTheme();
   const go = useAppNavigate();
   const boot = useApp((s) => s.boot);
-  const settings = useApp((s) => s.settings);
-  const features = useApp((s) => s.features);
-  const updateSettings = useApp((s) => s.updateSettings);
   const refresh = useApp((s) => s.refresh);
-  const logout = useApp((s) => s.logout);
   const cid = boot?.active_character_id || boot?.characters?.[0]?.id || '';
   const meName = boot?.user?.display_name || boot?.user?.username || '你';
 
   // ── 画像（只读摘要；编辑在 /me/profile 独立页）────────────────────────
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
-  // ── 记忆 ────────────────────────────────────────────────────────────
-  const [memories, setMemories] = useState<AppMemory[]>([]);
-  const [memTotal, setMemTotal] = useState(0);
-  const [memOffset, setMemOffset] = useState(0);
+  // ── 记忆摘要 ──────────────────────────────────────────────────────────
+  const [memSummary, setMemSummary] = useState<MemorySummary | null>(null);
   const [memLoading, setMemLoading] = useState(false);
-  const [memError, setMemError] = useState<string | null>(null);
-  const [memFilter, setMemFilter] = useState<string>('');
-  const [editing, setEditing] = useState<AppMemory | null>(null);
-  const [editFact, setEditFact] = useState('');
-  const [editCategory, setEditCategory] = useState('偏好');
-  const [editConfidence, setEditConfidence] = useState('80');
-  const [editSaving, setEditSaving] = useState(false);
-
-  // ── 状态中心 ────────────────────────────────────────────────────────
-  const [status, setStatus] = useState<StatusCenter | null>(null);
-  const [statusLoading, setStatusLoading] = useState(false);
-  const [statusError, setStatusError] = useState<string | null>(null);
-
-  // ── 洞察摘要（趋势条 + 快照一句话；完整页在 /me/insights 等独立屏）──────
-  const [miniTrend, setMiniTrend] = useState<EmotionTrendPoint[]>([]);
-  const [snapshot, setSnapshot] = useState<PsychSnapshot | null>(null);
 
   // ── 连接信息（设置项本身已迁到 /settings，这里只留服务器排障入口）─────
   const [connOpen, setConnOpen] = useState(false);
@@ -124,169 +104,38 @@ export default function MeScreen() {
     toastTimer.current = setTimeout(() => setToast(null), 1800);
   };
 
-  // ── 画像读取 ───────────────────────────────────────────────────────
-  useEffect(() => {
-    let alive = true;
-    getProfile()
-      .then((res) => {
-        if (alive) setProfile(res.profile);
-      })
-      .catch(() => {
-        if (alive) setProfile(boot?.profile ?? null);
-      });
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // ── 记忆读取 / 筛选 ────────────────────────────────────────────────
-  const loadMemories = useCallback(
-    async (offset: number, filter: string) => {
-      if (!cid) return;
-      setMemLoading(true);
-      setMemError(null);
-      try {
-        const res = await getMemories(cid, 20, offset, filter);
-        setMemories((prev) => (offset === 0 ? res.items : [...prev, ...res.items]));
-        setMemTotal(res.total ?? res.items.length);
-      } catch (err) {
-        setMemError(err instanceof Error ? err.message : '她记得的暂时读不到');
-      } finally {
-        setMemLoading(false);
-      }
-    },
-    [cid],
-  );
-
-  useEffect(() => {
-    setMemOffset(0);
-    void loadMemories(0, memFilter);
-  }, [loadMemories, memFilter]);
-
-  const loadMoreMemories = () => {
-    if (memLoading || memories.length >= memTotal) return;
-    const next = memOffset + 20;
-    setMemOffset(next);
-    void loadMemories(next, memFilter);
-  };
-
-  const openEdit = (memory: AppMemory) => {
-    setEditing(memory);
-    setEditFact(memory.fact);
-    setEditCategory(memory.category || '偏好');
-    setEditConfidence(String(Math.round(memory.confidence <= 1 ? memory.confidence * 100 : memory.confidence)));
-  };
-
-  const saveEdit = async () => {
-    if (!editing || editSaving) return;
-    const fact = editFact.trim();
-    if (!fact) {
-      setEditConfidence('80');
-      return;
-    }
-    const confidence = Math.max(0, Math.min(100, Number(editConfidence) || 0)) / 100;
-    setEditSaving(true);
+  // ── 记忆摘要读取（失败静默，空态由卡片兜底）──────────────────────────
+  const loadMemSummary = useCallback(async () => {
+    if (!cid) return;
+    setMemLoading(true);
     try {
-      await patchMemory(editing.id, { fact, category: editCategory, confidence });
-      setMemories((prev) =>
-        prev.map((m) =>
-          m.id === editing.id ? { ...m, fact, category: editCategory, confidence } : m,
-        ),
-      );
-      setEditing(null);
-    } catch (err) {
-      Alert.alert('没保存', err instanceof Error ? err.message : '再试一次。');
+      const res = await getMemories(cid, 20, 0, '');
+      setMemSummary(summarizeMemories(res.items, res.total ?? res.items.length));
+    } catch {
+      setMemSummary(null);
     } finally {
-      setEditSaving(false);
+      setMemLoading(false);
     }
-  };
-
-  const removeMemory = (memory: AppMemory) => {
-    Alert.alert('删掉这条记忆', '她会忘掉这件事，确定？', [
-      { text: '取消', style: 'cancel' },
-      {
-        text: '删除',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteMemory(memory.id);
-            setMemories((prev) => prev.filter((m) => m.id !== memory.id));
-            setMemTotal((t) => Math.max(0, t - 1));
-          } catch (err) {
-            Alert.alert('没删掉', err instanceof Error ? err.message : '再试一次。');
-          }
-        },
-      },
-    ]);
-  };
-
-  // ── 状态中心 ────────────────────────────────────────────────────────
-  const loadStatus = useCallback(() => {
-    if (!cid) return () => {};
-    let alive = true;
-    setStatusLoading(true);
-    setStatusError(null);
-    getStatus(cid)
-      .then((res) => {
-        if (alive) setStatus(res);
-      })
-      .catch((err) => {
-        if (alive) setStatusError(err instanceof Error ? err.message : '暂时读不到');
-      })
-      .finally(() => {
-        if (alive) setStatusLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
   }, [cid]);
 
-  useEffect(() => loadStatus(), [loadStatus]);
+  const refreshProfile = useCallback(() => {
+    getProfile()
+      .then((res) => setProfile(res.profile))
+      .catch(() => setProfile(boot?.profile ?? null));
+  }, [boot?.profile]);
 
-  // ── 洞察摘要：趋势条 + 快照一句话，失败静默（独立屏再读完整数据）──────
-  const loadInsights = useCallback(() => {
-    let alive = true;
-    getEmotionTrend(7)
-      .then((res) => {
-        if (alive) setMiniTrend(normalizeTrend(res.trend ?? []));
-      })
-      .catch(() => undefined);
-    getPsychSnapshot()
-      .then((res) => {
-        if (alive) setSnapshot(res);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
+  useEffect(() => {
+    refreshProfile();
+  }, [refreshProfile]);
 
-  useEffect(() => loadInsights(), [loadInsights]);
-
-  // 回到本页时刷新：画像 / 状态 / 记忆 / 陪伴统计在别处改过（聊天、记一笔、编辑资料）都能立刻看到。
+  // 回到本页时刷新：画像 / 记忆摘要在别处改过（聊天、记一笔、编辑资料）都能立刻看到。
   useFocusEffect(
     useCallback(() => {
-      let alive = true;
-      getProfile()
-        .then((res) => {
-          if (alive) setProfile(res.profile);
-        })
-        .catch(() => {});
+      refreshProfile();
       void refresh();
-      setMemOffset(0);
-      void loadMemories(0, memFilter);
-      const cancelStatus = loadStatus();
-      const cancelInsights = loadInsights();
-      return () => {
-        alive = false;
-        cancelStatus();
-        cancelInsights();
-      };
-    }, [loadMemories, loadStatus, loadInsights, memFilter, refresh]),
+      void loadMemSummary();
+    }, [refreshProfile, refresh, loadMemSummary]),
   );
-
-  // ── 通知权限已迁到 /settings，这里不再探测 ──────────────────────
 
   const openConn = () => {
     setConnUrl(getSavedApiBase() || getBaseUrl());
@@ -329,25 +178,6 @@ export default function MeScreen() {
       clearTimeout(timer);
       setConnBusy(false);
     }
-  };
-
-  const onResetThread = () => {
-    if (!cid) return;
-    Alert.alert('清空这段记忆', '清空后她会重新认识你，聊天记录还在。确定？', [
-      { text: '取消', style: 'cancel' },
-      {
-        text: '清空',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await resetThread(cid);
-            showToast('她重新认识你了，聊天记录还在');
-          } catch (err) {
-            Alert.alert('没清掉', err instanceof Error ? err.message : '再试一次。');
-          }
-        },
-      },
-    ]);
   };
 
   const baseHost = getBaseUrl().replace(/^https?:\/\//, '').replace(/\/+$/, '');
@@ -397,17 +227,14 @@ export default function MeScreen() {
           <Text style={[type.title, { color: theme.text, fontSize: 22, fontWeight: '600', fontFamily: serifFamily, letterSpacing: 0.5 }]} numberOfLines={1}>
             {meName}
           </Text>
-          {/* 不出现「微信号」字段：资料块只留名字 + 一句状态（1.4.6 按用户反馈移除） */}
           <Text style={[type.meta, { color: theme.text3, marginTop: 8, fontSize: 13.5 }]} numberOfLines={1}>
-            {status?.intimacy?.days_together
-              ? `她陪了你 ${status.intimacy.days_together} 天`
-              : [profile?.city, profile?.occupation].filter((x) => !!x && String(x).trim()).join(' · ') ||
-                '把这里当成只属于你的地方'}
+            {[profile?.city, profile?.occupation].filter((x) => !!x && String(x).trim()).join(' · ') ||
+              '把这里当成只属于你的地方'}
           </Text>
         </View>
       </View>
 
-      {/* 关于我：只留摘要卡，编辑收进独立页 /me/profile（P0 UI 结构） */}
+      {/* 关于我：只留摘要卡，编辑收进独立页 /me/profile */}
       <Text style={[styles.section, type.meta, { color: theme.text3 }]}>关于我</Text>
       <Pressable
         onPress={() => go('/me/profile', () => showToast('编辑页暂时没准备好'))}
@@ -448,192 +275,59 @@ export default function MeScreen() {
         </View>
       </Pressable>
 
-      {/* 她记得的：分页 + 筛选 + 编辑 / 删除 */}
+      {/* 她记得的：紧凑摘要卡，完整编辑 / 筛选在记忆库页 */}
       <Text style={[styles.section, type.meta, { color: theme.text3 }]}>她记得的</Text>
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-        <View style={styles.filterRow}>
-          {MEMORY_CATEGORIES.map((cat) => (
-            <Pressable
-              key={cat || 'all'}
-              onPress={() => setMemFilter(cat)}
-              style={[
-                styles.chip,
-                {
-                  backgroundColor: memFilter === cat ? theme.accentSoft : theme.surface2,
-                  borderColor: memFilter === cat ? theme.accent : theme.line,
-                },
-              ]}
-            >
-              <Text style={[type.meta, { color: memFilter === cat ? theme.accent : theme.text2 }]}>
-                {cat || '全部'}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-
-        {memError ? (
+        {memLoading ? (
           <View style={styles.memoryStatus}>
-            <Text style={[type.meta, { color: theme.danger }]}>{memError}</Text>
-            <Pressable onPress={() => void loadMemories(0, memFilter)} hitSlop={space.sm}>
-              <Text style={[type.meta, { color: theme.her }]}>重试</Text>
-            </Pressable>
+            <ActivityIndicator size="small" color={theme.accent} />
           </View>
-        ) : memories.length === 0 && !memLoading ? (
+        ) : !memSummary || memSummary.latest.length === 0 ? (
           <View style={styles.memoryRow}>
             <Text style={[type.meta, { color: theme.text3, flex: 1 }]}>她还在认识你。</Text>
           </View>
         ) : (
-          memories.map((memory, index) => (
-            <View key={memory.id}>
-              {index > 0 ? <Divider inset /> : null}
-              <View style={styles.memoryRow}>
-                <View style={[styles.memoryDot, { backgroundColor: theme.her }]} />
-                <View style={{ flex: 1 }}>
-                  <Text style={[type.body, { color: theme.text, lineHeight: 22 }]} numberOfLines={3}>
-                    {memory.fact}
-                  </Text>
-                  <View style={styles.memoryMeta}>
-                    <Text style={[type.meta, { color: theme.text3 }]}>{memory.category || '其他'}</Text>
-                    {memory.confidence != null ? (
-                      <Text style={[type.meta, { color: theme.text3 }]}>
-                        把握 {confidenceLabel(memory.confidence)}
-                      </Text>
-                    ) : null}
-                    {memory.created_at ? (
-                      <Text style={[type.meta, { color: theme.text3 }]}>{memoryDate(memory.created_at)}</Text>
-                    ) : null}
+          <>
+            <View style={styles.memoryHead}>
+              <Text style={[type.meta, { color: theme.text3 }]}>共 {memSummary.total} 条</Text>
+              <Text style={[type.meta, { color: theme.text3 }]} numberOfLines={1}>
+                {categoryLine(memSummary)}
+              </Text>
+            </View>
+            {memSummary.latest.map((memory, index) => (
+              <View key={memory.id}>
+                {index > 0 ? <Divider inset /> : null}
+                <View style={styles.memoryRow}>
+                  <View style={[styles.memoryDot, { backgroundColor: theme.her }]} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[type.body, { color: theme.text, lineHeight: 22 }]} numberOfLines={2}>
+                      {memory.fact}
+                    </Text>
+                    <View style={styles.memoryMeta}>
+                      <Text style={[type.meta, { color: theme.text3 }]}>{memory.category || '其他'}</Text>
+                      {memory.created_at ? (
+                        <Text style={[type.meta, { color: theme.text3 }]}>{memoryDate(memory.created_at)}</Text>
+                      ) : null}
+                    </View>
                   </View>
                 </View>
-                <View style={styles.memoryActions}>
-                  <Pressable onPress={() => openEdit(memory)} hitSlop={space.sm} accessibilityRole="button">
-                    <Ionicons name="create-outline" size={18} color={theme.her} />
-                  </Pressable>
-                  <Pressable onPress={() => removeMemory(memory)} hitSlop={space.sm} accessibilityRole="button">
-                    <Ionicons name="trash-outline" size={18} color={theme.danger} />
-                  </Pressable>
-                </View>
-              </View>
-            </View>
-          ))
-        )}
-
-        {memories.length < memTotal ? (
-          <Pressable
-            onPress={loadMoreMemories}
-            style={[styles.loadMore, { borderTopColor: theme.line }]}
-            disabled={memLoading}
-          >
-            {memLoading ? (
-              <ActivityIndicator size="small" color={theme.accent} />
-            ) : (
-              <Text style={[type.meta, { color: theme.her }]}>加载更多</Text>
-            )}
-          </Pressable>
-        ) : null}
-      </View>
-
-      {/* 状态中心 */}
-      <Text style={[styles.section, type.meta, { color: theme.text3 }]}>状态中心</Text>
-      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-        {statusLoading ? (
-          <View style={styles.memoryStatus}>
-            <ActivityIndicator size="small" color={theme.accent} />
-          </View>
-        ) : statusError ? (
-          <View style={styles.memoryStatus}>
-            <Text style={[type.meta, { color: theme.text3 }]}>暂时读不到</Text>
-          </View>
-        ) : status ? (
-          <>
-            <StatusRow label="情绪" value={status.emotion ? `${status.emotion.label} · ${status.emotion.energy}` : '暂时读不到'} />
-            {status.emotion?.sentence ? (
-              <Text style={[type.meta, { color: theme.text2, paddingHorizontal: space.lg, paddingBottom: space.md }]}>
-                {status.emotion.sentence}
-              </Text>
-            ) : null}
-            <Divider inset />
-            <StatusRow
-              label="亲密"
-              value={
-                status.intimacy
-                  ? `${status.intimacy.days_together} 天 · ${status.intimacy.message_count} 条 · ${status.intimacy.stage}`
-                  : '暂时读不到'
-              }
-            />
-            <Divider inset />
-            <StatusRow label="记忆" value={`${status.memory.total} 条`} />
-            <Divider inset />
-            <StatusRow label="画像" value={status.profile_filled ? '已填好' : '还没填'} />
-            <Divider inset />
-            <StatusRow label="主动消息" value={status.proactive.available ? '可用' : '暂不可用'} />
-          </>
-        ) : (
-          <View style={styles.memoryStatus}>
-            <Text style={[type.meta, { color: theme.text3 }]}>暂时读不到</Text>
-          </View>
-        )}
-      </View>
-
-      {/* 洞察与陪伴：趋势条 + 快照一句话 + 三个独立屏入口 */}
-      <Text style={[styles.section, type.meta, { color: theme.text3 }]}>她的心情</Text>
-      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-        {miniTrend.length > 0 ? (
-          <View style={styles.miniChart}>
-            {miniTrend.slice(-7).map((p) => (
-              <View key={p.day} style={styles.miniCol}>
-                <View
-                  style={[
-                    styles.miniBar,
-                    {
-                      height: Math.max(4, 44 * Math.max(0, Math.min(1, (p.value + 100) / 200))),
-                      backgroundColor: p.value >= 0 ? theme.accent : theme.danger,
-                    },
-                  ]}
-                />
               </View>
             ))}
-          </View>
-        ) : null}
-        {snapshot?.summary ? (
-          <Text
-            style={[type.meta, { color: theme.text2, paddingHorizontal: space.lg, paddingTop: miniTrend.length ? space.sm : space.md }]}
-            numberOfLines={2}
-          >
-            {snapshot.summary}
-          </Text>
-        ) : null}
+          </>
+        )}
         <Divider inset />
-        <Row
-          label="情绪与心理"
-          icon="pulse-outline"
-          chevron
-          onPress={() => go('/me/insights', () => showToast('页面暂时没准备好'))}
-        />
-        <Divider inset />
-        <Row
-          label="成就墙"
-          icon="ribbon-outline"
-          chevron
-          onPress={() => go('/me/achievements', () => showToast('页面暂时没准备好'))}
-        />
-        <Divider inset />
-        <Row
-          label="日记"
-          icon="book-outline"
-          chevron
-          onPress={() => go('/me/diary', () => showToast('页面暂时没准备好'))}
-        />
+        <Pressable
+          onPress={() => go('/settings/memories', () => showToast('记忆库暂时没准备好'))}
+          style={styles.loadMore}
+          accessibilityRole="button"
+          accessibilityLabel="查看完整记忆库"
+        >
+          <Text style={[type.meta, { color: theme.her }]}>查看完整记忆库</Text>
+          <Ionicons name="chevron-forward" size={14} color={theme.her} />
+        </Pressable>
       </View>
 
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-        <Row
-          label="她们"
-          value={boot?.characters?.length ? `${boot.characters.length} 位` : undefined}
-          icon="heart-outline"
-          chevron
-          onPress={() => go('/cast')}
-        />
-        <Divider inset />
         <Row
           label="她的服务器"
           value={serverOk === null ? '检查中' : serverOk ? '已连接' : '连不上'}
@@ -641,12 +335,6 @@ export default function MeScreen() {
           chevron
           onPress={openConn}
         />
-        <Divider inset />
-        <Pressable onPress={onResetThread}>
-          {({ pressed }) => (
-            <Row label="清空这段记忆" icon="refresh-outline" danger pressed={pressed} />
-          )}
-        </Pressable>
         <Divider inset />
         <Pressable onPress={onVersionTap}>
           {({ pressed }) => (
@@ -670,70 +358,6 @@ export default function MeScreen() {
       </View>
 
       <Text style={[type.meta, styles.footer, { color: theme.text3 }]}>唯一的你</Text>
-
-      <Modal transparent visible={editing != null} animationType="fade" onRequestClose={() => setEditing(null)}>
-        <Pressable style={styles.connBackdrop} onPress={() => setEditing(null)}>
-          <Pressable
-            style={[styles.connSheet, { backgroundColor: theme.surface, borderColor: theme.line }]}
-            onPress={() => undefined}
-          >
-            <View style={styles.connHead}>
-              <Text style={[type.title, { color: theme.text, fontSize: 18 }]}>编辑记忆</Text>
-              <Pressable onPress={() => setEditing(null)} hitSlop={space.sm}>
-                <Ionicons name="close" size={20} color={theme.text3} />
-              </Pressable>
-            </View>
-            <TextInput
-              value={editFact}
-              onChangeText={setEditFact}
-              placeholder="这件事是什么"
-              placeholderTextColor={theme.text3}
-              multiline
-              style={[styles.editTextArea, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
-            />
-            <View style={styles.editRow}>
-              <Text style={[type.meta, { color: theme.text2 }]}>类别</Text>
-              <View style={styles.editChips}>
-                {['偏好', '习惯', '关系', '经历', '约定'].map((cat) => (
-                  <Pressable
-                    key={cat}
-                    onPress={() => setEditCategory(cat)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: editCategory === cat ? theme.accentSoft : theme.surface2,
-                        borderColor: editCategory === cat ? theme.accent : theme.line,
-                      },
-                    ]}
-                  >
-                    <Text style={[type.meta, { color: editCategory === cat ? theme.accent : theme.text2 }]}>{cat}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-            <View style={styles.editRow}>
-              <Text style={[type.meta, { color: theme.text2 }]}>把握（0–100）</Text>
-              <TextInput
-                value={editConfidence}
-                onChangeText={setEditConfidence}
-                keyboardType="number-pad"
-                placeholder="80"
-                placeholderTextColor={theme.text3}
-                style={[styles.editConfInput, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
-              />
-            </View>
-            <Pressable onPress={() => void saveEdit()} disabled={editSaving}>
-              <View style={[styles.connBtn, { backgroundColor: theme.her, opacity: editSaving ? 0.6 : 1 }]}>
-                {editSaving ? (
-                  <ActivityIndicator color={theme.onHer} size="small" />
-                ) : (
-                  <Text style={{ color: theme.onHer, fontSize: 15, fontWeight: '600' }}>保存</Text>
-                )}
-              </View>
-            </Pressable>
-          </Pressable>
-        </Pressable>
-      </Modal>
 
       <Modal transparent visible={connOpen} animationType="fade" onRequestClose={() => setConnOpen(false)}>
         <Pressable
@@ -792,19 +416,6 @@ export default function MeScreen() {
         </View>
       ) : null}
     </Screen>
-  );
-}
-
-function StatusRow({ label, value }: { label: string; value: string }) {
-  const { theme, type } = useTheme();
-  return (
-    <View style={styles.row}>
-      <View style={styles.rowLeft}>
-        <Ionicons name="ellipse-outline" size={16} color={theme.her} />
-        <Text style={[type.body, { color: theme.text, fontSize: 15 }]}>{label}</Text>
-      </View>
-      <Text style={[type.meta, { color: theme.text2 }]} numberOfLines={1}>{value}</Text>
-    </View>
   );
 }
 
@@ -872,17 +483,14 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     overflow: 'hidden',
   },
-  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, padding: space.lg },
-  miniChart: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, paddingHorizontal: space.lg, paddingTop: space.md, height: 44 },
-  miniCol: { flex: 1, alignItems: 'center' },
-  miniBar: { width: '70%', borderRadius: radius.sm },
-  chip: {
-    paddingHorizontal: space.md,
-    height: 32,
-    borderRadius: radius.button,
-    borderWidth: StyleSheet.hairlineWidth,
+  memoryHead: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    paddingTop: space.md,
+    paddingBottom: space.xs,
   },
   memoryRow: {
     flexDirection: 'row',
@@ -893,13 +501,13 @@ const styles = StyleSheet.create({
   },
   memoryDot: { width: 5, height: 5, borderRadius: 3, marginTop: 9 },
   memoryMeta: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.xs },
-  memoryActions: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingLeft: space.sm },
   memoryStatus: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg },
   loadMore: {
     height: 44,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 4,
   },
   row: {
     height: 52,
@@ -915,31 +523,6 @@ const styles = StyleSheet.create({
     marginTop: space.xxl,
     marginBottom: space.xxl,
     letterSpacing: 2,
-  },
-  editTextArea: {
-    minHeight: 72,
-    borderRadius: radius.input,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: space.md,
-    fontSize: 16,
-    marginTop: space.md,
-    textAlignVertical: 'top',
-  },
-  editRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    marginTop: space.md,
-  },
-  editChips: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  editConfInput: {
-    width: 80,
-    height: 44,
-    borderRadius: radius.input,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: space.md,
-    fontSize: 16,
-    textAlign: 'center',
   },
   connBackdrop: { flex: 1, justifyContent: 'center', paddingHorizontal: space.xl },
   connSheet: {
@@ -976,4 +559,3 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
 });
-

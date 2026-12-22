@@ -59,7 +59,9 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
   const meName = boot?.user?.display_name || boot?.user?.username || '你';
   const version = Constants.expoConfig?.version ?? '—';
   const serverUrl = getBaseUrl().replace(/^https?:\/\//, '');
-  const adult = (settings.roleplay_mode ?? 'on') === 'on';
+  // 字段沿用旧 `roleplay_mode`：guard / 旧 off = 守护开启；unguarded / 旧 on = 完整模式（默认）。
+  // 这里的开关只表达「未成年人守护模式」，不出现成人 / 酒馆 / 无护栏字样。
+  const guardian = settings.roleplay_mode === 'guard' || settings.roleplay_mode === 'off';
 
   const confirmLogout = () => {
     Alert.alert('退出登录', '退出后要重新登录才能找到她们。', [
@@ -185,18 +187,18 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
           />
         </View>
 
-        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>尺度</Text>
+        <Text style={[styles.section, type.meta, { color: theme.text3 }]}>守护模式</Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>成人向</Text>
+              <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>未成年人守护模式</Text>
               <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
-                {adult ? '她会像真的在跟你相处，不回避亲密' : '只聊日常，她会把话说得干净'}
+                默认关闭；开启后进入未成年人守护模式
               </Text>
             </View>
             <Switch
-              value={adult}
-              onValueChange={(v) => updateSettings({ roleplay_mode: v ? 'on' : 'off' })}
+              value={guardian}
+              onValueChange={(v) => updateSettings({ roleplay_mode: v ? 'guard' : 'unguarded' })}
               trackColor={{ true: theme.accent, false: theme.line }}
               thumbColor={theme.surface}
             />

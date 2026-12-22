@@ -184,11 +184,11 @@ export function psychLiwc(characterId?: string) {
   return client.get('/psych/liwc', { params: { character_id: characterId } })
 }
 
-// ── Roleplay（酒馆模式）──
+// ── Roleplay（尺度分支：guard 未成年人守护 / unguarded 完整真人沉浸）──
 
 export function roleplayConfig() { return client.get('/roleplay/config') }
-export function saveRoleplayConfig(tavernMode: boolean) {
-  return client.post('/roleplay/config', { tavern_mode: tavernMode })
+export function saveRoleplayConfig(guardOn: boolean) {
+  return client.post('/roleplay/config', { mode: guardOn ? 'guard' : 'unguarded' })
 }
 
 // ── RAG Knowledge Base ──

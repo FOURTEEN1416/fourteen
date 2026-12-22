@@ -44,6 +44,39 @@ SENSITIVE_CLIENT: frozenset[str] = frozenset(
 # 兼容旧名：凡在两套清单内都视为敏感。
 SENSITIVE_TOOLS: frozenset[str] = SENSITIVE_SERVER | SENSITIVE_CLIENT
 
+# 敏感应用包名特征：即使本轮已授予设备操控会话，打开支付 / 银行 / 券商 / 钱包类 App 仍逐次确认。
+SENSITIVE_APP_HINTS: tuple[str, ...] = (
+    "alipay",
+    "alipaygphone",
+    "unionpay",
+    "wallet",
+    "bank",
+    "icbc",
+    "cmb",
+    "ccb",
+    "bocom",
+    "abchina",
+    "psbc",
+    "spdb",
+    "citic",
+    "cebbank",
+    "cmbc",
+    "stock",
+    "gtja",
+    "htsc",
+    "zszq",
+    "eastmoney",
+    "schwab",
+)
+
+
+def is_sensitive_app_package(package: str) -> bool:
+    """目标包名是否命中支付 / 银行 / 券商 / 钱包等敏感应用特征（不区分大小写）。"""
+    text = str(package or "").strip().lower()
+    if not text:
+        return False
+    return any(hint in text for hint in SENSITIVE_APP_HINTS)
+
 # 只读 / 低风险服务端工具：默认自动执行（仍受 tool_gate 用户开关约束）。
 # 有写入 / 改记忆 / 改资料 / 建提醒副作用的工具默认 ask，交确认链路裁决。
 AUTO_SERVER: frozenset[str] = frozenset(

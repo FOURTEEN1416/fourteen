@@ -11,6 +11,7 @@ world 域为同步 sqlite3 实现（见 07-service-api.md §1），所有读/写
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
@@ -20,6 +21,8 @@ from api.app_v1 import deps, store_v18_storyline
 from api.app_v1.contracts import ERR_CHARACTER, ERR_INPUT
 from api.database import User
 from utils.local_time import now_local
+
+logger = logging.getLogger("api.app_v1.routes_world")
 
 router = APIRouter(tags=["app-v1"])
 
@@ -71,14 +74,31 @@ def _serialize_event(event: Any) -> dict[str, Any]:
     return {key: raw.get(key) for key in _REPLAY_EVENT_KEYS}
 
 
+async def _ensure_settled(svc: Any, user_id: int, cid: str, ensure: bool) -> None:
+    """`ensure=true` 时先幂等结算离线事件；读路径本身仍只读。
+
+    结算走 `asyncio.to_thread`，不阻塞事件循环；单对结算失败不影响后续读视图。
+    """
+    if not ensure:
+        return
+    try:
+        await asyncio.to_thread(svc.settle, user_id, cid)
+    except _not_found_exc(svc) as exc:
+        raise deps.app_error(ERR_CHARACTER, retryable=False) from exc
+    except Exception:  # noqa: BLE001 —— 结算失败不阻断只读视图，投影给默认状态
+        logger.warning("世界结算失败，按未结算读取: user=%s cid=%s", user_id, cid)
+
+
 @router.get("/world/{cid}/now")
 async def world_now(
     cid: str,
+    ensure: bool = Query(False, description="进入前先幂等结算离线事件"),
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
     """此刻：地点/行动/心情/精力/因果卡/下一步/章节（DTO §2.6）。"""
     svc = _world_service()
     _ensure_visible(user, cid)
+    await _ensure_settled(svc, int(user.id), cid, ensure)
     try:
         return await asyncio.to_thread(svc.now_view, int(user.id), cid)
     except _not_found_exc(svc) as exc:
@@ -88,11 +108,13 @@ async def world_now(
 @router.get("/world/{cid}/life")
 async def world_life(
     cid: str,
+    ensure: bool = Query(False, description="进入前先幂等结算离线事件"),
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
     """生活线：章节 + 今天 + 明天（DTO §2.7）。"""
     svc = _world_service()
     _ensure_visible(user, cid)
+    await _ensure_settled(svc, int(user.id), cid, ensure)
     try:
         return await asyncio.to_thread(svc.life_view, int(user.id), cid)
     except _not_found_exc(svc) as exc:
@@ -102,11 +124,13 @@ async def world_life(
 @router.get("/world/{cid}/relations")
 async def world_relations(
     cid: str,
+    ensure: bool = Query(False, description="进入前先幂等结算离线事件"),
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
     """关系网：节点 + 双向有向边（DTO §2.8，A→B 与 B→A 各一条）。"""
     svc = _world_service()
     _ensure_visible(user, cid)
+    await _ensure_settled(svc, int(user.id), cid, ensure)
     try:
         return await asyncio.to_thread(svc.relation_web, int(user.id), cid)
     except _not_found_exc(svc) as exc:
@@ -118,11 +142,13 @@ async def world_replay(
     cid: str,
     before_ts: int = Query(0, ge=0, description="只返回早于该 epoch 秒的事件"),
     limit: int = Query(30, ge=1, le=100, description="返回条数上限"),
+    ensure: bool = Query(False, description="进入前先幂等结算离线事件"),
     user: User = Depends(deps.current_user),
 ) -> dict[str, list[dict[str, Any]]]:
     """事件回放（DTO §2.9），按时间倒序，不做 offset 分页。"""
     svc = _world_service()
     _ensure_visible(user, cid)
+    await _ensure_settled(svc, int(user.id), cid, ensure)
     try:
         events = await asyncio.to_thread(
             svc.recent_events,
@@ -140,16 +166,32 @@ async def world_replay(
 async def world_daily(
     cid: str,
     day: str | None = Query(None, description="YYYY-MM-DD，缺省取今天（Asia/Shanghai）"),
+    ensure: bool = Query(False, description="进入前先幂等结算离线事件"),
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
     """世界日报（DTO §2.10）。day 缺省为当前上海日期。"""
     svc = _world_service()
     _ensure_visible(user, cid)
+    await _ensure_settled(svc, int(user.id), cid, ensure)
     day_value = day or now_local().strftime("%Y-%m-%d")
     try:
         return await asyncio.to_thread(svc.daily, int(user.id), cid, day_value)
     except _not_found_exc(svc) as exc:
         raise deps.app_error(ERR_CHARACTER, retryable=False) from exc
+
+
+@router.post("/world/settle-all")
+async def world_settle_all(
+    user: User = Depends(deps.current_user),
+) -> dict[str, Any]:
+    """按当前用户可见角色名单批量结算（逐对幂等，单对失败不拖垮整批）。
+
+    与调度器 `settle_all_active` 区别：只覆盖本账号可见角色，不跨用户扫账本。
+    """
+    svc = _world_service()
+    ids = deps.visible_character_ids(user)
+    report = await asyncio.to_thread(svc.settle_user_characters, int(user.id), ids)
+    return report
 
 
 @router.post("/world/{cid}/settle")

@@ -283,10 +283,6 @@ export const recallGroupMessage = (roomId: string, messageId: string) =>
 export const getNow = (cid: string) => request<WorldNow>(`${V1}/world/${encodeURIComponent(cid)}/now`);
 export const getLife = (cid: string) => request<WorldLife>(`${V1}/world/${encodeURIComponent(cid)}/life`);
 export const getRelations = (cid: string) => request<RelationWeb>(`${V1}/world/${encodeURIComponent(cid)}/relations`);
-export const getReplay = (cid: string, beforeTs = 0, limit = 30) =>
-  request<{ events: ReplayEvent[] }>(`${V1}/world/${encodeURIComponent(cid)}/replay`, {
-    query: { before_ts: beforeTs || undefined, limit },
-  });
 export const getDaily = (cid: string, day?: string) =>
   request<DailyReport>(`${V1}/world/${encodeURIComponent(cid)}/daily`, { query: { day } });
 export const settleWorld = (cid: string) =>
@@ -341,6 +337,18 @@ export const aiReplyMoment = (momentId: string, text: string, replyTo = '') =>
   );
 
 // ── 记忆（她记得的，C06）─────────────────────────────
+
+/** 按角色汇总记忆（2.0.0）：条数为过滤后的真实角色级计数，服务端不把用户级总数冒充角色级。 */
+export interface MemorySummaryPayload {
+  character_id: string;
+  total: number;
+  counts: { facts: number; episodes: number };
+  by_category: Record<string, number>;
+  recent: Array<{ id: string; kind: string; text: string; category: string; created_at: string }>;
+}
+
+export const getMemorySummary = (cid = '') =>
+  request<MemorySummaryPayload>(`${V1}/memories/summary`, { query: { cid: cid || undefined } });
 
 export const getMemories = (cid = '', limit = 20, offset = 0, category = '') =>
   request<{ items: import('../shared/contracts').AppMemory[]; total: number }>(`${V1}/memories`, {

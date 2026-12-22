@@ -289,23 +289,45 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
     @property
     def _llm(self):
         return self.components.get("llm")
-    def _tavern_mode_enabled(self, user_id: int | None = None) -> bool:
+    def _roleplay_mode(self, user_id: int | None = None) -> str:
+        """解析尺度分支（``guard`` / ``unguarded``）。
+
+        默认完整真人沉浸；全局配置为守护时是服务端底线，不被用户放宽；否则按用户级设置。
+        """
+        from utils.tavern_mode import (
+            ROLEPLAY_GUARD,
+            ROLEPLAY_UNGUARDED,
+            normalize_mode,
+        )
+
         config_mgr = self.components.get("config")
         cfg = getattr(config_mgr, "config", None)
         roleplay = getattr(cfg, "roleplay", None)
-        global_enabled = (
-            True if roleplay is None else bool(getattr(roleplay, "tavern_mode", True))
-        )
-        if not global_enabled:
-            return False
+        global_mode: str | None = None
+        if roleplay is not None:
+            raw_mode = getattr(roleplay, "mode", None)
+            if raw_mode:
+                global_mode = normalize_mode(raw_mode)
+            else:
+                # 旧 bool 字段兼容：tavern_mode false → guard，true → unguarded。
+                global_mode = (
+                    ROLEPLAY_UNGUARDED if bool(getattr(roleplay, "tavern_mode", True))
+                    else ROLEPLAY_GUARD
+                )
+        if global_mode == ROLEPLAY_GUARD:
+            return ROLEPLAY_GUARD
         if user_id is None:
-            return True
+            return global_mode or ROLEPLAY_UNGUARDED
         try:
-            from api.app_v1.store import roleplay_mode
+            from api.app_v1.store import roleplay_mode_str
 
-            return roleplay_mode(user_id)
+            return roleplay_mode_str(user_id)
         except Exception:  # noqa: BLE001
-            return True
+            return global_mode or ROLEPLAY_UNGUARDED
+
+    def _tavern_mode_enabled(self, user_id: int | None = None) -> bool:
+        """兼容旧调用：是否走完整真人沉浸分支。"""
+        return self._roleplay_mode(user_id) == "unguarded"
     @staticmethod
     def _run_async(coro) -> Any:
         from utils.async_utils import run_async
@@ -1599,9 +1621,11 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                 "# 输出格式（本节优先于角色卡中任何与之冲突的格式要求）\n"
                 f"{reply_mode_instruction(turn_reply_mode)}"
             )
-            if self._tavern_mode_enabled(user_id):
-                from utils.tavern_mode import TAVERN_RULE
-                system_prompt = f"{system_prompt}\n\n{TAVERN_RULE}"
+            from utils.tavern_mode import roleplay_rule
+
+            system_prompt = (
+                f"{system_prompt}\n\n{roleplay_rule(self._roleplay_mode(user_id))}"
+            )
             from shisi.vital_signs.vital_prompt import novel_vital_prompt_section
             vital_section = novel_vital_prompt_section(
                 session_id, str(character_id or ""), mode=turn_reply_mode,
@@ -2140,6 +2164,7 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                     except Exception as e:  # noqa: BLE001
                         logger.debug("计数反诘检查异常: %s", e)
                     _agent_reply, _agent_ran, _agent_events = "", False, []
+                    agent_files: list[dict[str, Any]] = []
                     if not (ctx.get("tool_results") or "").strip() and not attachments:
                         try:
                             _agent_reply, _agent_ran, _agent_events = await self._run_agent_turn(
@@ -2164,6 +2189,18 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                                 session_id, _agent_err,
                             )
                             _agent_reply, _agent_ran, _agent_events = "", False, []
+                        # 工具事件里携带的文件产物（tool_files）随结果信封回传。
+                        for ev in _agent_events:
+                            if isinstance(ev, dict) and ev.get("type") == "tool_files":
+                                for f in ev.get("files") or []:
+                                    if (
+                                        isinstance(f, dict)
+                                        and f.get("media_id")
+                                        and not any(
+                                            x.get("media_id") == f["media_id"] for x in agent_files
+                                        )
+                                    ):
+                                        agent_files.append(f)
                     try:
                         if _agent_ran and _agent_reply:
                             reply = _agent_reply
@@ -2329,6 +2366,8 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                     "emotion": emotion_state.to_dict() if emotion_state else None,
                     "process_time": round(process_time, 3),
                 }
+                if agent_files:
+                    result["files"] = agent_files
                 if voice_audio:
                     from voice.audio_result import voice_result_payload
                     result["voice"] = voice_result_payload(voice_audio)

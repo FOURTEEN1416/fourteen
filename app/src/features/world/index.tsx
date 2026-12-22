@@ -1,18 +1,21 @@
 /**
  * 她的生活（/discover/life）：从「发现」进来的栈页，不是 Tab。
  *
- * 一页到底的连续内容，不做分段条、不做二级 Tab：
- *   顶部一张她此刻的生活照 + 一句人话 + 唯一主操作
- *   ——「今天」时间线
- *   ——「她身边的人」关系网
- * 三段只用 section 标题与留白分层，滚动是连续的，视觉上是一页而不是三页。
+ * 顶部角色切换器：每个所选 cid 独立加载 / 结算自己的世界（now / life / relations /
+ * status / insights / memories），不同角色的状态互不混合；进入或切换角色时调该角色
+ * settle，失败静默降级不崩。最近一次选择本机留存，下次进入默认回到上次看的角色；
+ * 深链 `?cid=` 可指定初始角色。
+ *
+ * 情绪趋势 / 心理快照 / 记忆摘要均按所选 cid 独立请求（后端已支持 cid 维度）。
  *
  * 数据只读自 appApi；进入页面与回前台各结算一次离线事件（失败静默）。
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   AppState,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -21,53 +24,201 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as SecureStore from 'expo-secure-store';
 
-import { settleWorld } from '../../api/appApi';
+import { getMemorySummary, getStatus, resetThread, settleWorld } from '../../api/appApi';
+import { getEmotionTrend, getPsychSnapshot, type PsychSnapshot } from '../../api/insightApi';
 import { EmptyState, ListRow, Screen } from '../../components/ui';
+import { Avatar } from '../../components/Avatar';
 import { useAppNavigate } from '../../navigation/appNavigate';
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
-import { space } from '../../theme/tokens';
+import { radius, serifFamily, space } from '../../theme/tokens';
+import type { StatusCenter } from '../../shared/contracts';
+
+import { categoryLine, type MemorySummary } from '../me';
+import { normalizeTrend, type EmotionTrendPoint } from '../me/insightModel';
 
 import NowView from './NowView';
 import LifeView from './LifeView';
 import RelationsView from './RelationsView';
 import { PetPanel } from '../pet/PetPanel';
 
-export default function WorldScreen({ onBack }: { onBack?: () => void }) {
+const K_LAST_CID = 'agf.world.last_cid';
+
+function lsGet(key: string): string | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function lsSet(key: string, value: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
+  } catch {
+    /* 隐私模式：静默 */
+  }
+}
+
+async function readLastCid(): Promise<string | null> {
+  if (Platform.OS === 'web') return lsGet(K_LAST_CID);
+  try {
+    return await SecureStore.getItemAsync(K_LAST_CID);
+  } catch {
+    return null;
+  }
+}
+
+async function writeLastCid(cid: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    lsSet(K_LAST_CID, cid);
+    return;
+  }
+  try {
+    await SecureStore.setItemAsync(K_LAST_CID, cid);
+  } catch {
+    /* 持久化失败不阻断本次流程 */
+  }
+}
+
+export default function WorldScreen({
+  onBack,
+  initialCid,
+}: {
+  onBack?: () => void;
+  initialCid?: string;
+}) {
   const boot = useApp((s) => s.boot);
   const go = useAppNavigate();
   const { theme, type } = useTheme();
+  const characters = boot?.characters ?? [];
+
+  const [selectedCid, setSelectedCid] = useState('');
+  const [status, setStatus] = useState<StatusCenter | null>(null);
+  const [statusLoading, setStatusLoading] = useState(false);
+  const [miniTrend, setMiniTrend] = useState<EmotionTrendPoint[]>([]);
+  const [snapshot, setSnapshot] = useState<PsychSnapshot | null>(null);
+  const [memSummary, setMemSummary] = useState<MemorySummary | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [petOpen, setPetOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const cid = boot?.active_character_id || boot?.characters?.[0]?.id || '';
+  const showToast = (message: string) => {
+    setToast(message);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 1800);
+  };
 
-  // 进入页面与回前台各结算一次离线事件；失败静默，不打断已有阅读内容
+  // 初始角色：深链 ?cid= 优先，其次本机留存的上次选择，最后回当前选中角色。
   useEffect(() => {
-    if (!cid) return;
-    let cancelled = false;
-    const settle = () => {
-      if (cancelled) return;
-      settleWorld(cid).catch(() => undefined);
+    let alive = true;
+    (async () => {
+      const stored = await readLastCid();
+      const preferred = initialCid || '';
+      const fallback = boot?.active_character_id || characters[0]?.id || '';
+      const next =
+        characters.some((c) => c.id === preferred) && preferred
+          ? preferred
+          : characters.some((c) => c.id === stored) && stored
+            ? stored
+            : fallback;
+      if (alive && next) setSelectedCid(next);
+    })();
+    return () => {
+      alive = false;
     };
-    settle();
+  }, [boot, characters, initialCid]);
+
+  // 按所选 cid 拉取状态 / 心情 / 记忆摘要；失败静默，不打断已有阅读内容。
+  const loadForCid = useCallback((cid: string) => {
+    let alive = true;
+    setStatusLoading(true);
+    getStatus(cid)
+      .then((res) => alive && setStatus(res))
+      .catch(() => alive && setStatus(null))
+      .finally(() => alive && setStatusLoading(false));
+    getEmotionTrend(7, cid)
+      .then((res) => alive && setMiniTrend(normalizeTrend(res.trend ?? [])))
+      .catch(() => undefined);
+    getPsychSnapshot(cid)
+      .then((res) => alive && setSnapshot(res))
+      .catch(() => undefined);
+    getMemorySummary(cid)
+      .then((res) => {
+        if (!alive) return;
+        setMemSummary({
+          total: res.total ?? 0,
+          byCategory: res.by_category ?? {},
+          latest: (res.recent ?? []).slice(0, 3).map((r) => ({
+            id: r.id,
+            fact: r.text || '',
+            category: r.category || '其他',
+            created_at: 0,
+            confidence: 0,
+          })),
+        });
+      })
+      .catch(() => alive && setMemSummary(null));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // 进入 / 切换角色结算一次离线事件；回前台再结算一次。失败静默。
+  useEffect(() => {
+    if (!selectedCid) return;
+    settleWorld(selectedCid).catch(() => undefined);
+    const cancel = loadForCid(selectedCid);
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') settle();
+      if (state === 'active') {
+        settleWorld(selectedCid).catch(() => undefined);
+        cancel();
+        loadForCid(selectedCid);
+      }
     });
     return () => {
-      cancelled = true;
+      cancel();
       subscription.remove();
     };
-  }, [cid]);
+  }, [selectedCid, loadForCid]);
+
+  const selectChar = (id: string) => {
+    if (!id || id === selectedCid) return;
+    setSelectedCid(id);
+    void writeLastCid(id);
+  };
 
   const refresh = useCallback(() => {
     setRefreshing(true);
     setRefreshKey((n) => n + 1);
+    if (selectedCid) loadForCid(selectedCid);
     // 三个子块的加载各自收尾，这里只负责把下拉圈收掉
     setTimeout(() => setRefreshing(false), 900);
-  }, []);
+  }, [selectedCid, loadForCid]);
+
+  const onResetThread = () => {
+    if (!selectedCid) return;
+    Alert.alert('清空这段记忆', '清空后她会重新认识你，聊天记录还在。确定？', [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '清空',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await resetThread(selectedCid);
+            showToast('她重新认识你了，聊天记录还在');
+            loadForCid(selectedCid);
+          } catch (err) {
+            Alert.alert('没清掉', err instanceof Error ? err.message : '再试一次。');
+          }
+        },
+      },
+    ]);
+  };
 
   const header = (
     <View style={[styles.header, { borderBottomColor: theme.line }]}>
@@ -91,7 +242,7 @@ export default function WorldScreen({ onBack }: { onBack?: () => void }) {
     </View>
   );
 
-  if (!boot || !cid) {
+  if (!boot || !selectedCid) {
     return (
       <Screen padded={false}>
         {header}
@@ -106,12 +257,52 @@ export default function WorldScreen({ onBack }: { onBack?: () => void }) {
     );
   }
 
-  const me = boot.characters.find((item) => item.id === cid);
+  const me = characters.find((item) => item.id === selectedCid);
   const name = me?.name ?? '';
 
   return (
     <Screen padded={false}>
       {header}
+
+      {/* 角色切换：每位角色独立加载自己的世界，互不混合 */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.switcherTrack}
+      >
+        {characters.map((c) => {
+          const selected = c.id === selectedCid;
+          return (
+            <Pressable
+              key={c.id}
+              onPress={() => selectChar(c.id)}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              style={[
+                styles.charChip,
+                {
+                  backgroundColor: selected ? theme.accentSoft : theme.surface,
+                  borderColor: selected ? theme.accent : theme.line,
+                },
+              ]}
+            >
+              <Avatar id={c.id} name={c.name} size={36} online={Boolean(c.active)} />
+              <View style={styles.charMeta}>
+                <Text style={[type.body, styles.charName, { color: theme.text }]} numberOfLines={1}>
+                  {c.name}
+                </Text>
+                <Text
+                  style={[type.meta, styles.charBadge, { color: selected ? theme.accent : theme.text3 }]}
+                  numberOfLines={1}
+                >
+                  {selected ? '当前选中' : c.active ? '已激活' : '未激活'}
+                </Text>
+              </View>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
       <ScrollView
         contentContainerStyle={styles.body}
         showsVerticalScrollIndicator={false}
@@ -119,16 +310,164 @@ export default function WorldScreen({ onBack }: { onBack?: () => void }) {
           <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.accent} />
         }
       >
-        <NowView cid={cid} name={name} refreshKey={refreshKey} onOpenChat={() => go(`/chat/${cid}`, () => go('messages'))} />
+        <NowView
+          cid={selectedCid}
+          name={name}
+          refreshKey={refreshKey}
+          onOpenChat={() => go(`/chat/${selectedCid}`, () => go('messages'))}
+        />
 
         <View>
           <SectionHeading title="今天" />
-          <LifeView cid={cid} inline refreshKey={refreshKey} />
+          <LifeView cid={selectedCid} inline refreshKey={refreshKey} />
         </View>
 
         <View>
           <SectionHeading title="她身边的人" />
-          <RelationsView cid={cid} inline refreshKey={refreshKey} />
+          <RelationsView cid={selectedCid} inline refreshKey={refreshKey} />
+        </View>
+
+        <View>
+          <SectionHeading title="她的状态" />
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+            {statusLoading ? (
+              <View style={styles.statusEmpty}>
+                <Text style={[type.meta, { color: theme.text3 }]}>正在读取…</Text>
+              </View>
+            ) : !status ? (
+              <View style={styles.statusEmpty}>
+                <Text style={[type.meta, { color: theme.text3 }]}>暂时读不到</Text>
+              </View>
+            ) : (
+              <>
+                <StatusRow
+                  label="情绪"
+                  value={status.emotion ? `${status.emotion.label} · ${status.emotion.energy}` : '暂时读不到'}
+                />
+                {status.emotion?.sentence ? (
+                  <Text style={[type.meta, { color: theme.text2, paddingHorizontal: space.lg, paddingBottom: space.md }]}>
+                    {status.emotion.sentence}
+                  </Text>
+                ) : null}
+                <View style={[styles.divider, { backgroundColor: theme.line }]} />
+                <StatusRow
+                  label="亲密"
+                  value={
+                    status.intimacy
+                      ? `${status.intimacy.days_together} 天 · ${status.intimacy.message_count} 条 · ${status.intimacy.stage}`
+                      : '暂时读不到'
+                  }
+                />
+                <View style={[styles.divider, { backgroundColor: theme.line }]} />
+                <StatusRow label="记忆" value={`${status.memory.total} 条`} />
+                <View style={[styles.divider, { backgroundColor: theme.line }]} />
+                <StatusRow label="画像" value={status.profile_filled ? '已填好' : '还没填'} />
+                <View style={[styles.divider, { backgroundColor: theme.line }]} />
+                <StatusRow label="主动消息" value={status.proactive.available ? '可用' : '暂不可用'} />
+              </>
+            )}
+          </View>
+        </View>
+
+        <View>
+          <SectionHeading title="心情趋势" />
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+            {miniTrend.length > 0 ? (
+              <View style={styles.miniChart}>
+                {miniTrend.slice(-7).map((p) => (
+                  <View key={p.day} style={styles.miniCol}>
+                    <View
+                      style={[
+                        styles.miniBar,
+                        {
+                          height: Math.max(4, 44 * Math.max(0, Math.min(1, (p.value + 100) / 200))),
+                          backgroundColor: p.value >= 0 ? theme.accent : theme.danger,
+                        },
+                      ]}
+                    />
+                  </View>
+                ))}
+              </View>
+            ) : null}
+            {snapshot?.summary ? (
+              <Text
+                style={[type.meta, { color: theme.text2, paddingHorizontal: space.lg, paddingTop: miniTrend.length ? space.sm : space.md }]}
+                numberOfLines={2}
+              >
+                {snapshot.summary}
+              </Text>
+            ) : null}
+            <View style={[styles.divider, { backgroundColor: theme.line }]} />
+            <ListRow
+              icon={<Ionicons name="pulse-outline" size={20} color={theme.accent} />}
+              title="情绪与心理"
+              chevron
+              onPress={() => go('/me/insights', () => undefined)}
+            />
+            <View style={[styles.divider, { backgroundColor: theme.line }]} />
+            <ListRow
+              icon={<Ionicons name="ribbon-outline" size={20} color={theme.accent} />}
+              title="成就墙"
+              chevron
+              onPress={() => go('/me/achievements', () => undefined)}
+            />
+            <View style={[styles.divider, { backgroundColor: theme.line }]} />
+            <ListRow
+              icon={<Ionicons name="book-outline" size={20} color={theme.accent} />}
+              title="日记"
+              chevron
+              onPress={() => go('/me/diary', () => undefined)}
+            />
+          </View>
+        </View>
+
+        <View>
+          <SectionHeading title="她记得的" />
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+            {!memSummary || memSummary.latest.length === 0 ? (
+              <View style={styles.statusEmpty}>
+                <Text style={[type.meta, { color: theme.text3 }]}>她还在认识你。</Text>
+              </View>
+            ) : (
+              <>
+                <View style={styles.memoryHead}>
+                  <Text style={[type.meta, { color: theme.text3 }]}>共 {memSummary.total} 条</Text>
+                  <Text style={[type.meta, { color: theme.text3 }]} numberOfLines={1}>
+                    {categoryLine(memSummary)}
+                  </Text>
+                </View>
+                {memSummary.latest.map((memory, index) => (
+                  <View key={memory.id}>
+                    {index > 0 ? <View style={[styles.divider, { backgroundColor: theme.line }]} /> : null}
+                    <View style={styles.memoryRow}>
+                      <View style={[styles.memoryDot, { backgroundColor: theme.her }]} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[type.body, { color: theme.text, lineHeight: 22 }]} numberOfLines={2}>
+                          {memory.fact}
+                        </Text>
+                        <View style={styles.memoryMeta}>
+                          <Text style={[type.meta, { color: theme.text3 }]}>{memory.category || '其他'}</Text>
+                          {memory.created_at ? (
+                            <Text style={[type.meta, { color: theme.text3 }]}>
+                              {`${new Date(memory.created_at * 1000).getMonth() + 1}月${new Date(memory.created_at * 1000).getDate()}日`}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                    </View>
+                  </View>
+                ))}
+              </>
+            )}
+            <View style={[styles.divider, { backgroundColor: theme.line }]} />
+            <ListRow
+              icon={<Ionicons name="bookmark-outline" size={20} color={theme.accent} />}
+              title="查看完整记忆库"
+              subtitle="她记得的事实与情景"
+              chevron
+              onPress={() => go('/settings/memories', () => undefined)}
+            />
+          </View>
         </View>
 
         <View>
@@ -154,10 +493,22 @@ export default function WorldScreen({ onBack }: { onBack?: () => void }) {
             chevron
             onPress={() => setPetOpen(true)}
           />
+          <ListRow
+            icon={<Ionicons name="refresh-outline" size={20} color={theme.danger} />}
+            title="清空这段记忆"
+            subtitle="清空后她会重新认识你，聊天记录还在"
+            onPress={onResetThread}
+          />
         </View>
       </ScrollView>
 
-      <PetPanel visible={petOpen} onClose={() => setPetOpen(false)} cid={cid} name={name} />
+      <PetPanel visible={petOpen} onClose={() => setPetOpen(false)} cid={selectedCid} name={name} />
+
+      {toast ? (
+        <View style={[styles.toast, { backgroundColor: theme.text }]}>
+          <Text style={[type.meta, { color: theme.bg }]}>{toast}</Text>
+        </View>
+      ) : null}
     </Screen>
   );
 }
@@ -169,6 +520,19 @@ function SectionHeading({ title }: { title: string }) {
     <View style={styles.sectionRow}>
       <Text style={[styles.sectionTitle, type.meta, { color: theme.text3 }]}>{title}</Text>
       <View style={[styles.sectionLine, { backgroundColor: theme.line }]} />
+    </View>
+  );
+}
+
+function StatusRow({ label, value }: { label: string; value: string }) {
+  const { theme, type } = useTheme();
+  return (
+    <View style={styles.row}>
+      <View style={styles.rowLeft}>
+        <Ionicons name="ellipse-outline" size={16} color={theme.her} />
+        <Text style={[type.body, { color: theme.text, fontSize: 15 }]}>{label}</Text>
+      </View>
+      <Text style={[type.meta, { color: theme.text2 }]} numberOfLines={1}>{value}</Text>
     </View>
   );
 }
@@ -185,6 +549,19 @@ const styles = StyleSheet.create({
   backBtn: { width: 32, height: 32, alignItems: 'flex-start', justifyContent: 'center' },
   body: { paddingBottom: 140, gap: space.xl },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  switcherTrack: { paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.sm },
+  charChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.sm,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    minWidth: 132,
+  },
+  charMeta: { flex: 1, minWidth: 0, gap: 2 },
+  charName: { fontSize: 15, fontWeight: '600', fontFamily: serifFamily, letterSpacing: 0.4 },
+  charBadge: { fontSize: 11 },
   sectionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -194,4 +571,44 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { letterSpacing: 0.6 },
   sectionLine: { flex: 1, height: StyleSheet.hairlineWidth },
+  card: { width: '100%', overflow: 'hidden' },
+  statusEmpty: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg },
+  divider: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
+  row: {
+    height: 52,
+    paddingHorizontal: space.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  rowLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  miniChart: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, paddingHorizontal: space.lg, paddingTop: space.md, height: 44 },
+  miniCol: { flex: 1, alignItems: 'center' },
+  miniBar: { width: '70%', borderRadius: radius.sm },
+  memoryHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    paddingTop: space.md,
+    paddingBottom: space.xs,
+  },
+  memoryRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingHorizontal: space.lg,
+    paddingVertical: 13,
+  },
+  memoryDot: { width: 5, height: 5, borderRadius: 3, marginTop: 9 },
+  memoryMeta: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.xs },
+  toast: {
+    position: 'absolute',
+    bottom: space.huge,
+    alignSelf: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+  },
 });

@@ -83,8 +83,10 @@ safety:
   encryption_enabled: true
   prompt_injection_detection: true
 
-# 角色扮演尺度：酒馆模式（沉浸扮演 + 允许成人向亲密，不出戏不说教）
+# 角色扮演尺度：mode=unguarded 完整真人沉浸（默认）；mode=guard 未成年人守护。
+# 旧字段 tavern_mode 仅作兼容读取：true=unguarded，false=guard。
 roleplay:
+  mode: unguarded
   tavern_mode: true
 
 tools:

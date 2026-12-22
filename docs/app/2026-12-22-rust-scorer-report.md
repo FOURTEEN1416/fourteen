@@ -185,3 +185,10 @@ $ curl -s -X POST http://127.0.0.1:8766/bm25/score -H 'Content-Type: application
 - top10 4/5 的排序边界差异见 §3.4；分数正确性已由 Rust 单测 + Python 一致性用例 + 生产实机
   打分三方对照确认。
 - 基准为合成语料；生产真实语料的性能收益需主控接入后复测。
+
+## 8. 实际生产接入与缺陷修复（2026-12-22 主控补记）
+
+- **二进制路径冲突修复**：tracked 目录 `rust/agf-scorer/` 与生产旧二进制同名冲突；crate 在服务器 `rust/agf-scorer/` 构建后，二进制落到 `/opt/ai-girlfriend/rust/bin/agf-scorer`，`/etc/systemd/system/agf-scorer.service` 与仓库模板 `deploy/agf-scorer.service` 的 `ExecStart` 已改 `/opt/ai-girlfriend/rust/bin/agf-scorer`；`.gitignore` 增 `rust/bin/`，`rust/README.md` 同步。
+- **404 回退根因**：适配层原把 `AGF_RUST_SCORER_URL` 根地址直接当 endpoint POST → sidecar 返回 404 → `rust_calls=1, rust_fallbacks=1, rust_errors=1`，实际退回 Python 打分。修复：`shisi/knowledge/rust_scorer.py` 新增 `_score_url()`：配置为根地址自动补 `/bm25/score`，已带 `/bm25/score` 原样使用；生产 `.env` 同时把 `AGF_RUST_SCORER_URL` 设为 `http://127.0.0.1:8766/bm25/score`（对旧代码/新代码均有效）；`tests/app_v1/test_rust_scorer.py` 断言实际 POST URL。
+- **修复后生产实测**：加载生产 `.env` 直接 `BM25Retriever(use_rust=True).search("昆明天气")` → scores `[('a',0.797457),('b',0.202091)]`，Python 路径结果完全相同；`rust_stats={'rust_calls': 1, 'rust_fallbacks': 0, 'rust_errors': 0}`；主服务 `/api/app/v1/health` 返回 `{"ok":true,"version":"2.0.0",...}`。
+- **诚实保留**：§4 的 2000 docs 合成基准仍是旧数据（Rust 回环 HTTP 端到端未快于 Python 循环）；本次修复后未重跑同口径基准，不据此宣称性能收益。

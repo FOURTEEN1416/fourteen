@@ -22,7 +22,6 @@ export const qk = {
   now: (cid: string) => ['world', 'now', cid] as const,
   life: (cid: string) => ['world', 'life', cid] as const,
   relations: (cid: string) => ['world', 'relations', cid] as const,
-  replay: (cid: string) => ['world', 'replay', cid] as const,
   daily: (cid: string, day: string) => ['world', 'daily', cid, day] as const,
   thread: (cid: string) => ['chat', 'thread', cid] as const,
   transcript: (roomId: string) => ['group', 'transcript', roomId] as const,

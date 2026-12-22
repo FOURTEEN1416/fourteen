@@ -108,13 +108,14 @@ async def status_center(
     except Exception:  # noqa: BLE001
         emotion = None
 
-    memories_total = 0
+    memories_totals = {"facts": 0, "episodes": 0}
     try:
         from api.app_v1 import routes_memories
 
-        memories_total = int(routes_memories.count_facts(user_id))
+        memories_totals = routes_memories.memory_totals(user_id, cid)
     except Exception:  # noqa: BLE001
-        memories_total = 0
+        memories_totals = {"facts": 0, "episodes": 0}
+    memories_total = memories_totals["facts"] + memories_totals["episodes"]
     avatar = profile.get(user_id)
 
     proactive_enabled = False
@@ -129,7 +130,7 @@ async def status_center(
         "character_id": cid,
         "emotion": emotion,
         "intimacy": intimacy,
-        "memory": {"total": memories_total},
+        "memory": {"total": memories_total, "counts": memories_totals},
         "profile_filled": not profile.is_empty(avatar),
         "profile_updated_at": avatar.get("updated_at", 0),
         "proactive": {"available": proactive_enabled, "items": []},

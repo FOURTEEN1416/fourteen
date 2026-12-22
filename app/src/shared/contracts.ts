@@ -512,8 +512,8 @@ export interface AppSettings {
   reduce_motion: boolean;
   notifications_enabled: boolean;
   language: "zh" | "en";
-  /** 尺度：on = 成人向能力开着（默认），off = 关掉 */
-  roleplay_mode?: "on" | "off";
+  /** 守护分支：off / guard = 未成年人守护模式开启，on / unguarded = 完整模式（默认） */
+  roleplay_mode?: "on" | "off" | "guard" | "unguarded";
 }
 
 // ── 实时事件 ──────────────────────────────────────────

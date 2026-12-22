@@ -95,6 +95,8 @@ def test_adapter_success_posts_payload_and_returns_scores(
 
     assert result == [(2, 9.9), (0, 1.1)]
     assert len(fake.calls) == 1
+    # sidecar 根地址需自动补 /bm25/score（生产 env 写 http://127.0.0.1:8766）
+    assert fake.calls[0]["url"] == "http://127.0.0.1:8766/bm25/score"
     payload = fake.calls[0]["json"]
     assert payload["k1"] == 1.5
     assert payload["b"] == 0.75

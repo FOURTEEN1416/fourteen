@@ -364,37 +364,52 @@ def _sanitize_llm_config(cfg: dict | None) -> dict | None:
         return None
     return _sanitize_config(cfg)
 class RoleplayConfigRequest(BaseModel):
-    tavern_mode: bool
+    # 新字段 mode=guard/unguarded；旧字段 tavern_mode 布尔兼容。
+    mode: str | None = None
+    tavern_mode: bool | None = None
+def _roleplay_global_mode() -> str:
+    from utils.tavern_mode import ROLEPLAY_UNGUARDED, normalize_mode
+    cfg = deps.config
+    roleplay = getattr(getattr(cfg, "config", None), "roleplay", None) if cfg else None
+    if roleplay is not None:
+        if getattr(roleplay, "mode", None):
+            return normalize_mode(roleplay.mode)
+        return ROLEPLAY_UNGUARDED if bool(getattr(roleplay, "tavern_mode", True)) else "guard"
+    return ROLEPLAY_UNGUARDED
 @router.get("/api/roleplay/config")
 async def get_roleplay_config(
     _auth: bool = Security(verify_api_key_dep),
     _user: int = Security(get_current_user_id),
 ):
-    cfg = deps.config
-    enabled = True
-    if cfg is not None:
-        roleplay = getattr(getattr(cfg, "config", None), "roleplay", None)
-        if roleplay is not None:
-            enabled = bool(getattr(roleplay, "tavern_mode", True))
-    return {"tavern_mode": enabled}
+    mode = _roleplay_global_mode()
+    return {"mode": mode, "tavern_mode": mode == "unguarded"}
 @router.post("/api/roleplay/config")
 async def save_roleplay_config(
     req: RoleplayConfigRequest,
     _auth: bool = Security(verify_api_key_dep),
     _admin: tuple[int, User] = Depends(require_role("admin")),
 ):
+    from utils.tavern_mode import ROLEPLAY_UNGUARDED, normalize_mode
     cfg = deps.config
     if not cfg:
         raise HTTPException(503, "Config manager not initialized")
-    enabled = bool(req.tavern_mode)
+    if req.mode is not None:
+        mode = normalize_mode(req.mode)
+    elif req.tavern_mode is not None:
+        mode = ROLEPLAY_UNGUARDED if req.tavern_mode else "guard"
+    else:
+        raise HTTPException(400, "缺少 mode 或 tavern_mode")
     try:
-        receipt = cfg.save_with_receipt({"roleplay": {"tavern_mode": enabled}})
+        receipt = cfg.save_with_receipt({
+            "roleplay": {"mode": mode, "tavern_mode": mode == "unguarded"},
+        })
     except (ValueError, TypeError, KeyError, AttributeError):
         logger.exception("Roleplay config save failed")
         raise HTTPException(400, "Invalid config") from None
     return {
         "status": "ok",
-        "tavern_mode": enabled,
+        "mode": mode,
+        "tavern_mode": mode == "unguarded",
         "persisted_version": receipt.get("persisted_version"),
         "in_sync": receipt.get("in_sync"),
     }

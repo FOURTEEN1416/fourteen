@@ -278,6 +278,7 @@ async def ai_reply(
         message_type="text",
         character_id=cid,
         user_id=user_id,
+        user_llm_config=getattr(user, "llm_config", None),
     )
     cfg = style.style_of(threads.get_style(user_id, cid))
     bubbles = style.plan_bubbles(str(result.get("reply") or ""), style=cfg, multi=True)

@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 
 from api.app_v1 import assets, deps
+from api.app_v1.contracts import ERR_CHARACTER
 from api.database import User
 
 logger = logging.getLogger("api.app_v1.routes_presence")
@@ -127,6 +128,8 @@ async def presence(
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
     """此刻她在哪、在做什么、心情与精力的人话投影（DTO §2.2）。"""
+    if character_id not in deps.visible_character_ids(user):
+        raise deps.app_error(ERR_CHARACTER, retryable=False)
     try:
         svc = deps.world_service()
         state = await asyncio.to_thread(svc.state_of, int(user.id), character_id)

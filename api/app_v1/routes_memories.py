@@ -402,6 +402,62 @@ async def memories(
     }
 
 
+def _summary_payload(uid: int, cid: str) -> dict[str, Any]:
+    """按角色汇总记忆：总数 / 分类计数 / 最近 5 条摘要（严格 user+character 隔离）。
+
+    条数为过滤后实际命中的 facts / episodes（与 `GET /memories` 的库级 total
+    口径不同：summary 面向角色卡片，不把用户级总数冒充成角色级）；
+    `by_category` 按命中条目归类；最近条目按时间倒序取前 5。
+    """
+    scope_ids = mem_store.scope_memory_ids(uid, cid) if cid else None
+    facts, _fact_db_total = _load_facts(uid, 50, 0, "", "", None, scope_ids)
+    episodes, _ep_db_total = _load_episodes(
+        uid, 50, 0, "", "", None, scope_ids, character_id=cid
+    )
+    fact_total = len(facts)
+    ep_total = len(episodes)
+    by_category: dict[str, int] = {}
+    for it in facts + episodes:
+        by_category[it["category"]] = by_category.get(it["category"], 0) + 1
+    merged = facts + episodes
+    merged.sort(key=lambda r: r["created_at"], reverse=True)
+    recent = [
+        {
+            "id": it["id"],
+            "kind": it["kind"],
+            "text": it["text"],
+            "category": it["category"],
+            "created_at": it["created_at"],
+        }
+        for it in merged[:5]
+    ]
+    return {
+        "character_id": cid,
+        "total": fact_total + ep_total,
+        "counts": {"facts": fact_total, "episodes": ep_total},
+        "by_category": by_category,
+        "recent": recent,
+    }
+
+
+def memory_totals(uid: int, cid: str = "") -> dict[str, int]:
+    """状态中心用：某角色（或本人全部）记忆条数；读不到返回 0。"""
+    try:
+        payload = _summary_payload(uid, cid)
+        return {"facts": payload["counts"]["facts"], "episodes": payload["counts"]["episodes"]}
+    except Exception:  # noqa: BLE001 —— 记忆库不可用不算错
+        return {"facts": 0, "episodes": 0}
+
+
+@router.get("/memories/summary")
+async def memories_summary(
+    cid: str = Query("", description="角色 id；留空汇总本人全部记忆"),
+    user: User = Depends(deps.current_user),
+) -> dict[str, Any]:
+    """按角色汇总记忆：总数 / 分类计数 / 最近 5 条摘要（严格 user+character 隔离）。"""
+    return _summary_payload(int(user.id), cid)
+
+
 @router.post("/memories/{memory_id}/favorite")
 async def favorite_memory(
     memory_id: str,

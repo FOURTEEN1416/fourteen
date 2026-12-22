@@ -298,6 +298,7 @@ def _pending_record(
         messages=messages,
         context={
             "query": ctx.get("query", ""),
+            "device_granted": bool(ctx.get("device_granted")),
             "system_prompt": ctx.get("system_prompt", ""),
             "history": ctx.get("history", []),
             "attachments": ctx.get("attachments"),
@@ -377,6 +378,24 @@ async def run_rounds(
             policy = _policy_for(orch, specs, spec, name, user_id)
             kind = spec["kind"] if spec else "server"
 
+            # 设备操控会话授权：用户本轮已确认过一次设备操控后，同一轮后续非敏感设备动作
+            # （读屏 / 点按 / 输入 / 返回 / 打开普通 App）不再逐次弹确认；打开 App 后退到后台
+            # 也能继续执行。打开支付/银行/券商类应用仍逐次确认；密码/验证码始终 deny。
+            session_auto = False
+            if (
+                policy == "ask"
+                and kind == "client"
+                and ctx.get("device_granted")
+                and name.startswith("client_device_")
+                and not registry.contains_high_risk_secret(args)
+                and not (
+                    name == "client_device_open_app"
+                    and registry.is_sensitive_app_package(str(args.get("package") or ""))
+                )
+            ):
+                policy = "auto"
+                session_auto = True
+
             if policy == "deny":
                 _append_tool_message(
                     messages, call_id, '{"ok":false,"error":"policy_denied"}'
@@ -387,7 +406,7 @@ async def run_rounds(
                 )
                 continue
 
-            if policy == "ask" or (spec is not None and spec["sensitive"]):
+            if policy == "ask" or (spec is not None and spec["sensitive"] and not session_auto):
                 # 高风险密码 / 验证码内容：即便用户到了确认步，后端策略也直接 deny。
                 if kind == "client" and registry.contains_high_risk_secret(args):
                     _append_tool_message(
@@ -542,6 +561,7 @@ def _ctx_from_pending(pending: dict[str, Any]) -> dict[str, Any]:
         "session_key": str(c.get("session_key") or ""),
         "turn_id": str(c.get("turn_id") or ""),
         "voice_decision": c.get("voice_decision"),
+        "device_granted": bool(c.get("device_granted")),
         "temperature": float(c.get("temperature") or 0.85),
         "max_tokens": int(c.get("max_tokens") or 2048),
     }
@@ -633,9 +653,18 @@ async def resume_pending(
             outcome = await run_rounds(ctx, messages)
             outcome.status = "denied"
             return outcome
+        # 用户已同意本轮设备操控：后续同轮设备动作走会话授权（敏感应用与密码仍拦）。
+        if name.startswith("client_device_") and not (
+            name == "client_device_open_app"
+            and registry.is_sensitive_app_package(str(args.get("package") or ""))
+        ):
+            ctx["device_granted"] = True
+        grant_ctx = dict(pending.get("context") or {})
+        grant_ctx["device_granted"] = bool(ctx.get("device_granted"))
+        pending["context"] = grant_ctx
         store.update_pending(
             pending["id"], pending["user_id"], messages=messages,
-            status="awaiting_client",
+            status="awaiting_client", context=grant_ctx,
         )
         client_call = {
             "id": pending["id"],

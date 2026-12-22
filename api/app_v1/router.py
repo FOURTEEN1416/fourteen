@@ -45,6 +45,7 @@ def _sub_routers() -> list[tuple[str, object]]:
         routes_modules,
         routes_moments,
         routes_notice_v18,
+        routes_plugin_kernel,
         routes_portal,
         routes_presence,
         routes_relationship,
@@ -84,6 +85,7 @@ def _sub_routers() -> list[tuple[str, object]]:
         ("portal", routes_portal.router),
         ("agent_v2", routes_agent_v2.router),
         ("device", routes_device.router),
+        ("plugin_kernel", routes_plugin_kernel.router),
     ]
 
 

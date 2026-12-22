@@ -264,6 +264,27 @@ def settle_all_active(now: int | None = None) -> dict[str, Any]:
     return {"pairs": len(pairs), "generated": generated, "errors": errors}
 
 
+def settle_user_characters(
+    user_id: int, character_ids: Iterable[str], now: int | None = None
+) -> dict[str, Any]:
+    """批量结算当前用户可见的角色；逐对幂等，单对失败不拖垮整批。
+
+    与 `settle_all_active` 的区别：只覆盖指定 (user, character) 列表，
+    不跨用户扫账本；App 冷启动 / 回前台按可见名单调用。
+    """
+    generated = 0
+    per: dict[str, int] = {}
+    errors: list[str] = []
+    for character_id in dict.fromkeys(str(c).strip() for c in character_ids if str(c).strip()):
+        try:
+            events = settle(user_id, character_id, now=now)
+            per[character_id] = len(events)
+            generated += len(events)
+        except Exception as exc:  # noqa: BLE001 —— 单对结算失败不阻断其余
+            errors.append(f"{user_id}:{character_id}:{exc}")
+    return {"pairs": len(per), "generated": generated, "settled": per, "errors": errors}
+
+
 # ── 读操作 ────────────────────────────────────────────────────────
 
 

@@ -39,12 +39,13 @@ def _orch() -> Any:
 # ── 情绪趋势 ──────────────────────────────────────────
 
 
-def _history_from_chat(user_id: int) -> list[dict[str, Any]]:
+def _history_from_chat(user_id: int, character_id: str = "") -> list[dict[str, Any]]:
     """聊天历史里的情绪标签（结构化记忆真实表），严格按当前用户归属过滤。
 
     归属口径与 `routes_chat._query_thread_sync` 一致：session_id / user_key 均以
     `{uid}:` 前缀开头（`user_key` 由 session_id 原样派生，见 memory_pipeline
     `_user_key_from_session`）。uid 为整数，前缀不含 `%`/`_` 通配符，LIKE 安全。
+    显式传 `character_id` 时再按角色过滤（user×character 隔离）。
     """
     orch = _orch()
     mem = orch.components.get("memory") if orch and getattr(orch, "components", None) else None
@@ -52,13 +53,17 @@ def _history_from_chat(user_id: int) -> list[dict[str, Any]]:
     if sm is None or not hasattr(sm, "get_connection"):
         return []
     prefix = f"{int(user_id)}:%"
+    where = "role='assistant' AND emotion_tag != ''"
+    params: list[Any] = [prefix, prefix]
+    if character_id:
+        where += " AND character_id=?"
+        params.insert(0, character_id)
     try:
         with sm.get_connection() as conn:
             rows = conn.execute(
-                "SELECT emotion_tag, created_at FROM chat_history "
-                "WHERE role='assistant' AND emotion_tag != '' "
-                "AND (session_id LIKE ? OR user_key LIKE ?) ORDER BY created_at",
-                (prefix, prefix),
+                f"SELECT emotion_tag, created_at FROM chat_history "
+                f"WHERE {where} AND (session_id LIKE ? OR user_key LIKE ?) ORDER BY created_at",
+                tuple(params),
             ).fetchall()
     except Exception:  # noqa: BLE001
         logger.debug("读取聊天情绪标签失败", exc_info=True)
@@ -109,10 +114,13 @@ def _trend_items(history: list[dict[str, Any]], days: int) -> list[dict[str, Any
 @router.get("/insights/emotion/trend")
 async def emotion_trend(
     days: int = Query(7, ge=1, le=30),
+    cid: str = Query("", description="角色 id；缺省汇总本人全部会话"),
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
-    """情绪序列：按日聚合的强度分值与主导情绪标签；只统计本人会话。"""
-    history = _history_from_chat(int(user.id))
+    """情绪序列：按日聚合的强度分值与主导情绪标签；只统计本人会话，可按角色过滤。"""
+    if cid and cid not in deps.visible_character_ids(user):
+        raise AppError(ERR_CHARACTER, "角色不存在", retryable=False)
+    history = _history_from_chat(int(user.id), cid)
     return {"items": _trend_items(history, days), "days": days}
 
 
@@ -121,6 +129,7 @@ async def emotion_trend(
 
 @router.get("/insights/psych/snapshot")
 async def psych_snapshot(
+    cid: str = Query("", description="角色 id；缺省取本人全部画像"),
     user: User = Depends(deps.current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -130,8 +139,10 @@ async def psych_snapshot(
     pe = _get_pe()
     if pe is None:
         return {"status": "unavailable", "scope": "", "snapshots": 0}
+    if cid and cid not in deps.visible_character_ids(user):
+        raise AppError(ERR_CHARACTER, "角色不存在", retryable=False)
     try:
-        targets = await _owned_targets(pe, int(user.id), db, None, None)
+        targets = await _owned_targets(pe, int(user.id), db, cid or None, None)
     except HTTPException:
         targets = []
     except Exception:  # noqa: BLE001
@@ -237,10 +248,15 @@ def _diary_entries(user_id: int) -> list[dict[str, Any]]:
 async def diary_list(
     limit: int = Query(20, ge=1, le=60),
     cursor: str = Query("", description="上一页末条日期（YYYY-MM-DD）"),
+    cid: str = Query("", description="角色 id；缺省返回本人全部日记"),
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
-    """日记分页：角色每日回顾摘要，按日期倒序。"""
+    """日记分页：角色每日回顾摘要，按日期倒序；可按角色过滤（user×character 隔离）。"""
+    if cid and cid not in deps.visible_character_ids(user):
+        raise AppError(ERR_CHARACTER, "角色不存在", retryable=False)
     entries = _diary_entries(int(user.id))
+    if cid:
+        entries = [e for e in entries if e["character_id"] == cid]
     if cursor:
         entries = [e for e in entries if e["date"] < cursor]
     page = entries[:limit]

@@ -75,14 +75,18 @@ export interface DiaryPage {
  * 情绪趋势（days 1–30）。后端回 `{items:[{date,score,label}],days}`，
  * 这里适配为视图模型 `{trend,days}`（date→day、score 0..1 强度→value 0..100）。
  */
-export async function getEmotionTrend(days = 7): Promise<EmotionTrend> {
-  const raw = await request<BackendTrendResponse>(`${V1}/insights/emotion/trend`, { query: { days } });
+export async function getEmotionTrend(days = 7, cid?: string): Promise<EmotionTrend> {
+  const raw = await request<BackendTrendResponse>(`${V1}/insights/emotion/trend`, {
+    query: { days, cid: cid || undefined },
+  });
   return adaptEmotionTrend(raw);
 }
 
-/** 心理快照。后端回 `{status,stability,snapshots,ocean{...},last_updated}`，无画像时返回 null。 */
-export async function getPsychSnapshot(): Promise<PsychSnapshot | null> {
-  const raw = await request<BackendPsychSnapshot>(`${V1}/insights/psych/snapshot`);
+/** 心理快照（可选 cid 按角色隔离）。后端回 `{status,stability,snapshots,ocean{...},last_updated}`，无画像时返回 null。 */
+export async function getPsychSnapshot(cid?: string): Promise<PsychSnapshot | null> {
+  const raw = await request<BackendPsychSnapshot>(`${V1}/insights/psych/snapshot`, {
+    query: { cid: cid || undefined },
+  });
   return adaptPsychSnapshot(raw);
 }
 
@@ -96,10 +100,10 @@ export async function getAchievements(characterId?: string): Promise<{ achieveme
 }
 
 /** 日记分页列表。后端回 `{items:[{id,date,character_id,summary}],next_cursor}`。 */
-export async function getDiary(limit = 20, cursor?: string): Promise<DiaryPage> {
+export async function getDiary(limit = 20, cursor?: string, cid?: string): Promise<DiaryPage> {
   const raw = await request<{ items?: BackendDiaryEntry[]; next_cursor?: string | null }>(
     `${V1}/insights/diary`,
-    { query: { limit, cursor: cursor || undefined } },
+    { query: { limit, cursor: cursor || undefined, cid: cid || undefined } },
   );
   return adaptDiary(raw);
 }

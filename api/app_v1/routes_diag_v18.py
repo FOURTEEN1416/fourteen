@@ -1,12 +1,12 @@
 """1.8.0 设置进阶 BFF（P1-10、P2-6）。
 
-覆盖：LLM 供应商配置（掩码 / BYOK 只写本地 overlay）、语音供应商、运行日志摘要、
+覆盖：LLM 供应商配置（用户级 BYOK，掩码不回显）、语音供应商、运行日志摘要、
 反馈落库、版本与健康探活。
 
 硬约束：
 * LLM 密钥一律不回显——响应只给 `has_key: bool`，`api_key` 恒为空串；
-* BYOK 只写 `config/llm_providers.local.json`（gitignored），绝不改 tracked
-  `config/llm_providers.json`；
+* 用户配置落 `User.llm_config`（按账号隔离），全局 `llm_providers.local.json`
+  只作为平台默认 overlay，不再被 BYOK 写入；
 * 连通测试如实返回超时 / 错误，不伪成功；
 * 日志摘要脱敏：不泄露 key / token / 手机号。
 """
@@ -26,6 +26,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.app_v1 import deps, store_v18_feedback
 from api.app_v1.contracts import ERR_CHARACTER, ERR_INPUT, ERR_OFFLINE, AppError
+from api.byok_providers import (
+    PRESET_PROVIDERS,
+    build_user_config,
+    masked_entry,
+    provider_by_key,
+)
 from api.database import User, get_db
 
 logger = logging.getLogger("api.app_v1.routes_diag_v18")
@@ -33,21 +39,7 @@ logger = logging.getLogger("api.app_v1.routes_diag_v18")
 router = APIRouter(tags=["app-v1"])
 
 
-# ── LLM 供应商配置 ────────────────────────────────────
-
-
-def _provider_config(data: dict[str, Any], key: str) -> dict[str, Any] | None:
-    providers = data.get("providers") or {}
-    special = data.get("special_options") or {}
-    if key in providers:
-        return dict(providers[key])
-    if key in special:
-        return dict(special[key])
-    return None
-
-
-def _is_special(data: dict[str, Any], key: str) -> bool:
-    return key in (data.get("special_options") or {})
+# ── LLM 供应商配置（用户级 BYOK）──────────────────────────
 
 
 def _probe_client(timeout: float):
@@ -57,41 +49,38 @@ def _probe_client(timeout: float):
     return httpx.AsyncClient(timeout=timeout)
 
 
-def _mask_entry(key: str, cfg: dict[str, Any], *, is_special: bool) -> dict[str, Any]:
-    has_key = bool(cfg.get("api_key"))
-    return {
-        "key": key,
-        "name": str(cfg.get("name") or key),
-        "model": str(cfg.get("model") or ""),
-        "api_base": str(cfg.get("api_base") or cfg.get("base_url") or ""),
-        "enabled": bool(cfg.get("enabled", True)),
-        "is_special": is_special,
-        "is_preset": key in {"agnes", "zhipu", "xunfei", "baidu", "deepseek"},
-        "has_key": has_key,
-        "api_key": "",
-    }
-
-
-def _load_merged_config() -> dict[str, Any]:
-    from api.routers import llm_providers_routes as lp
-
-    return lp._load_config()
-
-
 @router.get("/settings/llm")
 async def list_llm_settings(
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
-    """当前供应商链与可用模型；密钥掩码，绝不回显明文。"""
-    data = _load_merged_config()
+    """当前账号已保存的 BYOK 配置 + 可选供应商目录；密钥掩码，绝不回显明文。"""
+    saved = getattr(user, "llm_config", None)
+    saved = saved if isinstance(saved, dict) else None
+    saved_key = str(saved.get("provider_key") or "") if saved else ""
+
     providers: list[dict[str, Any]] = []
-    for key, cfg in (data.get("special_options") or {}).items():
-        providers.append(_mask_entry(str(key), cfg, is_special=True))
-    for key, cfg in (data.get("providers") or {}).items():
-        providers.append(_mask_entry(str(key), cfg, is_special=False))
+    for preset in PRESET_PROVIDERS:
+        entry: dict[str, Any] = {
+            "key": preset["key"],
+            "name": preset["name"],
+            "model": preset["default_model"],
+            "api_base": preset["default_base_url"],
+            "enabled": True,
+            "is_special": False,
+            "is_preset": True,
+            "has_key": False,
+            "api_key": "",
+        }
+        if saved and saved_key == preset["key"]:
+            masked = masked_entry(saved)
+            entry["model"] = masked["model"]
+            entry["api_base"] = masked["api_base"]
+            entry["has_key"] = masked["has_key"]
+        providers.append(entry)
+
     return {
-        "default_provider": str(data.get("default_provider", "auto")),
-        "fallback_chain": list(data.get("fallback_chain") or []),
+        "default_provider": saved_key or "auto",
+        "fallback_chain": [],
         "providers": providers,
     }
 
@@ -107,39 +96,36 @@ class LlmSettingsBody(BaseModel):
 async def put_llm_settings(
     body: LlmSettingsBody,
     user: User = Depends(deps.current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """写本地 overlay（gitignored）：密钥 / base_url / 模型；不碰 tracked 配置。"""
-    from api.routers import llm_providers_routes as lp
-
-    provider = body.provider.strip()
-    data = _load_merged_config()
-    if _provider_config(data, provider) is None:
+    """把当前账号的 LLM 配置写入 `User.llm_config`；不碰全局 tracked 配置。"""
+    preset = provider_by_key(body.provider)
+    if preset is None:
         raise AppError(ERR_CHARACTER, "供应商不存在", retryable=False)
-    if _is_special(data, provider):
-        raise AppError(ERR_INPUT, "该供应商不支持自定义密钥", retryable=False)
 
     if body.base_url and not re.match(r"^https?://", body.base_url.strip()):
         raise AppError(ERR_INPUT, "base_url 须为 http(s) 地址", retryable=False)
     if body.api_key is not None and body.api_key.strip() and len(body.api_key.strip()) < 8:
         raise AppError(ERR_INPUT, "api_key 长度不足", retryable=False)
 
-    overlay = lp._load_local_secrets()
-    providers_overlay = overlay.setdefault("providers", {})
-    entry = providers_overlay.setdefault(provider, {})
-    if body.api_key is not None:
-        secret = body.api_key.strip()
-        if secret:
-            entry["api_key"] = secret
-        elif "api_key" in entry:
-            del entry["api_key"]
-    if body.base_url:
-        entry["api_base"] = body.base_url.strip()
-    if body.model:
-        entry["model"] = body.model.strip()
-    lp._save_local_secrets(overlay)
+    existing = getattr(user, "llm_config", None)
+    cfg = build_user_config(
+        preset,
+        api_key=body.api_key,
+        base_url=body.base_url,
+        model=body.model,
+        existing=existing,
+    )
+    user.llm_config = cfg
+    await db.commit()
+    await db.refresh(user)
 
-    merged = _provider_config(_load_merged_config(), provider) or {}
-    return {"provider": _mask_entry(provider, merged, is_special=False), "saved": True}
+    # 清掉该用户已缓存的 LLM 网关，下次请求按新配置重建。
+    from llm_provider import invalidate_user_llm
+
+    invalidate_user_llm(int(user.id))
+    logger.info("用户 %s 更新 BYOK 供应商 %s", user.id, preset["key"])
+    return {"provider": masked_entry(cfg), "saved": True}
 
 
 class LlmTestBody(BaseModel):
@@ -151,16 +137,17 @@ async def test_llm_connection(
     body: LlmTestBody,
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
-    """真实连通测试：探测 `/models` 端点；超时 / 错误如实返回，不伪成功。"""
+    """按当前账号已保存的配置做连通测试；超时 / 错误如实返回，不伪成功。"""
     import httpx
 
-    provider = body.provider.strip()
-    cfg = _provider_config(_load_merged_config(), provider)
-    if cfg is None:
-        raise AppError(ERR_CHARACTER, "供应商不存在", retryable=False)
+    saved = getattr(user, "llm_config", None)
+    saved = saved if isinstance(saved, dict) else {}
+    provider_key = body.provider.strip()
+    if saved.get("provider_key") != provider_key:
+        raise AppError(ERR_CHARACTER, "该供应商未保存配置", retryable=False)
 
-    base_url = str(cfg.get("api_base") or cfg.get("base_url") or "").rstrip("/")
-    key = str(cfg.get("api_key") or "")
+    base_url = str(saved.get("api_base") or "").rstrip("/")
+    key = str(saved.get("api_key") or "")
     if not base_url:
         raise AppError(ERR_INPUT, "缺少 base_url", retryable=False)
 
@@ -187,10 +174,10 @@ async def test_llm_connection(
     except Exception as exc:  # noqa: BLE001
         latency_ms = int((time.monotonic() - started) * 1000)
         error = f"连接失败：{type(exc).__name__}"
-        logger.warning("LLM 连通测试失败 %s: %s", provider, exc)
+        logger.warning("用户 %s LLM 连通测试失败 %s: %s", user.id, provider_key, exc)
 
     return {
-        "provider": provider,
+        "provider": provider_key,
         "ok": ok,
         "latency_ms": latency_ms,
         "error": error,
@@ -266,7 +253,6 @@ async def put_voice_provider(
             model=model,
             voice_id=provider._voice_id,  # noqa: SLF001
             timeout=provider._timeout,  # noqa: SLF001
-            fallback_local=provider._fallback_local,  # noqa: SLF001
             base_url=getattr(provider, "_api_base", MiMoTTSProvider.API_BASE),
         )
         manager._providers["mimo-tts"] = new_provider  # noqa: SLF001

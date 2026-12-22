@@ -348,6 +348,17 @@ def create_api_app(
         deps.route_mounts["app_v1"] = False
         logger.exception("App BFF 挂载失败 —— App 客户端将完全不可用")
 
+    # ── 插件内核（Cordis 风格万物皆插件；懒装配，单插件失败不阻塞启动）──
+    try:
+        from plugin_kernel.bootstrap import bootstrap as pk_bootstrap
+
+        pk_bootstrap()
+        deps.route_mounts["plugin_kernel"] = True
+        logger.info("插件内核已挂载")
+    except Exception:
+        deps.route_mounts["plugin_kernel"] = False
+        logger.exception("插件内核挂载失败")
+
     # ASR 启动预热：后台把常驻 worker / in-process 单例模型先加载好，
     # 首通电话的 ASR 不再承担 30s+ 模型加载；失败只记日志，不阻塞端口就绪。
     # FastAPI 0.136 的 lifespan 模式不跑 on_startup 事件，这里直接起守护线程（进程内只跑一次）。

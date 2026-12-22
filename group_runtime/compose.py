@@ -17,20 +17,21 @@ try:  # 与单聊共用同一份账号级画像；缺失时只少一段，不影
 except Exception:  # pragma: no cover
     _profile_block = None  # type: ignore[assignment]
 
-try:  # 酒馆模式规则；导入失败时群聊只是少这段，不阻断组装
-    from utils.tavern_mode import TAVERN_RULE
+try:  # 尺度分支规则；导入失败时群聊只是少这段，不阻断组装
+    from utils.tavern_mode import roleplay_rule
 except Exception:  # pragma: no cover
-    TAVERN_RULE = ""  # type: ignore[assignment]
+    def roleplay_rule(_mode: str) -> str:
+        return ""
 
 
-def _roleplay_enabled(user_id: int) -> bool:
-    """读用户级酒馆开关；取不到 / 异常一律按 on 处理。"""
+def _roleplay_rule_block(user_id: int) -> str:
+    """按用户尺度分支返回规则块；取不到 / 异常落回守护分支。"""
     try:
-        from api.app_v1.store import roleplay_mode
+        from api.app_v1.store import roleplay_mode_str
 
-        return roleplay_mode(user_id)
+        return roleplay_rule(roleplay_mode_str(user_id))
     except Exception:  # noqa: BLE001
-        return True
+        return roleplay_rule("unguarded")
 
 
 def _user_profile_block(user_id: int) -> str:
@@ -125,8 +126,9 @@ def build_prompt(
         "- 只说你要说出口的那一两句，不写动作、神态、旁白，不加括号解释。\n"
         "- 不重复上一句，不复述设定，不解释你为什么这么说。"
     )
-    if TAVERN_RULE and _roleplay_enabled(user_id):
-        blocks.append(TAVERN_RULE)
+    _roleplay_block = _roleplay_rule_block(user_id)
+    if _roleplay_block:
+        blocks.append(_roleplay_block)
     blocks.append(why_now)
 
     system_prompt = "\n\n".join(blocks)

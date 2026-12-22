@@ -12,42 +12,50 @@ vi.mock('../../api/system', () => ({
   saveRoleplayConfig: (...args: unknown[]) => mockSaveRoleplayConfig(...args),
 }))
 
-describe('SettingsSecurity（酒馆模式开关）', () => {
+describe('SettingsSecurity（未成年人守护模式开关）', () => {
   beforeEach(() => {
     mockRoleplayConfig.mockReset()
     mockSaveRoleplayConfig.mockReset()
-    mockRoleplayConfig.mockResolvedValue({ data: { tavern_mode: true } })
+    mockRoleplayConfig.mockResolvedValue({ data: { mode: 'unguarded' } })
   })
 
-  it('读取当前状态并把开关渲染为开启', async () => {
+  it('默认完整真人沉浸，开关渲染为关闭', async () => {
     render(<SettingsSecurity />)
-    const sw = await screen.findByRole('switch', { name: '酒馆模式开关' })
-    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'))
-    expect(screen.getByText(/已开启/)).toBeInTheDocument()
+    const sw = await screen.findByRole('switch', { name: '未成年人守护模式开关' })
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'))
+    expect(screen.getByText(/完整真人沉浸/)).toBeInTheDocument()
   })
 
-  it('点击后调用保存接口并翻转到关闭', async () => {
-    mockSaveRoleplayConfig.mockResolvedValue({ data: { status: 'ok', tavern_mode: false } })
+  it('已开启守护时开关渲染为开启', async () => {
+    mockRoleplayConfig.mockResolvedValue({ data: { mode: 'guard' } })
     render(<SettingsSecurity />)
-    const sw = await screen.findByRole('switch', { name: '酒馆模式开关' })
+    const sw = await screen.findByRole('switch', { name: '未成年人守护模式开关' })
     await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'))
+    expect(screen.getByText(/已开启（守护模式）/)).toBeInTheDocument()
+  })
+
+  it('点击后调用保存接口并翻转到守护模式', async () => {
+    mockSaveRoleplayConfig.mockResolvedValue({ data: { status: 'ok', mode: 'guard' } })
+    render(<SettingsSecurity />)
+    const sw = await screen.findByRole('switch', { name: '未成年人守护模式开关' })
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'))
 
     fireEvent.click(sw)
 
-    await waitFor(() => expect(mockSaveRoleplayConfig).toHaveBeenCalledWith(false))
-    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'))
-    expect(screen.getByText(/已关闭/)).toBeInTheDocument()
+    await waitFor(() => expect(mockSaveRoleplayConfig).toHaveBeenCalledWith(true))
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'))
+    expect(screen.getByText(/已开启（守护模式）/)).toBeInTheDocument()
   })
 
   it('保存未生效时不翻转开关并提示', async () => {
     mockSaveRoleplayConfig.mockResolvedValue({ data: { status: 'error' } })
     render(<SettingsSecurity />)
-    const sw = await screen.findByRole('switch', { name: '酒馆模式开关' })
-    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'))
+    const sw = await screen.findByRole('switch', { name: '未成年人守护模式开关' })
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'))
 
     fireEvent.click(sw)
 
     await waitFor(() => expect(screen.getByText('保存未生效，设置保持不变')).toBeInTheDocument())
-    expect(sw.getAttribute('aria-checked')).toBe('true')
+    expect(sw.getAttribute('aria-checked')).toBe('false')
   })
 })

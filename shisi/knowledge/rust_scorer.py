@@ -41,6 +41,15 @@ def _base_url() -> str | None:
     return None
 
 
+def _score_url() -> str | None:
+    """打分端点：配置可以是 sidecar 根地址（同 ``DEFAULT_SCORER_URL``），也兼容已带 /bm25/score。"""
+    base = _base_url()
+    if not base:
+        return None
+    cleaned = base.rstrip("/")
+    return cleaned if cleaned.endswith("/bm25/score") else f"{cleaned}/bm25/score"
+
+
 def is_configured() -> bool:
     """是否已配置 Rust sidecar（env 开关存在即视为配置）。"""
     return _base_url() is not None
@@ -84,7 +93,7 @@ def score_bm25(
     :param docs: ``{"id": int, "len": 词项总数, "tf": {词: 频次}}`` 序列
     :return: ``[(id, score), ...]``；未启用或任何失败时返回 ``None``
     """
-    url = _base_url()
+    url = _score_url()
     if url is None:
         return None
 

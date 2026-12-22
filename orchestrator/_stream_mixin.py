@@ -183,12 +183,15 @@ class _StreamPipelineMixin:
             reply = str(result.get("reply") or "")
             if reply:
                 yield {"type": "token", "content": reply}
-            yield {
+            done_event: dict[str, Any] = {
                 "type": "done",
                 "reply": reply,
                 "emotion": result.get("emotion"),
                 "process_time": round(time.perf_counter() - stream_start, 3),
             }
+            if result.get("files"):
+                done_event["files"] = result["files"]
+            yield done_event
             return
         accepted_end = 0
         reply = ""

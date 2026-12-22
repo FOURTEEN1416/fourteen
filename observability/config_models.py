@@ -57,6 +57,9 @@ class ProactiveConfig(BaseModel):
     freq_low_daily: int = 3
     freq_min_weekly: int = 1
 class RoleplayConfig(BaseModel):
+    # 尺度分支：unguarded=完整真人沉浸（默认），guard=未成年人守护。
+    mode: str = "unguarded"
+    # 旧字段兼容读取：true=unguarded，false=guard；新写入请用 mode。
     tavern_mode: bool = True
 class SafetyConfig(BaseModel):
     pii_anonymizer_enabled: bool = True
