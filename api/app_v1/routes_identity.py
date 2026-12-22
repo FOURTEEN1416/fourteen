@@ -96,8 +96,14 @@ def _character_summary(
     active_id: str,
     unread: dict[str, int],
     last: dict[str, Any] | None,
+    chat_ready: bool = False,
 ) -> dict[str, Any]:
-    """角色库条目（CharacterSummary，DTO §2.2）。"""
+    """角色库条目（CharacterSummary，DTO §2.2）。
+
+    ``chat_ready/activated`` 与 ``/characters`` 同口径：该用户是否已有这个角色的
+    可聊会话（``app_thread`` direct 绑定）。bootstrap 启动时也会补齐会话绑定，
+    因此冷启动返回的列表必须和随后调用 ``/characters`` 的结果一致，不能缺字段。
+    """
     name = str(card.get("name") or character_id)
     avatar = str(card.get("avatar_url") or card.get("avatar") or "")
     return {
@@ -108,6 +114,9 @@ def _character_summary(
         "tagline": _resolve_tagline(card, character_id),
         "chapter": _resolve_chapter(card),
         "active": character_id == active_id,
+        "current_character_id": active_id,
+        "chat_ready": chat_ready,
+        "activated": chat_ready,
         "unread": _unread_of(unread, f"chat:{character_id}"),
         "last_message": last,
     }
@@ -349,11 +358,27 @@ async def bootstrap(
         _last_messages_sync, user_id, list(cards), cards
     )
 
+    from api.app_v1 import threads as _threads
+
+    # 与 /characters 同口径：本用户能为这些角色建立可聊会话，activated/chat_ready 即 True。
+    # 记住成功绑定的集合；下面 threads 列表复用同一批 get_or_create（幂等）。
+    ready_cids: set[str] = set()
+    for cid in list(cards):
+        try:
+            _threads.get_or_create(user_id, "direct", cid)
+            ready_cids.add(cid)
+        except Exception:  # noqa: BLE001 —— 单个会话建失败不影响角色列表
+            logger.warning("角色会话预绑定失败 cid=%s", cid, exc_info=True)
+
     characters: list[dict[str, Any]] = []
     conversations: list[dict[str, Any]] = []
     for cid, card in cards.items():
         last = last_by_character.get(cid)
-        characters.append(_character_summary(card, cid, active_id, unread, last))
+        characters.append(
+            _character_summary(
+                card, cid, active_id, unread, last, chat_ready=cid in ready_cids
+            )
+        )
         conversations.append(_conversation_summary(card, cid, unread, last))
 
     group_rows = store.list_groups(user_id)
@@ -363,7 +388,6 @@ async def bootstrap(
     # 会话连续性（P0-1/B02）：把每个单聊线程的 session 一起发下去，App 落本地，
     # 发消息时带上，服务端就不再每轮新建会话。
     from api.app_v1 import profile as _profile
-    from api.app_v1 import threads as _threads
 
     thread_sessions: list[dict[str, Any]] = []
     for cid in list(cards):

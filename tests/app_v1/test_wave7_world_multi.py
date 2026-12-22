@@ -388,3 +388,31 @@ def test_character_activation_fields_honest(monkeypatch: pytest.MonkeyPatch) -> 
                     assert it["activated"] is False
 
     asyncio.run(_run())
+
+def test_bootstrap_character_activation_fields_match_characters() -> None:
+    """bootstrap 的角色摘要必须带 chat_ready/activated，且与 /characters 同口径。"""
+
+    async def _run() -> None:
+        async with await _client() as c:
+            token, _uid = await _register(c)
+            headers = {"Authorization": f"Bearer {token}"}
+
+            boot = (await c.get(f"{API_PREFIX}/bootstrap", headers=headers)).json()
+            boot_chars = {it["id"]: it for it in boot["characters"]}
+            assert boot_chars
+            for it in boot_chars.values():
+                assert "chat_ready" in it
+                assert "activated" in it
+                assert it["activated"] is it["chat_ready"]
+
+            listed = (await c.get(f"{API_PREFIX}/characters", headers=headers)).json()
+            list_chars = {it["id"]: it for it in listed}
+            assert set(boot_chars) == set(list_chars)
+            for cid, b in boot_chars.items():
+                assert b["active"] == list_chars[cid]["active"]
+                assert b["chat_ready"] == list_chars[cid]["chat_ready"]
+                assert b["activated"] == list_chars[cid]["activated"]
+                # bootstrap 已为每个可见角色建立可聊会话，两处都应为 True
+                assert b["activated"] is True
+
+    asyncio.run(_run())

@@ -121,8 +121,9 @@ export default function MeScreen() {
   const refreshProfile = useCallback(() => {
     getProfile()
       .then((res) => setProfile(res.profile))
-      .catch(() => setProfile(boot?.profile ?? null));
-  }, [boot?.profile]);
+      // 兜底从 store 取：不要把 boot.profile 放进依赖，否则 refresh→boot 变化→focus 重跑→refresh 会死循环打爆接口。
+      .catch(() => setProfile(useApp.getState().boot?.profile ?? null));
+  }, []);
 
   useEffect(() => {
     refreshProfile();
