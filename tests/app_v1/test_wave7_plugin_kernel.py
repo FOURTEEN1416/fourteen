@@ -288,7 +288,7 @@ def test_core_plugins_load_and_expose_real_capabilities(monkeypatch: pytest.Monk
     # 插件中心：真实读取 agent_modules 注册表
     modules = kernel.capability(1, "default", "core_modules", "list", {})
     assert modules["ok"] is True
-    assert len(modules["data"]["items"]) == 5
+    assert {"call", "note", "open_app", "reminder", "share"} <= {m["id"] for m in modules["data"]["items"]}
 
     # LLM：测试编排器未装配 → 如实降级（available=false + 原因）
     llm = kernel.capability(1, "default", "core_llm", "status", {})

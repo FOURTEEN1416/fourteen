@@ -74,7 +74,10 @@ def test_get_modules_returns_four_compilable_patterns() -> None:
             body = resp.json()
 
             items = body["items"]
-            assert {item["id"] for item in items} == EXPECTED_IDS
+            assert {item["id"] for item in items} >= EXPECTED_IDS
+            # 旧 5 条必须有完整字段；v2 插件（config/plugins）可追加但不影响旧契约
+            old_items = [item for item in items if item["id"] in EXPECTED_IDS]
+            assert len(old_items) == len(EXPECTED_IDS)
 
             for item in items:
                 assert item["name"].strip()

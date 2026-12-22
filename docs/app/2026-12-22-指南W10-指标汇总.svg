@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="220" viewBox="0 0 640 220">
+<rect width="640" height="220" fill="#fbf8f1"/>
+<text x="20" y="22" font-family="sans-serif" font-size="14" fill="#3b2f2a">指南 W10 指标汇总</text>
+<text x="20" y="52" font-family="sans-serif" font-size="12" fill="#3b2f2a">tool</text>
+<rect x="120" y="30" width="400" height="34" fill="#e8e0d4" rx="4"/>
+<rect x="120" y="30" width="200.0" height="34" fill="#c97b5a" rx="4"/>
+<text x="328.0" y="52" font-family="sans-serif" font-size="12" fill="#3b2f2a">50.0%</text>
+<text x="20" y="108" font-family="sans-serif" font-size="12" fill="#3b2f2a">multi_step</text>
+<rect x="120" y="86" width="400" height="34" fill="#e8e0d4" rx="4"/>
+<text x="130" y="108" font-family="sans-serif" font-size="12" fill="#8a7d74">无样本</text>
+<text x="20" y="164" font-family="sans-serif" font-size="12" fill="#3b2f2a">deeplink</text>
+<rect x="120" y="142" width="400" height="34" fill="#e8e0d4" rx="4"/>
+<text x="130" y="164" font-family="sans-serif" font-size="12" fill="#8a7d74">无样本</text>
+</svg>

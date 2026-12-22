@@ -38,7 +38,9 @@ def _sub_routers() -> list[tuple[str, object]]:
         routes_groups,
         routes_identity,
         routes_insight_v18,
+        routes_integration,
         routes_knowledge,
+        routes_market,
         routes_me,
         routes_media,
         routes_memories,
@@ -46,6 +48,7 @@ def _sub_routers() -> list[tuple[str, object]]:
         routes_moments,
         routes_notice_v18,
         routes_plugin_kernel,
+        routes_plugins,
         routes_portal,
         routes_presence,
         routes_relationship,
@@ -85,7 +88,10 @@ def _sub_routers() -> list[tuple[str, object]]:
         ("portal", routes_portal.router),
         ("agent_v2", routes_agent_v2.router),
         ("device", routes_device.router),
+        ("plugins", routes_plugins.router),
         ("plugin_kernel", routes_plugin_kernel.router),
+        ("market", routes_market.router),
+        ("integration", routes_integration.router),
     ]
 
 
@@ -93,6 +99,14 @@ def install_app_v1(app: FastAPI) -> None:
     for name, router in _sub_routers():
         app.include_router(router, prefix=API_PREFIX)
         logger.info("App BFF 已挂载 /%s", name)
+
+    # 跨端 ticket 兑换/回写的根路径入口（指南 §9.3：/api/integration/*）
+    from api.app_v1 import routes_integration as _integration_routes
+
+    root_router = getattr(_integration_routes, "root_router", None)
+    if root_router is not None:
+        app.include_router(root_router, prefix="/api")
+        logger.info("Integration 根路径入口已挂载 /api/integration/*")
 
     @app.exception_handler(AppError)
     async def _app_error_handler(request: Request, exc: AppError) -> JSONResponse:

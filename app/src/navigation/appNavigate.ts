@@ -50,6 +50,11 @@ export function resolveRoute(path: string): Resolved | null {
   if (parts[0] === 'me' && parts[1] === 'diary') return { name: 'MeDiary' };
   if (parts[0] === 'world' && parts[1] === 'storyline') return { name: 'WorldStoryline' };
   if (parts[0] === 'world' && parts[1] === 'bible') return { name: 'WorldBible' };
+  if (parts[0] === 'market') {
+    const qIndex = path.indexOf('?');
+    const q = qIndex >= 0 ? path.slice(qIndex + 1) : undefined;
+    return { name: 'Market', params: q ? { q: decodeURIComponent(q) } : undefined };
+  }
   if (parts[0] === 'search') return { name: 'Search' };
   if (parts[0] === 'favorites') return { name: 'Favorites' };
   if (parts[0] === 'moments') return { name: 'Moments' };

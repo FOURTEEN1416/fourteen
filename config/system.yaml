@@ -216,3 +216,27 @@ fusion:
     detect_frequency: 3
     inject_persona: true
     non_blocking: true
+
+# ── 跨端集成（ticket / 深链 / 兜底）──
+# 票据一次性绑定 user_id 与来源会话；深链 scheme 与 WebView 兜底默认值。
+integration:
+  ticket:
+    ttl_seconds: 600
+  deep_link:
+    scheme: "aiy_test"
+  webview_fallback: false
+
+# ── 运行时路由（重任务委派后端）──
+# DSH 端侧引擎 / 云端备援当前占位关闭；学术 sidecar 为本机回环地址。
+runtime:
+  dsh:
+    embedded: false
+    endpoint: ""
+    cloud_fallback:
+      enabled: false
+      endpoint: ""
+  academic:
+    sidecar_url: "http://127.0.0.1:8790/mcp"
+    url_env: "ACADEMIC_MCP_URL"
+  route:
+    default: "native"

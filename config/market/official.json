@@ -1,0 +1,188 @@
+{
+  "schema": "aiy.market/1",
+  "items": [
+    {
+      "id": "aiy_test_app",
+      "kind": "app_link",
+      "title": {"zh": "通用测试应用"},
+      "summary": {"zh": "通用深链测试条目，不代表真实第三方 App，用于验证拉起链路"},
+      "icon": "",
+      "author": "爱语内置",
+      "homepage": "",
+      "repository": {"url": "", "directory": ""},
+      "version": "1.0.0",
+      "license": "internal",
+      "install": {
+        "type": "deep_link",
+        "scheme": "aiy_test",
+        "host": "open",
+        "package": "com.aiy.testapp"
+      },
+      "permissions": ["linking"],
+      "expose": {
+        "tools": ["open_test_link", "send_test_payload", "read_test_result"],
+        "mcp_servers": []
+      }
+    },
+    {
+      "id": "academic_workflow_pack",
+      "kind": "skill",
+      "title": {"zh": "学术工作流技能包"},
+      "summary": {"zh": "论文 / 综述 / 数模 / 开题等学术流程技能集合，内置 config/skills/academic"},
+      "icon": "",
+      "author": "爱语内置",
+      "homepage": "",
+      "repository": {"url": "", "directory": "config/skills/academic"},
+      "version": "1.0.0",
+      "license": "internal",
+      "install": {
+        "type": "builtin",
+        "entry": "skills/academic"
+      },
+      "permissions": [],
+      "expose": {
+        "tools": [
+          "academic_boot",
+          "academic_probe",
+          "academic_start",
+          "academic_next",
+          "academic_session_run",
+          "academic_skill_read",
+          "academic_audit",
+          "academic_status"
+        ],
+        "mcp_servers": []
+      }
+    },
+    {
+      "id": "persona_academic_mentor",
+      "kind": "persona_pack",
+      "title": {"zh": "学术导师"},
+      "summary": {"zh": "学术流程陪伴角色：论文、综述、数模与开题，默认挂学术技能包与 Bohrium"},
+      "icon": "",
+      "author": "爱语内置",
+      "homepage": "",
+      "repository": {"url": "", "directory": ""},
+      "version": "1.0.0",
+      "license": "internal",
+      "install": {
+        "type": "persona_card",
+        "card": "personas/academic_mentor.png",
+        "default_plugins": ["academic_workflow_pack", "bohrium_mcp"]
+      },
+      "permissions": [],
+      "expose": {"tools": [], "mcp_servers": []}
+    },
+    {
+      "id": "persona_study_reminder",
+      "kind": "persona_pack",
+      "title": {"zh": "学习提醒"},
+      "summary": {"zh": "学习监督角色：课表、作业截止与考试提醒，默认挂学习通 MCP 与提醒工具"},
+      "icon": "",
+      "author": "爱语内置",
+      "homepage": "",
+      "repository": {"url": "", "directory": ""},
+      "version": "1.0.0",
+      "license": "internal",
+      "install": {
+        "type": "persona_card",
+        "card": "personas/study_reminder.png",
+        "default_plugins": ["xuexitong_mcp", "reminder"]
+      },
+      "permissions": [],
+      "expose": {"tools": [], "mcp_servers": []}
+    },
+    {
+      "id": "persona_companion",
+      "kind": "persona_pack",
+      "title": {"zh": "通用搭子"},
+      "summary": {"zh": "日常聊天陪伴角色，不预置外部服务"},
+      "icon": "",
+      "author": "爱语内置",
+      "homepage": "",
+      "repository": {"url": "", "directory": ""},
+      "version": "1.0.0",
+      "license": "internal",
+      "install": {
+        "type": "persona_card",
+        "card": "personas/companion.png",
+        "default_plugins": []
+      },
+      "permissions": [],
+      "expose": {"tools": [], "mcp_servers": []}
+    },
+    {
+      "id": "xuexitong_mcp",
+      "kind": "mcp",
+      "title": {"zh": "学习通 MCP"},
+      "summary": {"zh": "只读接入：课表 ICS、作业截止看板、考试、章节进度、通知；不做代签代学"},
+      "icon": "",
+      "author": "社区",
+      "homepage": "",
+      "repository": {"url": "", "directory": ""},
+      "version": "1.0.0",
+      "license": "MIT",
+      "install": {
+        "type": "http_mcp",
+        "url": "https://example.com/xuexitong/mcp",
+        "transport": "streamable-http",
+        "headers": {}
+      },
+      "permissions": [],
+      "expose": {
+        "tools": [
+          "list_courses",
+          "homework_deadlines",
+          "exam_schedule",
+          "chapter_progress",
+          "notices"
+        ],
+        "mcp_servers": ["xuexitong"]
+      }
+    },
+    {
+      "id": "bohrium_mcp",
+      "kind": "mcp",
+      "title": {"zh": "Bohrium MCP"},
+      "summary": {"zh": "论文 / 专利检索、PDF 结构化解析与知识库接入，凭据走本地配置"},
+      "icon": "",
+      "author": "社区",
+      "homepage": "",
+      "repository": {"url": "", "directory": ""},
+      "version": "1.0.0",
+      "license": "MIT",
+      "install": {
+        "type": "http_mcp",
+        "url": "https://example.com/bohrium/mcp",
+        "transport": "streamable-http",
+        "headers": {}
+      },
+      "permissions": [],
+      "expose": {
+        "tools": ["search_papers", "parse_pdf"],
+        "mcp_servers": ["bohrium"]
+      }
+    },
+    {
+      "id": "arxiv_skill",
+      "kind": "skill",
+      "title": {"zh": "arXiv 检索技能"},
+      "summary": {"zh": "arXiv 文献检索与综述要点提炼"},
+      "icon": "",
+      "author": "社区",
+      "homepage": "",
+      "repository": {"url": "", "directory": ""},
+      "version": "1.0.0",
+      "license": "CC-BY-NC-4.0",
+      "install": {
+        "type": "skill_zip",
+        "entry": "arxiv-literature-search"
+      },
+      "permissions": [],
+      "expose": {
+        "tools": ["arxiv_search", "literature_summary"],
+        "mcp_servers": []
+      }
+    }
+  ]
+}

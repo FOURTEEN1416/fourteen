@@ -14,6 +14,8 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint
 import expo.modules.ApplicationLifecycleDispatcher
 import expo.modules.ExpoReactHostFactory
 
+import com.fourteen.aigirlfriend.dsh.DshEnginePackage
+
 class MainApplication : Application(), ReactApplication {
 
   override val reactHost: ReactHost by lazy {
@@ -26,6 +28,7 @@ class MainApplication : Application(), ReactApplication {
           add(PetOverlayPackage())
           add(AgfDeviceBridgePackage())
           add(AgfDeviceContextPackage())
+          add(DshEnginePackage())
         }
     )
   }

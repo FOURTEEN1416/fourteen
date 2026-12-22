@@ -1,0 +1,35 @@
+{
+  "schema": "aiy.plugin/2",
+  "id": "arxiv_skill",
+  "kind": "skill",
+  "name": "arXiv 文献检索技能",
+  "title": {
+    "zh": "arXiv 检索",
+    "en": "arXiv Search"
+  },
+  "description": {
+    "zh": "预印本文献检索与综述线索整理；技能包入口占位，离线可用时先读本地学术技能条目，不联网拉取大包。",
+    "en": "Preprint search and survey lead gathering; skill entry placeholder, offline-first, no large network download."
+  },
+  "icon": "assets/icons/arxiv.png",
+  "author": "本地",
+  "version": "1.0.0",
+  "license": "开放规范",
+  "permissions": ["access_network"],
+  "install": {
+    "type": "skill_zip"
+  },
+  "expose": {
+    "skills": ["arxiv-search"]
+  },
+  "config": {
+    "source": {
+      "type": "git",
+      "url": "",
+      "ref": ""
+    },
+    "entry": "skills/arxiv-search",
+    "offline": true,
+    "notes": "占位条目：上游 git/zip 地址留空；未配置前不触发联网下载，失败按离线降级处理。"
+  }
+}

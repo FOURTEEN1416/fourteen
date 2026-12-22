@@ -15,6 +15,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -34,10 +35,12 @@ import type { SourceRef, VoiceSegment } from '../../shared/contracts';
 import type { ChatMessage } from './model';
 import { bodyText, isRecalled, isTextFile, stickerSource } from './model';
 import { queueStatusLabel } from './offlineSendState';
+import { AppLinkCard, AppLinkTransition, parseAppLinkCard } from '../chat/AppLinkCard';
+import { executeClientTool } from '../chat/agentClientTools';
 import { ME_AVATAR } from '../../lib/meAvatar';
 import { PortraitAvatar } from './PortraitAvatar';
 import { useTheme } from '../../theme/ThemeProvider';
-import { cover, radius, space } from '../../theme/tokens';
+import { cover, radius, serifFamily, space } from '../../theme/tokens';
 import { PaperBackdrop } from '../../components/PaperBackdrop';
 
 interface MediaSource {
@@ -110,6 +113,8 @@ function MessageBubbleImpl({
     loading: boolean;
     error: string | null;
   } | null>(null);
+  const [transitionVisible, setTransitionVisible] = useState(false);
+  const [fallback, setFallback] = useState<{ label: string; fallback_url?: string } | null>(null);
   const playerRef = useRef<AudioPlayer | null>(null);
 
   /** 拉取文本类文件正文；非文本 / 无 mediaId 不动作；加载失败给轻提示，不崩溃。 */
@@ -595,6 +600,7 @@ function MessageBubbleImpl({
       {bubbles.map((part, i) => {
         const last = i === lastIndex;
         const streaming = msg.streaming && last;
+        const parsed = parseAppLinkCard(part);
         return (
           <View
             key={`${msg.key}-b-${i}`}
@@ -611,6 +617,31 @@ function MessageBubbleImpl({
 
             <View style={[styles.bubbleCol, { alignItems: mine ? 'flex-end' : 'flex-start' }]}>
               {i === 0 ? renderQuote() : null}
+              {parsed ? (
+                <AppLinkCard
+                  payload={parsed}
+                  onPress={() => {
+                    setTransitionVisible(true);
+                    void executeClientTool('open_app_link', {
+                      scheme: parsed.scheme,
+                      payload: parsed.payload,
+                      label: parsed.label,
+                    }).then((res) => {
+                      if (!res.ok && res.error === 'TARGET_APP_MISSING') {
+                        const result =
+                          res.result && typeof res.result === 'object'
+                            ? (res.result as Record<string, unknown>)
+                            : {};
+                        const fallbackUrl =
+                          typeof result.fallback_url === 'string' && result.fallback_url
+                            ? result.fallback_url
+                            : undefined;
+                        setFallback({ label: parsed.label, fallback_url: fallbackUrl });
+                      }
+                    });
+                  }}
+                />
+              ) : (
               <Pressable
                 onLongPress={() => onLongPress(msg)}
                 onPress={() => {
@@ -669,6 +700,7 @@ function MessageBubbleImpl({
                   ) : null}
                 </View>
               </Pressable>
+              )}
               {renderSelectBadge()}
 
               {last ? (
@@ -744,6 +776,40 @@ function MessageBubbleImpl({
       ) : null}
       {videoMediaId ? (
         <VideoPlayerModal mediaId={videoMediaId} onClose={() => setVideoMediaId(null)} />
+      ) : null}
+
+      <AppLinkTransition visible={transitionVisible} onDone={() => setTransitionVisible(false)} />
+      {fallback ? (
+        <Modal visible transparent animationType="fade" onRequestClose={() => setFallback(null)}>
+          <Pressable style={styles.fallbackOverlay} onPress={() => setFallback(null)}>
+            <View
+              style={[styles.fallbackPanel, { backgroundColor: theme.surfaceRaised, borderColor: theme.line }]}
+            >
+              <Ionicons name="alert-circle-outline" size={26} color={theme.danger} />
+              <Text style={[type.body, styles.fallbackTitle, { color: theme.text }]}>未安装对应应用</Text>
+              <Text style={[type.meta, styles.fallbackHint, { color: theme.text2 }]}>
+                「{fallback.label}」暂时无法打开。WebView 兜底默认关闭，可通过下载链接安装。
+              </Text>
+              {fallback.fallback_url ? (
+                <Pressable
+                  onPress={() => void Linking.openURL(fallback.fallback_url!).catch(() => undefined)}
+                  accessibilityRole="link"
+                >
+                  <Text style={[type.meta, styles.fallbackLink, { color: theme.accent }]}>
+                    {fallback.fallback_url}
+                  </Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                onPress={() => setFallback(null)}
+                accessibilityRole="button"
+                style={[styles.fallbackClose, { borderColor: theme.line }]}
+              >
+                <Text style={[type.meta, { color: theme.text2 }]}>关闭</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Modal>
       ) : null}
     </View>
   );
@@ -1178,6 +1244,26 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  fallbackOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center', padding: space.lg },
+  fallbackPanel: {
+    width: '86%',
+    maxWidth: 320,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: space.lg,
+    gap: space.sm,
+    alignItems: 'center',
+  },
+  fallbackTitle: { fontSize: 16, fontWeight: '600', fontFamily: serifFamily },
+  fallbackHint: { fontSize: 12.5, lineHeight: 18, textAlign: 'center' },
+  fallbackLink: { fontSize: 12, textDecorationLine: 'underline' },
+  fallbackClose: {
+    marginTop: space.sm,
+    paddingVertical: 9,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.button,
     borderWidth: StyleSheet.hairlineWidth,
   },
 });

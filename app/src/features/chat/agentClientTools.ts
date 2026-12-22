@@ -8,8 +8,9 @@
  * 纯函数部分（参数归一化、页面标识映射）可脱离 RN 单测。
  */
 
-import { Alert, Share } from 'react-native';
+import { Alert, Linking, Share } from 'react-native';
 
+import { createIntegrationTicket } from '../../api/integrationApi';
 import {
   deviceBack,
   deviceDumpScreen,
@@ -18,6 +19,7 @@ import {
   deviceTap,
 } from '../../lib/deviceBridgeNative';
 import { navigateApp } from '../../navigation/appNavigate';
+import { recordRecentApp } from '../market/recentApps';
 
 export interface ClientToolResult {
   ok: boolean;
@@ -63,6 +65,34 @@ function boolResult(ok: boolean, action: string): ClientToolResult {
 export function resolvePagePath(raw: string): string | null {
   const key = raw.trim().toLowerCase();
   return PAGE_MAP[key] ?? PAGE_MAP[raw.trim()] ?? null;
+}
+
+/**
+ * 拼接深链 URI（纯函数，不触网、不拉起应用）。
+ *  - 直接给 `uri` / `launch_uri` 时原样使用；
+ *  - 否则按 `scheme://host` 拼，附 problem / ticket / `src=aiy` 查询参数。
+ */
+export function buildAppLinkUri(args: Record<string, unknown>): string {
+  const direct = argString(args, 'uri') || argString(args, 'launch_uri');
+  if (direct) return direct;
+  const scheme = argString(args, 'scheme');
+  if (!scheme) return '';
+  const host = argString(args, 'host') || 'open';
+  const problem = argString(args, 'problem_id') || argString(args, 'payload');
+  const ticket = argString(args, 'ticket');
+  const query: string[] = [];
+  if (problem) query.push(`problem=${encodeURIComponent(problem)}`);
+  if (ticket) query.push(`ticket=${encodeURIComponent(ticket)}`);
+  query.push('src=aiy');
+  return `${scheme}://${host}?${query.join('&')}`;
+}
+
+/**
+ * 深链拉起失败的错误分类：统一映射为结构化 `TARGET_APP_MISSING`
+ * （目标应用未安装 / 不可唤起）。
+ */
+export function classifyLinkOpenError(_err: unknown): string {
+  return 'TARGET_APP_MISSING';
 }
 
 /**
@@ -123,6 +153,64 @@ export async function executeClientTool(
           result: { hint: '分享未完成' },
         };
       }
+    }
+    case 'open_app_link':
+    case 'openAppLink': {
+      let uri = buildAppLinkUri(args);
+      if (!uri) {
+        return { ok: false, error: 'missing_uri', result: { hint: '缺少可打开的链接' } };
+      }
+
+      // 入参带 problem 且未直接给 uri：向后端签 ticket，launch_uri 由后端拼好。
+      const directUri = argString(args, 'uri') || argString(args, 'launch_uri');
+      if (!directUri && argString(args, 'problem_id')) {
+        try {
+          const ticket = await createIntegrationTicket({
+            problem_id: argString(args, 'problem_id'),
+            src_session: argString(args, 'src_session') || undefined,
+            ttl_sec: argNumber(args, 'ttl_sec', 600),
+          });
+          if (ticket.launch_uri) uri = ticket.launch_uri;
+        } catch {
+          return {
+            ok: false,
+            error: 'ticket_failed',
+            result: {
+              hint: '票据签发失败，未打开外部应用',
+              fallback_url: argString(args, 'fallback_url'),
+            },
+          };
+        }
+      }
+
+      const fallbackUrl = argString(args, 'fallback_url');
+      try {
+        await Linking.openURL(uri);
+      } catch {
+        return {
+          ok: false,
+          error: classifyLinkOpenError(null),
+          result: {
+            uri,
+            fallback_url: fallbackUrl,
+            hint: '未安装对应应用，可通过下载链接安装',
+            // WebView 兜底默认关闭，仅留开关位与提示；不在客户端内置 WebView。
+            webview_fallback_enabled: false,
+          },
+        };
+      }
+
+      const scheme = argString(args, 'scheme');
+      const appId = argString(args, 'id') || `${scheme}:${argString(args, 'payload')}` || uri;
+      const label = argString(args, 'label') || scheme || '外部应用';
+      void recordRecentApp({
+        id: appId,
+        title: label,
+        kind: argString(args, 'kind') || 'app_link',
+        launch_uri: uri,
+      }).catch(() => undefined);
+
+      return { ok: true, result: { uri, opened: true } };
     }
     default:
       return { ok: false, error: 'unknown_tool', result: { name } };

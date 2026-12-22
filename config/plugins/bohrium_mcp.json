@@ -1,0 +1,45 @@
+{
+  "schema": "aiy.plugin/2",
+  "id": "bohrium_mcp",
+  "kind": "mcp",
+  "name": "Bohrium 论文与知识库",
+  "title": {
+    "zh": "Bohrium",
+    "en": "Bohrium"
+  },
+  "description": {
+    "zh": "论文 / 专利检索、PDF 结构化解析与知识库查询；ACCESS_KEY 走环境变量或本地凭据文件。",
+    "en": "Paper/patent search, structured PDF parsing and knowledge base via Bohrium MCP; ACCESS_KEY from env or local credentials file."
+  },
+  "icon": "assets/icons/bohrium.png",
+  "author": "本地",
+  "version": "1.0.0",
+  "license": "以平台声明为准",
+  "permissions": [],
+  "install": {
+    "type": "http_mcp"
+  },
+  "expose": {
+    "mcp_servers": ["bohrium"],
+    "tools": [
+      "bohrium_search_papers",
+      "bohrium_search_patents",
+      "bohrium_parse_pdf",
+      "bohrium_knowledge_query"
+    ]
+  },
+  "config": {
+    "transport": "streamable-http",
+    "url": "",
+    "url_env": "BOHRIUM_MCP_URL",
+    "tools_policy": {
+      "default": "ask",
+      "auto": ["bohrium_search_papers", "bohrium_search_patents"]
+    },
+    "credentials": {
+      "env": ["BOHRIUM_ACCESS_KEY"],
+      "local_file": "config/mcp_providers.local.json",
+      "notes": "ACCESS_KEY 在 bohrium.dp.tech/settings/user 获取；只走环境变量或 gitignore 的 *.local.json。"
+    }
+  }
+}

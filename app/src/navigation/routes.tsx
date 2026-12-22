@@ -64,6 +64,7 @@ import DiagnosticsScreen from '../features/settings/DiagnosticsScreen';
 import FeedbackScreen from '../features/settings/FeedbackScreen';
 import AboutScreen from '../features/settings/AboutScreen';
 import NoticeCenterScreen from '../features/settings/NoticeCenterScreen';
+import MarketScreen from '../features/market/MarketScreen';
 import WorldScreen from '../features/world';
 import StorylineEditorScreen from '../features/world/StorylineEditorScreen';
 import WorldBibleScreen from '../features/world/WorldBibleScreen';
@@ -152,6 +153,8 @@ export type RootStackParamList = {
   WorldBible: undefined;
   // 意见反馈支持预填（从聊天信息页「投诉」进来带类别与角色上下文）
   SettingsFeedback: { kind?: string; content?: string } | undefined;
+  // /market（全屏插件与技能市场；可带初始搜索词 q）
+  Market: { q?: string } | undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -472,6 +475,11 @@ function SettingsFeedbackRoute({
   );
 }
 const SettingsAboutRoute = makeBackRoute(AboutScreen);
+
+function MarketRoute({ route, navigation }: { route: RouteProp<RootStackParamList, 'Market'>; navigation: AnyNav }) {
+  return <MarketScreen onBack={() => navigation.goBack()} initialQuery={route.params?.q} />;
+}
+
 const NoticesRoute = makeBackRoute(NoticeCenterScreen);
 const SearchRoute = makeBackRoute(GlobalSearchScreen);
 const FavoritesRoute = makeBackRoute(FavoritesScreen);
@@ -577,6 +585,7 @@ const linking: LinkingOptions<RootStackParamList> = {
       SettingsDiagnostics: 'settings/diagnostics',
       SettingsFeedback: 'settings/feedback',
       SettingsAbout: 'settings/about',
+      Market: 'market',
       WorldStoryline: 'world/storyline',
       WorldBible: 'world/bible',
       Main: {
@@ -706,6 +715,7 @@ export function Routes({ status }: { status: SessionStatus }) {
             <Stack.Screen name="SettingsDiagnostics" component={SettingsDiagnosticsRoute} />
             <Stack.Screen name="SettingsFeedback" component={SettingsFeedbackRoute} />
             <Stack.Screen name="SettingsAbout" component={SettingsAboutRoute} />
+            <Stack.Screen name="Market" component={MarketRoute} />
             <Stack.Screen name="WorldStoryline" component={WorldStorylineRoute} />
             <Stack.Screen name="WorldBible" component={WorldBibleRoute} />
           </>

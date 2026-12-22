@@ -1,0 +1,46 @@
+{
+  "schema": "aiy.plugin/2",
+  "id": "xuexitong_mcp",
+  "kind": "mcp",
+  "name": "学习通只读查询",
+  "title": {
+    "zh": "学习通",
+    "en": "Xuexitong"
+  },
+  "description": {
+    "zh": "只读对接学习通：课表（ICS）、作业截止看板、考试安排、章节进度、通知；只做读取→提醒，不代签、代学、代答。",
+    "en": "Read-only Xuexitong integration: timetable ICS, assignment deadlines, exams, chapter progress, notices. Read-and-remind only; no proxy attendance or answering."
+  },
+  "icon": "assets/icons/xuexitong.png",
+  "author": "本地",
+  "version": "1.0.0",
+  "license": "MIT",
+  "permissions": [],
+  "install": {
+    "type": "http_mcp"
+  },
+  "expose": {
+    "mcp_servers": ["xuexitong"],
+    "tools": [
+      "xuexitong_timetable",
+      "xuexitong_deadlines",
+      "xuexitong_exams",
+      "xuexitong_progress",
+      "xuexitong_notices"
+    ]
+  },
+  "config": {
+    "transport": "streamable-http",
+    "url": "",
+    "url_env": "XUEXITONG_MCP_URL",
+    "tools_policy": {
+      "default": "ask",
+      "auto": ["xuexitong_timetable", "xuexitong_deadlines", "xuexitong_exams", "xuexitong_progress", "xuexitong_notices"]
+    },
+    "credentials": {
+      "env": ["XUEXITONG_USERNAME", "XUEXITONG_PASSWORD"],
+      "local_file": "config/mcp_providers.local.json",
+      "notes": "凭据只走环境变量或 gitignore 的 *.local.json；tracked 配置不写真实账号密码。"
+    }
+  }
+}

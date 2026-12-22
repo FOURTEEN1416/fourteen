@@ -11,6 +11,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
+  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -40,7 +41,10 @@ import { radius, rowH, serifFamily, space } from '../../theme/tokens';
 import { ActionSheet, type SheetAction } from './ActionSheet';
 import { PlusMenu } from './PlusMenu';
 import { PortraitAvatar } from './PortraitAvatar';
+import MessagesTray from './MessagesTray';
+import { revealTrayForOffset } from './tray';
 import { buildPlusMenuItems, type PlusMenuItem } from './plusMenuConfig';
+import { loadRecentApps, recordRecentApp, type RecentApp } from '../market/recentApps';
 
 /** 列表行视图模型（单聊 / 多人归一）。 */
 interface Row {
@@ -77,10 +81,11 @@ export default function MessagesScreen() {
   );
 
   const [query, setQuery] = useState('');
-  const [refreshing, setRefreshing] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [trayOpen, setTrayOpen] = useState(false);
+  const [recent, setRecent] = useState<RecentApp[]>([]);
 
   // 会话偏好：置顶 / 免打扰 / 删除。落 expo-sqlite（Web 落 localStorage），重启后仍然生效。
   const [prefs, setPrefs] = useState<PrefsMap>({});
@@ -90,6 +95,17 @@ export default function MessagesScreen() {
     let alive = true;
     void loadPrefs().then((loaded) => {
       if (alive) setPrefs(loaded);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // 最近使用的小程序：本地记录，重启后仍在；托盘展开时刷新一次。
+  useEffect(() => {
+    let alive = true;
+    void loadRecentApps().then((loaded) => {
+      if (alive) setRecent(loaded);
     });
     return () => {
       alive = false;
@@ -107,6 +123,37 @@ export default function MessagesScreen() {
     setToast(message);
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 1600);
+  };
+
+  const openTray = useCallback(() => setTrayOpen(true), []);
+  const closeTray = useCallback(() => setTrayOpen(false), []);
+
+  /** 托盘点按最近使用条目：直接深链（显式操作，无二次确认）；成功后更新最近使用记录。 */
+  const launchRecent = async (app: RecentApp) => {
+    if (!app.launch_uri) {
+      showToast('这个条目还没有可打开的链接');
+      return;
+    }
+    try {
+      await Linking.openURL(app.launch_uri);
+    } catch {
+      showToast('未安装对应应用');
+      return;
+    }
+    setRecent(
+      await recordRecentApp({
+        id: app.id,
+        title: app.title,
+        kind: app.kind,
+        icon: app.icon,
+        launch_uri: app.launch_uri,
+      }),
+    );
+  };
+
+  const openMarket = (q: string) => {
+    closeTray();
+    go(q ? `/market?${encodeURIComponent(q)}` : '/market');
   };
 
   /** 统一走适配器；未注册路径不再静默失败。 */
@@ -132,12 +179,9 @@ export default function MessagesScreen() {
   };
 
   const onRefresh = async () => {
-    setRefreshing(true);
-    try {
-      await refresh();
-    } finally {
-      setRefreshing(false);
-    }
+    // 错误态重试入口；托盘下拉只展开托盘，不发网络刷新。
+    await refresh();
+    setRecent(await loadRecentApps());
   };
 
   const characterById = useMemo(() => {
@@ -371,17 +415,32 @@ export default function MessagesScreen() {
       <View style={styles.root}>
         {header}
         {searchBox}
+        {trayOpen ? (
+          <MessagesTray
+            query={query}
+            onQueryChange={setQuery}
+            recent={recent}
+            onLaunch={(app) => void launchRecent(app)}
+            onOpenMarket={openMarket}
+            onClose={closeTray}
+          />
+        ) : null}
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={styles.scrollBody}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={(e) => {
+            if (revealTrayForOffset(e.nativeEvent.contentOffset.y)) openTray();
+          }}
           refreshControl={
             <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => void onRefresh()}
-              colors={[theme.accent]}
-              tintColor={theme.accent}
+              refreshing={trayOpen}
+              onRefresh={openTray}
+              colors={['transparent']}
+              progressBackgroundColor="transparent"
+              tintColor="transparent"
             />
           }
         >

@@ -1,0 +1,48 @@
+{
+  "schema": "aiy.plugin/2",
+  "id": "academic_mcp",
+  "kind": "mcp",
+  "name": "学术工作流 sidecar",
+  "title": {
+    "zh": "学术工作流",
+    "en": "Academic Workflow"
+  },
+  "description": {
+    "zh": "论文 / 综述 / 数模竞赛 / 课程材料等学术流程的执行后端：薄 MCP 8 工具，检索→建模→写作→自评→审稿→审计全程留痕。",
+    "en": "Academic workflow backend (paper writing, literature review, mathematical modeling, course materials) via a thin 8-tool MCP sidecar."
+  },
+  "icon": "assets/icons/academic.png",
+  "author": "本地",
+  "homepage": "",
+  "repository": { "url": "", "directory": "academic-toolkit/mcp_server" },
+  "version": "1.0.0",
+  "license": "CC-BY-NC-4.0",
+  "permissions": [],
+  "install": {
+    "type": "http_mcp"
+  },
+  "expose": {
+    "mcp_servers": ["academic"],
+    "tools": [
+      "academic_boot",
+      "academic_probe",
+      "academic_start",
+      "academic_next",
+      "academic_session_run",
+      "academic_skill_read",
+      "academic_audit",
+      "academic_status"
+    ]
+  },
+  "inject": ["tools"],
+  "config": {
+    "transport": "streamable-http",
+    "url": "http://127.0.0.1:8790/mcp",
+    "url_env": "ACADEMIC_MCP_URL",
+    "tools_policy": {
+      "default": "ask",
+      "auto": ["academic_status", "academic_probe", "academic_boot", "academic_skill_read"]
+    },
+    "notes": "本地回环 sidecar；端口/超时由 ACADEMIC_MCP_PORT / ACADEMIC_MCP_TIMEOUT_MS 覆盖。产物留云主机工作区，回传摘要与相对路径。"
+  }
+}

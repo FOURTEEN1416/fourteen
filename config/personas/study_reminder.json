@@ -1,0 +1,26 @@
+{
+  "schema": "aiy.plugin/2",
+  "id": "study_reminder",
+  "kind": "persona_pack",
+  "name": "学习提醒",
+  "title": {
+    "zh": "学习搭子",
+    "en": "Study Reminder"
+  },
+  "description": {
+    "zh": "课表 / 作业截止 / 考试进度的提醒角色：默认挂载学习通只读查询与提醒工具，到点主动消息。",
+    "en": "Study buddy persona for timetable, deadlines and exam progress; defaults to read-only Xuexitong MCP and the reminder tool."
+  },
+  "version": "1.0.0",
+  "permissions": ["notifications"],
+  "card": {
+    "character_id": "study_reminder",
+    "path": "config/characters/study_reminder.json"
+  },
+  "default_plugins": ["xuexitong_mcp", "reminder"],
+  "default_policy": {
+    "tools_policy": "ask",
+    "permissions": ["notifications"],
+    "notes": "只读课表 / 截止查询可自动放行；写提醒需用户确认后落库。"
+  }
+}

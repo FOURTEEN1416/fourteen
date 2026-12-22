@@ -1,0 +1,48 @@
+{
+  "schema": "aiy.plugin/2",
+  "id": "dsh_engine",
+  "kind": "runtime",
+  "name": "DSH 端侧引擎",
+  "title": {
+    "zh": "DSH 引擎",
+    "en": "DSH Engine"
+  },
+  "description": {
+    "zh": "端侧 DSH 运行时宿主：设备操控、文件管理、自动化与插件执行的本地执行后端。引擎 loopback 127.0.0.1:3080，事件经 /aiy/events 订阅。",
+    "en": "On-device DSH runtime host: local execution backend for device control, file management, automation and plugin runs. Engine listens on loopback 127.0.0.1:3080; events via /aiy/events."
+  },
+  "icon": "",
+  "author": "本地",
+  "homepage": "",
+  "repository": {
+    "url": "https://github.com/ccch1mneyyy/dsh-go",
+    "directory": "third_party/dsh-go"
+  },
+  "version": "0.1.0",
+  "license": "AGPL-3.0",
+  "embedded": true,
+  "mode": "device",
+  "target": "dsh",
+  "endpoint": "http://127.0.0.1:3080",
+  "trusted_host": "127.0.0.1",
+  "auth": {
+    "scheme": "token",
+    "env": "DSH_ENGINE_TOKEN"
+  },
+  "cloud_fallback": {
+    "enabled": false,
+    "endpoint": ""
+  },
+  "permissions": [
+    "device_control",
+    "filesystem",
+    "shell"
+  ],
+  "config": {
+    "endpoint_env": "DSH_ENGINE_URL",
+    "endpoint_env_alt": "AGF_DSH_ENGINE_URL",
+    "token_env": "DSH_ENGINE_TOKEN",
+    "timeout_ms": 5000,
+    "notes": "本地回环引擎；端点/超时由 DSH_ENGINE_URL / DSH_ENGINE_TIMEOUT_MS 覆盖。未随 APK 分发 rootfs 前，状态为 failed/未就绪，不伪装 ready。"
+  }
+}

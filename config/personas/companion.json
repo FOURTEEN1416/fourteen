@@ -1,0 +1,25 @@
+{
+  "schema": "aiy.plugin/2",
+  "id": "companion",
+  "kind": "persona_pack",
+  "name": "通用搭子",
+  "title": {
+    "zh": "通用搭子",
+    "en": "Companion"
+  },
+  "description": {
+    "zh": "无特定任务的陪伴角色：闲聊、倾听、日常陪伴；不预置外部插件。",
+    "en": "General companion persona for casual chat and listening; no external plugins preinstalled."
+  },
+  "version": "1.0.0",
+  "permissions": [],
+  "card": {
+    "character_id": "companion",
+    "path": "config/characters/companion.json"
+  },
+  "default_plugins": [],
+  "default_policy": {
+    "tools_policy": "ask",
+    "permissions": []
+  }
+}

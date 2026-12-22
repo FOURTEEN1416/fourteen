@@ -1,0 +1,26 @@
+{
+  "schema": "aiy.plugin/2",
+  "id": "academic_mentor",
+  "kind": "persona_pack",
+  "name": "学术导师",
+  "title": {
+    "zh": "学术导师",
+    "en": "Academic Mentor"
+  },
+  "description": {
+    "zh": "论文 / 综述 / 数模 / 课程材料的指导角色：默认挂载学术工作流 sidecar 与 Bohrium 检索。",
+    "en": "Mentor persona for papers, reviews, modeling contests and course materials; defaults to the academic workflow sidecar and Bohrium search."
+  },
+  "version": "1.0.0",
+  "permissions": [],
+  "card": {
+    "character_id": "academic_mentor",
+    "path": "config/characters/academic_mentor.json"
+  },
+  "default_plugins": ["academic_mcp", "bohrium_mcp"],
+  "default_policy": {
+    "tools_policy": "ask",
+    "permissions": [],
+    "notes": "只读检索类可自动放行；推进工作流 / 执行命令类默认需用户确认。"
+  }
+}

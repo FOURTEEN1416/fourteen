@@ -44,4 +44,6 @@ rootProject.name = '唯一的你'
 expoAutolinking.useExpoVersionCatalog()
 
 include ':app'
+include ':dsh-engine'
+project(':dsh-engine').projectDir = new File(rootDir, '../../android/dsh-engine')
 includeBuild(expoAutolinking.reactNativeGradlePlugin)

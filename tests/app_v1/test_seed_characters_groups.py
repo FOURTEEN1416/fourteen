@@ -154,7 +154,11 @@ async def test_seed_characters_listed(client: httpx.AsyncClient) -> None:
     assert r.status_code == 200, r.text
     body = r.json()
     ids = [c["id"] for c in body]
-    assert ids == ["default", "alan", "xiaoman"]
+    # 历史班底 + W9 默认三角色（学术导师 / 学习提醒 / 通用搭子）均应可见。
+    assert set(ids) >= {
+        "default", "alan", "xiaoman",
+        "academic_mentor", "study_reminder", "companion",
+    }
 
     by_id = {c["id"]: c for c in body}
     alan = by_id["alan"]
@@ -251,7 +255,10 @@ async def test_bootstrap_exposes_seed_characters_and_groups(client: httpx.AsyncC
     body = r.json()
 
     char_ids = [c["id"] for c in body["characters"]]
-    assert char_ids == ["default", "alan", "xiaoman"]
+    assert set(char_ids) >= {
+        "default", "alan", "xiaoman",
+        "academic_mentor", "study_reminder", "companion",
+    }
 
     groups = {g["name"]: g for g in body["groups"]}
     assert set(groups) == {"周五晚饭局", "图书馆搭子"}
