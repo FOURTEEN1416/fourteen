@@ -1,5 +1,18 @@
 # Code Deletion Log
 
+## [2026-12-22] 2.0.0 收尾：旧 APK / 构建临时物 / 生产测试账号 70 数据物理清理
+
+### 依据
+- 2.0.0 最终 APK 已复制到 `release/唯一的你-2.0.0.apk` 并完成 MuMu 实机验证；清理使用 `Remove-Item -LiteralPath -Force -Recurse` 与生产 SQLite `DELETE`，未进回收站。
+
+### 删除对象
+- `release/唯一的你-1.9.1.apk`（旧包，70+ MB）。
+- `C:\agfb` 临时物：`build200*.log`、`appv1_wave7.log`、`bundle.hbc`、`ui.xml`、`shots200/` 全部实机截图、`live2d_check/`、`adv191/`；构建中间物 `app\android\app\build`、`app\android\build`、`app\android\.gradle`、`app\android\.kotlin`。保留 `C:\agfb\app` 构建源码+node_modules 供后续打包。
+- 生产测试账号 70（`实机验收`）关联数据：`users.db` 的 `users`/`user_sessions`/`consent_records`/`character_achievements`/`user_active_characters`；`sqlite.db` 的 `chat_history`/`user_facts`/`reminders`/`affinity_records`/`affinity_audit`/`emotion_stage_state`/`vital_signs_state`/`memory_recycle_bin`/`daily_summaries`/`user_profile`/`fact_deletion_watermarks`/`memory_extraction_progress`/`topic_state`/`topic_meta`/`user_character_settings`/`thread_plan`/`conversation_summary_cache`；`agent_plane.db` 的 `event_ledger`；`runtime_plane.db` 的 `outbound_commands`。
+
+### 保留 / 未删
+- `release/唯一的你-2.0.0.apk`；`C:\agfb\app` 构建源码+node_modules；`.venv-verify`/`.venv-cpu`/`data`/`.env`；外部报告 `docs/app/2026-12-22-2.0.0-交付报告.md`；生产 `/opt/ai-girlfriend`（含 `rust/bin/agf-scorer`）。
+
 ## [2026-12-22] 1.9.1 收尾：旧 APK / 一次性脚本 / 构建临时物 / 探针账号与临时文件物理清理
 
 ### 依据
