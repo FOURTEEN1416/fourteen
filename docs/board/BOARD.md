@@ -28,6 +28,7 @@
 | W-plugins 插件隔离（本轮） | `wt/plugin-isolation` | `D:\Desktop\ai-girlfriend-wt-plugins` | agent_modules/registry、service_registry、routes_plugins/modules/plugin_kernel、tool_gate、plugin_kernel | 进行中 | 2026-12-23 12:45 | 专属 owner；tmp AGF_PLUGINS_DIR 测试 |
 | W-a11y 设置与无障碍（本轮） | `wt/settings-a11y` | `D:\Desktop\ai-girlfriend-wt-a11y` | `features/settings/*`、`components/*`（兼容增强）、lib/a11y.ts | 进行中 | 2026-12-23 12:45 | 专属 owner；冻结项与尺度语义不变 |
 | W-worldmem 群世界与记忆（本轮） | `wt/world-memory-wiring` | `D:\Desktop\ai-girlfriend-wt-worldmem` | routes_groups、world/service、structured_memory、llm_provider/__init__ | 进行中 | 2026-12-23 13:10 | 补群世界回写、事实归属回填、BYOK 并发探针 |
+| W-perfix 跨进程与体验（本轮） | `wt/perf-crossworker-ux` | `D:\Desktop\ai-girlfriend-wt-perfix` | routes_integration、threads/隐藏/记忆scope缓存、routes_me/identity/moments、moments前端、sse.ts、MessageList/MessageBubble a11yActions、Composer、Call屏 | 进行中 | 2026-12-23 13:30 | 跨worker票据/缓存、to_thread、SSE看门狗、触控与读屏 |
 | W1 论文/CS 实证线 | 无 | `D:\Desktop\ai-girlfriend\大创赛报名以及后期发展\论文-唯一的你十四`（非 git） | 包 P + CS 实证线 | **进行中** | 2026-09-15 | 《心理学进展》稿件 1136831 **已拒稿**（2026-09-30 通知：个案研究超收稿范围，附两条意见）；重构线按 `recon/` 09-25 台账执行（main-v2 已合稿，首发=中国科技论文在线）；CS 实验 `cs_experiment/` 待跑项见其 `STATUS.md` §2 |
 
 > 历史窗口（AX / AX-R / selftalk / W5-abc / audit / ci-fix / R3-W1~W4 / W13–W17 / W2 软著 / W3 多模态 / W4 验证）**已全部收编·卸窗·闭环**，终态记录见 `LOG.md` 同期条目。
