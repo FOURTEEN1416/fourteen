@@ -54,7 +54,10 @@ class PetOverlayService : android.app.Service() {
     private var windowManager: WindowManager? = null
     private var root: FrameLayout? = null
     private var avatar: ImageView? = null
+    private var blinkAvatar: ImageView? = null
+    private var spriteStack: FrameLayout? = null
     private var bubble: TextView? = null
+    private var bubbleGroup: android.widget.LinearLayout? = null
     private var closeBtn: TextView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var gestureDetector: GestureDetector? = null
@@ -141,27 +144,80 @@ class PetOverlayService : android.app.Service() {
             setTextColor(Color.parseColor("#2D2B27"))
             textSize = 12f
             maxLines = 2
+            maxWidth = dp(140)
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(6), dp(10), dp(6))
             background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
+                cornerRadius = dp(8).toFloat()
                 setColor(Color.parseColor("#FFFDF9"))
                 setStroke(dp(1), Color.parseColor("#E5DFD2"))
             }
             visibility = if (lastText.isBlank()) View.GONE else View.VISIBLE
             text = lastText
         }
+        val group = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        group.addView(bubbleView, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+        ))
+        // 小三角尾巴：指向头顶，与气泡底边无缝相接
+        val tail = object : View(this) {
+            private val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#FFFDF9")
+                style = android.graphics.Paint.Style.FILL
+            }
+            private val strokePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#E5DFD2")
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = dp(1).toFloat()
+            }
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                val w = width.toFloat()
+                val h = height.toFloat()
+                val path = android.graphics.Path().apply {
+                    moveTo(0f, 0f)
+                    lineTo(w, 0f)
+                    lineTo(w / 2f, h)
+                    close()
+                }
+                canvas.drawPath(path, fillPaint)
+                canvas.drawLine(0f, 0f, w / 2f, h, strokePaint)
+                canvas.drawLine(w, 0f, w / 2f, h, strokePaint)
+            }
+        }
+        group.addView(
+            tail,
+            android.widget.LinearLayout.LayoutParams(dp(12), dp(7)).apply {
+                topMargin = -dp(1)
+            },
+        )
+        group.visibility = if (lastText.isBlank()) View.GONE else View.VISIBLE
         column.addView(
-            bubbleView,
+            group,
             android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
                 android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(2) },
+            ).apply { bottomMargin = -dp(35) },
         )
         bubble = bubbleView
+        bubbleGroup = group
 
-        // 立绘 + 落影 + 关闭按钮
+        // 立绘 + 纸感光晕 + 落影 + 关闭按钮
         val spriteWrap = FrameLayout(this)
+        val haloView = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(46, 255, 253, 249))
+            }
+        }
+        spriteWrap.addView(
+            haloView,
+            FrameLayout.LayoutParams(dp(96), dp(26), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL),
+        )
         val shadowView = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -176,11 +232,27 @@ class PetOverlayService : android.app.Service() {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
-        spriteWrap.addView(
+        val stack = FrameLayout(this)
+        stack.addView(
             img,
             FrameLayout.LayoutParams(dp(112), dp(148)),
         )
+        val blinkImg = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            alpha = 0f
+        }
+        stack.addView(
+            blinkImg,
+            FrameLayout.LayoutParams(dp(112), dp(148)),
+        )
+        spriteWrap.addView(
+            stack,
+            FrameLayout.LayoutParams(dp(112), dp(148), Gravity.CENTER_HORIZONTAL),
+        )
         avatar = img
+        blinkAvatar = blinkImg
+        spriteStack = stack
 
         val close = TextView(this).apply {
             text = "×"
@@ -198,7 +270,7 @@ class PetOverlayService : android.app.Service() {
         spriteWrap.addView(
             close,
             FrameLayout.LayoutParams(dp(26), dp(26), Gravity.TOP or Gravity.END).apply {
-                topMargin = dp(10)
+                topMargin = dp(44)
                 marginEnd = 0
             },
         )
@@ -220,7 +292,7 @@ class PetOverlayService : android.app.Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
         val dm = resources.displayMetrics
-        val defaultX = dm.widthPixels - dp(124)
+        val defaultX = dm.widthPixels - dp(140)
         val defaultY = (dm.heightPixels * 0.68f).toInt()
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -244,8 +316,8 @@ class PetOverlayService : android.app.Service() {
             stopSelf()
             return
         }
-        // 呼吸 + 轻微摇摆（纯原生属性动画，低开销）
-        bobAnimator = android.animation.ObjectAnimator.ofFloat(img, "translationY", 0f, -dp(4).toFloat()).apply {
+        // 呼吸 + 轻微摇摆（作用于立绘容器，眨眼叠层与底图同步移动）
+        bobAnimator = android.animation.ObjectAnimator.ofFloat(stack, "translationY", 0f, -dp(4).toFloat()).apply {
             duration = 1800
             repeatCount = android.animation.ValueAnimator.INFINITE
             repeatMode = android.animation.ValueAnimator.REVERSE
@@ -269,21 +341,26 @@ class PetOverlayService : android.app.Service() {
         avatar?.let { iv ->
             if (baseDrawableId != 0) iv.setImageResource(baseDrawableId)
         }
+        blinkAvatar?.let { it.animate().cancel(); it.alpha = 0f }
         bubble?.let { tv ->
-            if (text.isBlank()) tv.visibility = View.GONE else {
+            if (text.isBlank()) {
+                tv.visibility = View.GONE
+                bubbleGroup?.visibility = View.GONE
+            } else {
                 tv.visibility = View.VISIBLE
+                bubbleGroup?.visibility = View.VISIBLE
                 tv.text = text
             }
         }
         // 睡觉/看书时动作更慢，开心时轻微弹一下
         bobAnimator?.let { it.duration = if (safeState == "sleep" || safeState == "read") 2800 else 1800 }
         if (safeState == "happy") {
-            avatar?.let { iv ->
-                iv.animate().scaleX(1.06f).scaleY(1.06f).setDuration(160)
-                    .withEndAction { iv.animate().scaleX(1f).scaleY(1f).setDuration(220).start() }.start()
+            spriteStack?.let { v ->
+                v.animate().scaleX(1.06f).scaleY(1.06f).setDuration(160)
+                    .withEndAction { v.animate().scaleX(1f).scaleY(1f).setDuration(220).start() }.start()
             }
         }
-        scheduleBlink()
+        scheduleBlink(first = true)
     }
 
     private fun resolveDrawable(character: String, state: String): Int {
@@ -307,17 +384,23 @@ class PetOverlayService : android.app.Service() {
         return if (id != 0) id else 0
     }
 
-    // 眨眼：随机 2–5s 闭眼 120ms，Handler 定时切帧；无 blink 帧不启动。
-    private fun scheduleBlink() {
+    // 眨眼：独立闭眼叠层与底图做 alpha 交叉淡入淡出（底图不闪透明、身体不闪烁），随机 3–4.6s 触发。
+    private fun scheduleBlink(first: Boolean = false) {
         blinkRunnable?.let { blinkHandler.removeCallbacks(it) }
-        if (blinkDrawableId == 0 || avatar == null) return
-        val delay: Long = (2000 + Random.nextInt(3000)).toLong()
+        if (blinkDrawableId == 0 || avatar == null || blinkAvatar == null) return
+        val delay: Long = if (first) 1100L else (3000 + Random.nextInt(1600)).toLong()
         val runnable = Runnable {
-            avatar?.let { iv ->
-                iv.setImageResource(blinkDrawableId)
-                blinkHandler.postDelayed({ iv.setImageResource(baseDrawableId) }, 120L)
-            }
-            scheduleBlink()
+            blinkAvatar?.let { overlay ->
+                overlay.animate().cancel()
+                overlay.setImageResource(blinkDrawableId)
+                overlay.alpha = 0f
+                overlay.animate().alpha(1f).setDuration(140).withEndAction {
+                    blinkHandler.postDelayed({
+                        overlay.animate().alpha(0f).setDuration(180).start()
+                    }, 140L)
+                    blinkHandler.postDelayed({ scheduleBlink() }, 340L)
+                }.start()
+            } ?: scheduleBlink()
         }
         blinkRunnable = runnable
         blinkHandler.postDelayed(runnable, delay)
@@ -434,7 +517,10 @@ class PetOverlayService : android.app.Service() {
         }
         root = null
         avatar = null
+        blinkAvatar = null
+        spriteStack = null
         bubble = null
+        bubbleGroup = null
         closeBtn = null
         // 通知 JS 关闭悬浮窗（事件 + 标志位双保险），回写 systemOverlay=false。
         PetOverlayModule.markClosed()

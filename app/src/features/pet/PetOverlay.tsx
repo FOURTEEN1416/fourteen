@@ -15,12 +15,11 @@
  * 映射精灵状态与台词；失败本地降级，不阻塞、不弹错误层。
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   AppState,
   Easing,
-  Image,
   Modal,
   PanResponder,
   Platform,
@@ -30,16 +29,16 @@ import {
   View,
   useWindowDimensions,
   type GestureResponderEvent,
-  type ImageSourcePropType,
   type PanResponderGestureState,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getNow, getStatus } from '../../api/appApi';
 import { light as lightHaptic } from '../../lib/haptics';
 import { useAppNavigate } from '../../navigation/appNavigate';
 import { useApp } from '../../store/appStore';
-import { hairline, motion, radius, space, touch } from '../../theme/tokens';
+import { hairline, motion, radius, shadow, space, touch } from '../../theme/tokens';
 import { useTheme } from '../../theme/ThemeProvider';
 
 import { usePetStore } from './petStore';
@@ -83,14 +82,6 @@ interface PetOverlayProps {
   preview?: boolean;
 }
 
-/** 收起态小立绘用静态 idle 单图；展开态走分层 LayeredCharacter。 */
-const IDLE_SPRITES: Record<PetCharacter, ImageSourcePropType> = {
-  shisi: require('../../../assets/pets/shisi/idle.png'),
-  alan: require('../../../assets/pets/alan/idle.png'),
-  xiaoman: require('../../../assets/pets/xiaoman/idle.png'),
-  generic: require('../../../assets/pets/generic/idle.png'),
-};
-
 const CHARACTERS: Array<{ key: PetCharacter; label: string }> = [
   { key: 'shisi', label: '十四' },
   { key: 'alan', label: '阿岚' },
@@ -100,6 +91,64 @@ const CHARACTERS: Array<{ key: PetCharacter; label: string }> = [
 
 const LINE_VISIBLE_MS = 4500;
 const PETTING_MS = 1600;
+
+type Theme = ReturnType<typeof useTheme>['theme'];
+
+interface HeartConfig {
+  leftPct: number;
+  dx: number;
+  size: number;
+}
+
+/** 摸头瞬间的小爱心：低饱和暖色图标，轻柔向上飘起后淡出；无圆点颗粒感。 */
+function PettingBurst({ theme }: { theme: Theme }) {
+  const hearts = useMemo<HeartConfig[]>(
+    () => [
+      { leftPct: 16, dx: -10, size: 13 },
+      { leftPct: 42, dx: 0, size: 16 },
+      { leftPct: 68, dx: 10, size: 13 },
+    ],
+    [],
+  );
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      {hearts.map((h, i) => (
+        <HeartDot key={i} heart={h} theme={theme} />
+      ))}
+    </View>
+  );
+}
+
+function HeartDot({ heart, theme }: { heart: HeartConfig; theme: Theme }) {
+  const t = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const anim = Animated.timing(t, {
+      toValue: 1,
+      duration: 420,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [t]);
+  const opacity = t.interpolate({ inputRange: [0, 0.65, 1], outputRange: [0, 0.75, 0] });
+  const translateY = t.interpolate({ inputRange: [0, 1], outputRange: [0, -24] });
+  const translateX = t.interpolate({ inputRange: [0, 1], outputRange: [0, heart.dx] });
+  const scale = t.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.05] });
+  return (
+    <Animated.View
+      style={{
+        position: 'absolute',
+        left: `${heart.leftPct}%`,
+        bottom: '55%',
+        opacity,
+        transform: [{ translateY }, { translateX }, { scale }],
+      }}
+    >
+      <Ionicons name="heart" size={heart.size} color={theme.her} />
+    </Animated.View>
+  );
+}
 
 export function PetOverlay({ characterId, name, onOpenChat, preview = false }: PetOverlayProps) {
   const { theme, type } = useTheme();
@@ -133,6 +182,8 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
   const [lineVisible, setLineVisible] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [petting, setPetting] = useState(false);
+  /** 最近触摸点归一化坐标 [-1,1]，驱动视线/头部朝向；松手回中。 */
+  const [look, setLook] = useState({ x: 0, y: 0 });
 
   const dragRef = useRef({
     dragging: false,
@@ -309,9 +360,14 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
       d.curX = position.x;
       d.curY = position.y;
       d.grantTs = Date.now();
+      const half = PET_SIZE / 2;
+      setLook({
+        x: Math.max(-1, Math.min(1, g.dx / half)),
+        y: Math.max(-1, Math.min(1, g.dy / half)),
+      });
       if (!reduceMotion) {
         Animated.timing(press, {
-          toValue: 0.95,
+          toValue: 0.94,
           duration: motion.fast,
           useNativeDriver: true,
         }).start();
@@ -340,6 +396,11 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
       const bounded = clampPosition(d.baseX + g.dx, d.baseY + g.dy, PET_SIZE, width, height - insets.bottom, minTop);
       d.curX = bounded.x;
       d.curY = bounded.y;
+      const half = PET_SIZE / 2;
+      setLook({
+        x: Math.max(-1, Math.min(1, g.dx / half)),
+        y: Math.max(-1, Math.min(1, g.dy / half)),
+      });
       setLocalPosition(bounded);
     },
     [width, height, insets.bottom, minTop],
@@ -349,6 +410,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
     (_: GestureResponderEvent, g: PanResponderGestureState) => {
       const d = dragRef.current;
       d.dragging = false;
+      setLook({ x: 0, y: 0 });
       Animated.spring(press, {
         toValue: 1,
         stiffness: 260,
@@ -429,7 +491,13 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
         >
           <View>
             <View style={[styles.miniShadow, { backgroundColor: theme.shadow }]} />
-            <Image source={IDLE_SPRITES[charKey]} style={styles.miniSprite} resizeMode="contain" />
+            <LayeredCharacter
+              charKey={charKey}
+              state="idle"
+              reduceMotion={reduceMotion}
+              preview={preview}
+              width={46}
+            />
           </View>
         </Pressable>
       </View>
@@ -439,6 +507,8 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
   const spriteHeight = PET_SIZE * PET_SPRITE_RATIO;
   const appearY = appear.interpolate({ inputRange: [0, 1], outputRange: [motion.enterOffsetY, 0] });
   const bubbleY = bubbleAnim.interpolate({ inputRange: [0, 1], outputRange: [6, 0] });
+  // 气泡偏向屏幕中心一侧，避免贴边被裁切。
+  const bubbleAlignRight = position.x > width / 2;
 
   return (
     <View style={[styles.overlay, preview && styles.previewOverlay]} pointerEvents="box-none">
@@ -453,25 +523,54 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
         accessibilityLabel={`桌宠${name ? `（${name}）` : ''}，当前${PET_STATE_LABEL[shownState]}，轻点摸头，双击聊天，长按菜单`}
       >
         {lineVisible && prefs.line ? (
-          <Animated.View style={[styles.speechWrap, { opacity: bubbleAnim, transform: [{ translateY: bubbleY }] }]}>
-            <View style={[styles.speech, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+          <Animated.View
+            style={[
+              styles.speechWrap,
+              { bottom: spriteHeight - 28 },
+              preview
+                ? {
+                    width: PET_BUBBLE_MAX_WIDTH,
+                    left: -(PET_BUBBLE_MAX_WIDTH - PET_SIZE) / 2,
+                    alignItems: 'center',
+                  }
+                : bubbleAlignRight
+                  ? { right: 0, alignItems: 'flex-end' }
+                  : { left: 0, alignItems: 'flex-start' },
+              { opacity: bubbleAnim, transform: [{ translateY: bubbleY }] },
+            ]}
+          >
+            <View style={[styles.speech, { backgroundColor: theme.surface, borderColor: theme.line }, shadow('list')]}>
               <Text style={[type.meta, { color: theme.text }]} numberOfLines={3}>
                 {prefs.line}
               </Text>
             </View>
-            <View style={[styles.speechTail, { backgroundColor: theme.surface }]} />
+            <View
+              style={[
+                styles.speechTail,
+                preview
+                  ? { marginLeft: 0, marginRight: 0 }
+                  : bubbleAlignRight
+                    ? { marginRight: space.lg }
+                    : { marginLeft: space.lg },
+                { backgroundColor: theme.surface },
+              ]}
+            />
           </Animated.View>
         ) : null}
 
-        {/* 纸感光晕衬底 + 柔和椭圆落影 */}
+        {/* 纸感光晕衬底 + 柔和椭圆落影（无环境圆点粒子） */}
         <View style={[styles.halo, { backgroundColor: theme.surface2 }]} />
         <View style={[styles.shadow, { backgroundColor: theme.shadow }]} />
+
+        {petting ? <PettingBurst theme={theme} /> : null}
 
         <LayeredCharacter
           charKey={charKey}
           state={shownState}
           speaking={speaking}
           petting={petting}
+          lookX={look.x}
+          lookY={look.y}
           reduceMotion={reduceMotion}
           preview={preview}
           width={PET_SIZE}
@@ -570,6 +669,7 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingTop: 40,
   },
   petBox: { position: 'absolute', width: PET_SIZE, alignItems: 'flex-end' },
   previewPetBox: { position: 'relative' },
@@ -582,8 +682,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     opacity: 0.8,
   },
-  shadow: { position: 'absolute', bottom: 4, width: '72%', height: 12, borderRadius: radius.pill },
-  speechWrap: { position: 'absolute', bottom: '100%', left: 0, alignItems: 'flex-start', marginBottom: 8 },
+  shadow: { position: 'absolute', bottom: 5, left: '26%', width: '48%', height: 10, borderRadius: radius.pill, opacity: 0.7 },
+  speechWrap: { position: 'absolute' },
   speech: {
     maxWidth: PET_BUBBLE_MAX_WIDTH,
     borderRadius: radius.bubble,
@@ -595,14 +695,12 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     marginTop: -5,
-    marginLeft: space.lg,
     borderRadius: 2,
     transform: [{ rotate: '45deg' }],
     overflow: 'hidden',
   },
   miniWrap: { position: 'absolute' },
   previewMini: { position: 'relative' },
-  miniSprite: { width: 46, height: 46 },
   miniShadow: {
     position: 'absolute',
     bottom: 2,

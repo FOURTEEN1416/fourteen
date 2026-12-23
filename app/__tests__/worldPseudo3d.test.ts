@@ -1,9 +1,14 @@
 import {
+  clamp01,
   clampUnit,
+  daypartOf,
+  donutSegments,
   initialChar,
   layerParallax,
+  moodRatio,
   normalizeTilt,
   PSEUDO3D_DEFAULTS,
+  sparklinePoints,
 } from '../src/features/world/pseudo3dLogic';
 
 describe('pseudo3d / clampUnit', () => {
@@ -77,5 +82,95 @@ describe('pseudo3d / initialChar', () => {
     expect(initialChar('  ')).toBe('她');
     expect(initialChar(null)).toBe('她');
     expect(initialChar(undefined)).toBe('她');
+  });
+});
+
+describe('pseudo3d / clamp01', () => {
+  it('钳制到 [0,1]', () => {
+    expect(clamp01(0.4)).toBe(0.4);
+    expect(clamp01(2)).toBe(1);
+    expect(clamp01(-3)).toBe(0);
+  });
+
+  it('非法输入回落 0', () => {
+    expect(clamp01(NaN)).toBe(0);
+    expect(clamp01(Infinity)).toBe(0);
+  });
+});
+
+describe('pseudo3d / moodRatio', () => {
+  it('-100 → 0，100 → 1，0 → 0.5', () => {
+    expect(moodRatio(-100)).toBe(0);
+    expect(moodRatio(100)).toBe(1);
+    expect(moodRatio(0)).toBe(0.5);
+  });
+
+  it('越界钳制，非法回落中性', () => {
+    expect(moodRatio(-200)).toBe(0);
+    expect(moodRatio(200)).toBe(1);
+    expect(moodRatio(NaN)).toBe(0.5);
+  });
+});
+
+describe('pseudo3d / sparklinePoints', () => {
+  it('空输入返回空数组', () => {
+    expect(sparklinePoints([])).toEqual([]);
+  });
+
+  it('单点落在水平中点', () => {
+    const pts = sparklinePoints([40]);
+    expect(pts).toHaveLength(1);
+    expect(pts[0].x).toBe(0.5);
+    expect(pts[0].y).toBeCloseTo(0.3, 6);
+  });
+
+  it('多点 x 均分，y 随值升降，坐标落在 0..1', () => {
+    const pts = sparklinePoints([-100, 0, 100]);
+    expect(pts.map((p) => p.x)).toEqual([0, 0.5, 1]);
+    expect(pts[0].y).toBe(1);
+    expect(pts[1].y).toBe(0.5);
+    expect(pts[2].y).toBe(0);
+    pts.forEach((p) => {
+      expect(p.x).toBeGreaterThanOrEqual(0);
+      expect(p.x).toBeLessThanOrEqual(1);
+      expect(p.y).toBeGreaterThanOrEqual(0);
+      expect(p.y).toBeLessThanOrEqual(1);
+    });
+  });
+
+  it('越界值被钳制，不抛出', () => {
+    const pts = sparklinePoints([-300, 300, NaN]);
+    expect(pts).toHaveLength(2);
+    expect(pts[0].x).toBe(0);
+    expect(pts[0].y).toBeCloseTo(1, 6);
+    expect(pts[1].x).toBe(1);
+    expect(pts[1].y).toBeCloseTo(0, 6);
+  });
+});
+
+describe('pseudo3d / donutSegments', () => {
+  it('count 格等分 360°，前 filled 格点亮', () => {
+    const segs = donutSegments(12, 5);
+    expect(segs).toHaveLength(12);
+    expect(segs[0].start).toBe(-90);
+    expect(segs[0].sweep).toBe(30);
+    expect(segs.slice(0, 5).every((s) => s.filled)).toBe(true);
+    expect(segs.slice(5).every((s) => !s.filled)).toBe(true);
+  });
+
+  it('filled 越界钳制，count 为 0 返回空', () => {
+    expect(donutSegments(12, 99).every((s) => s.filled)).toBe(true);
+    expect(donutSegments(12, -9).some((s) => s.filled)).toBe(false);
+    expect(donutSegments(0, 3)).toEqual([]);
+  });
+});
+
+describe('pseudo3d / daypartOf', () => {
+  it('按时辰归类早/午/晚/夜', () => {
+    const at = (h: number) => daypartOf(new Date(2026, 11, 22, h, 30).getTime() / 1000);
+    expect(at(8)).toBe('morning');
+    expect(at(12)).toBe('noon');
+    expect(at(16)).toBe('evening');
+    expect(at(22)).toBe('night');
   });
 });

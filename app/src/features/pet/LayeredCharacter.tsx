@@ -11,7 +11,7 @@
  *  - 视线跟随：眼睛层小幅 translate 到注视方向；
  *  - 发丝 / 饰物二阶弹簧摆动；说话时嘴层开合；按压回弹由外层包裹。
  *
- * 降级：reduce-motion 或预览态不挂循环 / 弹簧 / 眨眼，静态展示；缺层素材渲染跳过。
+ * 降级：仅 reduce-motion 时不挂循环 / 弹簧 / 眨眼；预览态保留全部生命感动效；缺层素材渲染跳过。
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -23,7 +23,13 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { PET_SPRITE_RATIO, type PetCharacter, type PetState } from './petLogic';
+import {
+  PET_SPRITE_RATIO,
+  nextIdleActionAt,
+  pickIdleAction,
+  type PetCharacter,
+  type PetState,
+} from './petLogic';
 import {
   BLINK_DEFAULTS,
   LAYER_ORDER,
@@ -31,7 +37,6 @@ import {
   layerParallax,
   layerVisible,
   nextBlinkAt,
-  shouldStatic,
   STATE_MOTION,
   type LayerId,
 } from './live2dLogic';
@@ -47,9 +52,9 @@ interface LayeredCharacterProps {
   /** 触摸 / 拖动归一化坐标 [-1,1]；不传保持中性 */
   lookX?: number;
   lookY?: number;
-  /** 系统减少动效 */
+  /** 系统减少动效：唯一静态降级开关 */
   reduceMotion?: boolean;
-  /** 预览态：静态、不挂自主循环 */
+  /** 预览态：仅用于面板/世界页布局，不关闭呼吸、眨眼、视线与待机小动作 */
   preview?: boolean;
   /** 显示宽度 dp；高度按精灵画布比例 640/512 */
   width?: number;
@@ -72,13 +77,17 @@ export function LayeredCharacter({
   width = 120,
   style,
 }: LayeredCharacterProps) {
-  const motionDisabled = shouldStatic(reduceMotion, preview);
+  // 预览态仍保持呼吸/眨眼/视线/待机小动作；仅 reduce-motion 整体静态降级。
+  const motionDisabled = reduceMotion;
   const flags = STATE_MOTION[state] ?? STATE_MOTION.idle;
 
   // 呼吸 / 摇摆动画值
   const breath = useRef(new Animated.Value(1)).current;
   const breathY = useRef(new Animated.Value(0)).current;
   const sway = useRef(new Animated.Value(0)).current;
+  // 歪头角度（deg）与轻跳上浮量（dp）
+  const tilt = useRef(new Animated.Value(0)).current;
+  const hopY = useRef(new Animated.Value(0)).current;
   // 摸头回弹缩放（1 = 常态）
   const bounce = useRef(new Animated.Value(1)).current;
 
@@ -93,38 +102,32 @@ export function LayeredCharacter({
   const [blinking, setBlinking] = useState(false);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-  // 呼吸 + 摇摆循环；静态降级时回落到恒等。
+  // 呼吸 + 摇摆循环；周期彼此错开相位，静态降级时回落到恒等。
   useEffect(() => {
     if (motionDisabled) {
       breath.setValue(1);
       breathY.setValue(0);
       sway.setValue(0);
+      tilt.setValue(0);
+      hopY.setValue(0);
       return;
     }
     const breathLoop = Animated.loop(
       Animated.sequence([
-        Animated.timing(breath, {
-          toValue: 1.03,
-          duration: 1600,
-          useNativeDriver: true,
-        }),
-        Animated.timing(breath, {
-          toValue: 1,
-          duration: 1600,
-          useNativeDriver: true,
-        }),
+        Animated.timing(breath, { toValue: 1.04, duration: 1700, useNativeDriver: true }),
+        Animated.timing(breath, { toValue: 1, duration: 1700, useNativeDriver: true }),
       ]),
     );
     const breathYLoop = Animated.loop(
       Animated.sequence([
-        Animated.timing(breathY, { toValue: -3, duration: 1600, useNativeDriver: true }),
-        Animated.timing(breathY, { toValue: 0, duration: 1600, useNativeDriver: true }),
+        Animated.timing(breathY, { toValue: -3, duration: 2100, useNativeDriver: true }),
+        Animated.timing(breathY, { toValue: 0, duration: 2100, useNativeDriver: true }),
       ]),
     );
     const swayLoop = Animated.loop(
       Animated.sequence([
-        Animated.timing(sway, { toValue: 1.2, duration: 1900, useNativeDriver: true }),
-        Animated.timing(sway, { toValue: -1.2, duration: 1900, useNativeDriver: true }),
+        Animated.timing(sway, { toValue: 1.4, duration: 2300, useNativeDriver: true }),
+        Animated.timing(sway, { toValue: -1.4, duration: 2300, useNativeDriver: true }),
       ]),
     );
     breathLoop.start();
@@ -135,22 +138,98 @@ export function LayeredCharacter({
       breathYLoop.stop();
       swayLoop.stop();
     };
-  }, [motionDisabled, breath, breathY, sway]);
+  }, [motionDisabled, breath, breathY, sway, tilt, hopY]);
 
-  // 摸头回弹：轻轻顶起再落回；静态降级时保持常态。
+  // 待机小动作：随机间隔张望 / 歪头 / 轻跳 / 视线游移，做完回中性。
+  useEffect(() => {
+    if (motionDisabled) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const runs: Animated.CompositeAnimation[] = [];
+
+    const settle = () => {
+      Animated.spring(headX, { toValue: 0, stiffness: 180, damping: 16, useNativeDriver: true }).start();
+      Animated.spring(headY, { toValue: 0, stiffness: 180, damping: 16, useNativeDriver: true }).start();
+      Animated.spring(tilt, { toValue: 0, stiffness: 200, damping: 15, useNativeDriver: true }).start();
+      Animated.spring(hopY, { toValue: 0, stiffness: 200, damping: 15, useNativeDriver: true }).start();
+      Animated.spring(gazeX, { toValue: 0, stiffness: 200, damping: 22, useNativeDriver: true }).start();
+      Animated.spring(gazeY, { toValue: 0, stiffness: 200, damping: 22, useNativeDriver: true }).start();
+    };
+
+    const perform = (action: string) => {
+      switch (action) {
+        case 'look-left':
+          Animated.spring(headX, { toValue: -5, stiffness: 160, damping: 16, useNativeDriver: true }).start();
+          Animated.spring(gazeX, { toValue: -3, stiffness: 200, damping: 22, useNativeDriver: true }).start();
+          break;
+        case 'look-right':
+          Animated.spring(headX, { toValue: 5, stiffness: 160, damping: 16, useNativeDriver: true }).start();
+          Animated.spring(gazeX, { toValue: 3, stiffness: 200, damping: 22, useNativeDriver: true }).start();
+          break;
+        case 'tilt':
+          runs.push(
+            Animated.timing(tilt, { toValue: Math.random() > 0.5 ? -4 : 4, duration: 260, useNativeDriver: true }),
+          );
+          runs[runs.length - 1].start();
+          break;
+        case 'hop':
+          runs.push(
+            Animated.sequence([
+              Animated.timing(hopY, { toValue: -6, duration: 130, useNativeDriver: true }),
+              Animated.spring(hopY, { toValue: 0, stiffness: 220, damping: 14, useNativeDriver: true }),
+            ]),
+          );
+          runs[runs.length - 1].start();
+          break;
+        case 'wander':
+          Animated.spring(gazeX, { toValue: Math.random() * 4 - 2, stiffness: 200, damping: 22, useNativeDriver: true }).start();
+          Animated.spring(gazeY, { toValue: Math.random() * 2 - 1, stiffness: 200, damping: 22, useNativeDriver: true }).start();
+          break;
+        default:
+          break;
+      }
+      const back = setTimeout(settle, 900);
+      timersRef.current.push(back);
+    };
+
+    const schedule = () => {
+      if (!alive) return;
+      perform(pickIdleAction(Date.now()));
+      timer = setTimeout(schedule, nextIdleActionAt(Date.now()) - Date.now());
+    };
+    timer = setTimeout(schedule, 2600);
+
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+      runs.forEach((r) => r.stop());
+    };
+  }, [motionDisabled, headX, headY, tilt, hopY, gazeX, gazeY, timersRef]);
+
+  // 摸头回弹：轻轻顶起 + 小跳再落回；静态降级时保持常态。
   useEffect(() => {
     if (motionDisabled || !petting) {
       bounce.setValue(1);
+      hopY.setValue(0);
       return;
     }
     bounce.setValue(1);
+    hopY.setValue(0);
     const bounceAnim = Animated.sequence([
-      Animated.timing(bounce, { toValue: 1.07, duration: 130, useNativeDriver: true }),
+      Animated.timing(bounce, { toValue: 1.08, duration: 120, useNativeDriver: true }),
       Animated.spring(bounce, { toValue: 1, stiffness: 220, damping: 14, useNativeDriver: true }),
     ]);
+    const hopAnim = Animated.sequence([
+      Animated.timing(hopY, { toValue: -7, duration: 120, useNativeDriver: true }),
+      Animated.spring(hopY, { toValue: 0, stiffness: 220, damping: 14, useNativeDriver: true }),
+    ]);
     bounceAnim.start();
-    return () => bounceAnim.stop();
-  }, [motionDisabled, petting, bounce]);
+    hopAnim.start();
+    return () => {
+      bounceAnim.stop();
+      hopAnim.stop();
+    };
+  }, [motionDisabled, petting, bounce, hopY]);
 
   // 眨眼调度：可眨眼状态下随机间隔闭眼 120ms。
   useEffect(() => {
@@ -275,10 +354,12 @@ export function LayeredCharacter({
       <Animated.View
         style={[
           StyleSheet.absoluteFill,
-          { transform: [{ scaleY: breath }, { translateY: breathY }] },
+          { transform: [{ scaleY: breath }, { translateY: breathY }, { translateY: hopY }] },
         ]}
       >
-        <Animated.View style={[styles.head, { transform: [{ rotate: `${sway}deg` }] }]}>
+        <Animated.View
+          style={[styles.head, { transform: [{ rotate: `${sway}deg` }, { rotate: `${tilt}deg` }] }]}
+        >
           {LAYER_ORDER.map(renderLayer)}
           {/* 伪光照：AO 软阴影 / 顶部高光 / 发丝流向，低透明度整帧叠加，随头层微视差 */}
           <Animated.View

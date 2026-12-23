@@ -3,7 +3,15 @@
  * 指南 §4.1：下拉 ≥64dp 展开；负偏移达标才触发，正偏移 / 未达标不展开。
  */
 
-import { revealTrayForOffset, TRAY_THRESHOLD_DP, visibleRecent } from '../src/features/messages/tray';
+import {
+  pickRecommendations,
+  recommendBucket,
+  revealTrayForOffset,
+  TRAY_THRESHOLD_DP,
+  visibleRecent,
+  type RecommendBucket,
+} from '../src/features/messages/tray';
+import type { MarketItem } from '../src/api/marketApi';
 
 describe('revealTrayForOffset', () => {
   it('阈值为 64dp', () => {
@@ -44,5 +52,53 @@ describe('visibleRecent（托盘网格截断）', () => {
   it('非数组安全回落，不抛错', () => {
     expect(visibleRecent(null as unknown as [], 8)).toEqual([]);
     expect(visibleRecent(undefined as unknown as [], 8)).toEqual([]);
+  });
+});
+
+describe('pickRecommendations（推荐条目筛选）', () => {
+  const item = (id: string, title: string): MarketItem => ({ id, kind: 'tool', title });
+
+  it('排除最近使用、过滤空标题并保持顺序', () => {
+    const items = [item('a', '早安'), item('b', '   '), item('c', '提醒'), item('d', '搜索')];
+    expect(pickRecommendations(items, new Set(['a']), 4).map((x) => x.id)).toEqual(['c', 'd']);
+  });
+
+  it('截断到上限', () => {
+    const items = [item('a', '一'), item('b', '二'), item('c', '三'), item('d', '四'), item('e', '五')];
+    expect(pickRecommendations(items, new Set(), 4).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('非数组安全回落，不抛错', () => {
+    expect(pickRecommendations(null as unknown as MarketItem[], new Set(), 8)).toEqual([]);
+    expect(pickRecommendations(undefined as unknown as MarketItem[], new Set(), 8)).toEqual([]);
+  });
+});
+
+describe('recommendBucket（推荐条目语义分桶）', () => {
+  const item = (id: string, title: string, kind = 'tool'): MarketItem => ({ id, kind, title });
+
+  it('学习类归 study', () => {
+    expect(recommendBucket(item('a', '学习助手'))).toBe<RecommendBucket>('study');
+  });
+
+  it('提醒类归 alarm', () => {
+    expect(recommendBucket(item('b', '到点提醒'))).toBe<RecommendBucket>('alarm');
+  });
+
+  it('技能 / 文档 / MCP 归 doc', () => {
+    expect(recommendBucket(item('c', '文档工具', 'skill'))).toBe<RecommendBucket>('doc');
+    expect(recommendBucket(item('d', '数据库', 'mcp'))).toBe<RecommendBucket>('doc');
+  });
+
+  it('链接 / 深链归 link', () => {
+    expect(recommendBucket(item('e', '深链打开'))).toBe<RecommendBucket>('link');
+  });
+
+  it('官方精选归 star', () => {
+    expect(recommendBucket(item('f', '官方精选'))).toBe<RecommendBucket>('star');
+  });
+
+  it('无法识别落 grid 兜底', () => {
+    expect(recommendBucket(item('g', '天气'))).toBe<RecommendBucket>('grid');
   });
 });

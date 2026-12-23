@@ -274,3 +274,28 @@ export function normalizePetPrefs(raw: Partial<PetPrefs> | null | undefined): Pe
     systemOverlay: asBool(r.systemOverlay ?? legacy.system_overlay),
   };
 }
+
+// ── 待机小动作（纯调度，组件只负责落地 transform）─────────
+
+/** 待机小动作：左右张望 / 歪头 / 轻跳 / 视线游移。 */
+export type IdleAction = 'look-left' | 'look-right' | 'tilt' | 'hop' | 'wander';
+
+/** 环境粒子数量（AmbientParticles 用）。 */
+export const PET_PARTICLE_COUNT = 5;
+
+const IDLE_ACTION_POOL: IdleAction[] = ['look-left', 'look-right', 'tilt', 'hop', 'wander'];
+
+type RandomFn = () => number;
+
+/** 随机下一次待机小动作的时刻（ms 时间戳）；区间 4–8s，非法 now 兜底 0。 */
+export function nextIdleActionAt(now: number, rand: RandomFn = Math.random): number {
+  const base = Number.isFinite(now) ? now : 0;
+  const jitter = 4000 + rand() * 4000;
+  return base + jitter;
+}
+
+/** 按种子确定性抽一个待机小动作；非法种子回落首项。 */
+export function pickIdleAction(seed: number): IdleAction {
+  const s = Number.isFinite(seed) ? Math.floor(Math.abs(seed)) : 0;
+  return IDLE_ACTION_POOL[s % IDLE_ACTION_POOL.length];
+}

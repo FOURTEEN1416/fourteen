@@ -5,6 +5,8 @@
  *  - 拖动相对卡心的偏移按组件尺寸归一到 [-1, 1]；
  *  - 倾斜角（deg）与视差位移（px）由归一值乘上限，钳制在范围内；
  *  - 背景层反向小位移、人物层本位、前景光晕层放大位移，形成 2D 伪 3D 层次。
+ *
+ * 另含大屏仪表盘所需的纯换算：情绪比例、sparkline 点位、环形刻度、时段归类。
  */
 
 export interface Tilt {
@@ -30,12 +32,20 @@ export const PSEUDO3D_DEFAULTS = {
   parallax: 10,
   /** 呼吸浮动周期（ms） */
   breathDuration: 3200,
+  /** 空闲自动微摆幅度（deg） */
+  idleTilt: 3.5,
 };
 
 /** 钳制到 [-1, 1]；非法输入回落 0。 */
 export function clampUnit(v: number): number {
   if (!Number.isFinite(v)) return 0;
   return Math.max(-1, Math.min(1, v));
+}
+
+/** 钳制到 [0, 1]；非法输入回落 0。 */
+export function clamp01(v: number): number {
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(1, v));
 }
 
 /**
@@ -78,4 +88,65 @@ export function layerParallax(tilt: Tilt, depth: number): { x: number; y: number
 export function initialChar(name: string | undefined | null): string {
   const trimmed = (name ?? '').trim();
   return trimmed ? trimmed.slice(0, 1) : '她';
+}
+
+/** 心情数值（-100..100）→ 0..1 比例；非法回落 0.5（中性）。 */
+export function moodRatio(value: number): number {
+  if (!Number.isFinite(value)) return 0.5;
+  return clamp01((value + 100) / 200);
+}
+
+/** sparkline 点位：值映射到容器内 0..1 坐标；空输入返回空数组。 */
+export function sparklinePoints(
+  values: number[],
+  min = -100,
+  max = 100,
+): Array<{ x: number; y: number }> {
+  const safeMin = Number.isFinite(min) ? min : -100;
+  const safeMax = Number.isFinite(max) ? max : 100;
+  const span = safeMax > safeMin ? safeMax - safeMin : 1;
+  const pts = values
+    .filter((v) => Number.isFinite(v))
+    .map((v) => Math.max(safeMin, Math.min(safeMax, v)));
+  if (pts.length === 0) return [];
+  return pts.map((v, i) => ({
+    x: pts.length === 1 ? 0.5 : i / (pts.length - 1),
+    y: 1 - (v - safeMin) / span,
+  }));
+}
+
+export interface DonutSegment {
+  key: string;
+  /** 起始角（deg） */
+  start: number;
+  /** 扫掠角（deg） */
+  sweep: number;
+  /** 是否已填充 */
+  filled: boolean;
+}
+
+/** 环形刻度：count 格，前 filled 格点亮；起始角默认 -90（正上方）。 */
+export function donutSegments(count: number, filled: number, startDeg = -90): DonutSegment[] {
+  const total = Math.max(0, Math.floor(count));
+  if (total === 0) return [];
+  const safeFilled = Math.max(0, Math.min(total, Math.floor(filled)));
+  const sweep = 360 / total;
+  return Array.from({ length: total }, (_, i) => ({
+    key: `seg-${i}`,
+    start: startDeg + i * sweep,
+    sweep,
+    filled: i < safeFilled,
+  }));
+}
+
+/** 一天时段：早 <11 / 午 11–14 / 晚 14–18 / 夜 其余。 */
+export type Daypart = 'morning' | 'noon' | 'evening' | 'night';
+
+export function daypartOf(ts: number): Daypart {
+  const d = new Date(ts * 1000);
+  const h = d.getHours();
+  if (h < 11) return 'morning';
+  if (h < 14) return 'noon';
+  if (h < 18) return 'evening';
+  return 'night';
 }

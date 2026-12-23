@@ -11,6 +11,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
+  Animated,
   Linking,
   Pressable,
   RefreshControl,
@@ -89,6 +90,8 @@ export default function MessagesScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [trayOpen, setTrayOpen] = useState(false);
   const [recent, setRecent] = useState<RecentApp[]>([]);
+  // 下拉跟手位移（dp）：onScroll 直接驱动 Animated value，避免高频 setState。
+  const pull = useRef(new Animated.Value(0)).current;
 
   // 会话偏好：置顶 / 免打扰 / 删除。落 expo-sqlite（Web 落 localStorage），重启后仍然生效。
   const [prefs, setPrefs] = useState<PrefsMap>({});
@@ -434,6 +437,7 @@ export default function MessagesScreen() {
                 onLaunch={(app) => void launchRecent(app)}
                 onOpenMarket={openMarket}
                 onClose={closeTray}
+                pullOffset={pull}
               />
             </View>
           </View>
@@ -445,7 +449,9 @@ export default function MessagesScreen() {
           showsVerticalScrollIndicator={false}
           scrollEventThrottle={16}
           onScroll={(e) => {
-            if (revealTrayForOffset(e.nativeEvent.contentOffset.y)) openTray();
+            const offset = e.nativeEvent.contentOffset.y;
+            pull.setValue(Math.max(0, -offset));
+            if (revealTrayForOffset(offset)) openTray();
           }}
           refreshControl={
             <RefreshControl

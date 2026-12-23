@@ -4,7 +4,10 @@ import {
   LONG_PRESS_MS,
   PET_BUBBLE_MAX_WIDTH,
   PET_LINES,
+  PET_PARTICLE_COUNT,
   PET_STATE_ORDER,
+  nextIdleActionAt,
+  pickIdleAction,
   affinityTier,
   clampPosition,
   defaultPosition,
@@ -227,5 +230,32 @@ describe('pet / 展示常量与台词池', () => {
         expect(resolveSpriteState(char, state)).toBe(state);
       }
     }
+  });
+});
+
+describe('pet / 待机小动作调度', () => {
+  it('粒子数量为正整数', () => {
+    expect(PET_PARTICLE_COUNT).toBeGreaterThan(0);
+  });
+
+  it('下一次小动作落在 4–8s 区间内', () => {
+    const now = 1_000_000;
+    const at = nextIdleActionAt(now, () => 0.5);
+    expect(at).toBeGreaterThanOrEqual(now + 4000);
+    expect(at).toBeLessThanOrEqual(now + 8000);
+  });
+
+  it('非法 now 兜底 0，不抛错', () => {
+    expect(nextIdleActionAt(NaN, () => 0.2)).toBeGreaterThanOrEqual(4000);
+  });
+
+  it('同一种子确定性返回同一动作，且属于合法动作集', () => {
+    const actions = ['look-left', 'look-right', 'tilt', 'hop', 'wander'] as const;
+    for (let seed = 0; seed < 20; seed += 1) {
+      const action = pickIdleAction(seed);
+      expect(actions).toContain(action);
+      expect(pickIdleAction(seed)).toBe(action);
+    }
+    expect(pickIdleAction(NaN)).toBe('look-left');
   });
 });

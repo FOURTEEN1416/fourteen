@@ -1,6 +1,9 @@
 /**
- * 世界·关系网：以她为中心的放射布局——中间大圆是她，四周小圆是别人；
- * 边的粗细与透明度表示亲密度（close）。点小圆浮出「谁 · 关系 · 最近一次互动」卡片。
+ * 世界·关系星图：以她为中心的双轨道星图——中心节点带细环与柔光，
+ * 内层轨道布卫星刻度点，外层轨道均匀排布关系节点；旋转细连线连向中心，
+ * 边的粗细 / 透明度表示亲密度。点节点浮出「谁 · 关系 · 最近一次互动」卡片。
+ * 无关系时保留空轨道 + 中心节点 + 卫星刻度点，不放两行孤零零文字。
+ *
  * 数据来自 GET /world/{cid}/relations（appApi.getRelations），只读；不引外部力导向图。
  */
 
@@ -21,7 +24,7 @@ import { getRelations } from '../../api/appApi';
 import { updateRelationship } from '../../api/worldApi';
 import type { RelationEdgeView, RelationWeb } from '../../shared/contracts';
 import { Avatar } from '../../components/Avatar';
-import { Card, EmptyState, ErrorState, Skeleton } from '../../components/ui';
+import { Card, ErrorState, Skeleton } from '../../components/ui';
 import { useApp } from '../../store/appStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
@@ -44,6 +47,7 @@ type RelationWebWithRel = RelationWeb & {
 const BOX = 320;
 const CENTER_SIZE = 72;
 const NODE_SIZE = 52;
+const SATELLITE_COUNT = 12;
 
 export default function RelationsView({ cid, inline = false, refreshKey = 0 }: Props) {
   const { theme, type } = useTheme();
@@ -54,7 +58,6 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
   );
   const loader = useCallback((c: string) => getRelations(c), []);
   const { status, data, error, reload } = useLoader<RelationWeb>(cid, loader, refreshKey);
-  const loading = status === 'loading';
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [box, setBox] = useState({ w: BOX, h: BOX });
 
@@ -103,8 +106,8 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
   }, []);
 
   const centerId = useMemo(() => {
-    if (!data) return '';
-    return data.nodes.some((n) => n.id === cid) ? cid : data.nodes[0]?.id ?? '';
+    if (!data) return cid;
+    return data.nodes.some((n) => n.id === cid) ? cid : data.nodes[0]?.id ?? cid;
   }, [data, cid]);
 
   const others = useMemo(() => (data?.nodes ?? []).filter((n) => n.id !== centerId), [data, centerId]);
@@ -117,6 +120,35 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
       ),
     [data, centerId],
   );
+
+  const cx = box.w / 2;
+  const cy = box.h / 2;
+  const radiusOrbit = Math.max(56, Math.min(cx, cy) - NODE_SIZE / 2 - 14);
+  const innerRadius = radiusOrbit * 0.62;
+
+  const onLayout = (event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    setBox({ w: width || BOX, h: height || BOX });
+  };
+
+  const positionOf = (index: number) => {
+    // 两个人时呈斜上方双星拱卫（避免左右一条直线像哑铃），多人均匀环绕成星座。
+    const angles =
+      others.length === 2
+        ? [-145, -35]
+        : Array.from({ length: others.length }, (_, k) => -90 + (360 / Math.max(1, others.length)) * k);
+    const rad = (angles[index % angles.length] * Math.PI) / 180;
+    return { x: cx + radiusOrbit * Math.cos(rad), y: cy + radiusOrbit * Math.sin(rad) };
+  };
+
+  // 纯计算不依赖 hook：12 个内圈卫星刻度点（必须放在 early return 之前，保持每次渲染 hook 数量恒定）。
+  const satellites = Array.from({ length: SATELLITE_COUNT }, (_, k) => {
+    const angle = (360 / SATELLITE_COUNT) * k * (Math.PI / 180);
+    return {
+      x: cx + innerRadius * Math.cos(angle),
+      y: cy + innerRadius * Math.sin(angle),
+    };
+  });
 
   if (status === 'loading') {
     return (
@@ -132,35 +164,13 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
   }
 
   const web = data;
-  if (!web || web.nodes.length === 0) {
-    return <EmptyState title="她身边还没有往来" hint="和她多聊，关系会慢慢被记下来" />;
-  }
-  if (others.length === 0) {
-    return <EmptyState title="她身边还没有别人" hint="等她和人往来，这里会慢慢长出来" />;
-  }
 
-  const onLayout = (event: LayoutChangeEvent) => {
-    const { width, height } = event.nativeEvent.layout;
-    setBox({ w: width || BOX, h: height || BOX });
-  };
-
-  const cx = box.w / 2;
-  const cy = box.h / 2;
-  const radiusOrbit = Math.max(60, Math.min(cx, cy) - NODE_SIZE / 2 - 8);
-
-  const positionOf = (index: number) => {
-    // 两个人时左右站，三个人时围成一圈；避免两个人被排成上下一条线。
-    const start = others.length === 2 ? 0 : -90;
-    const angle = (start + (360 / Math.max(1, others.length)) * index) * (Math.PI / 180);
-    return { x: cx + radiusOrbit * Math.cos(angle), y: cy + radiusOrbit * Math.sin(angle) };
-  };
-
-  const selectedNode = web.nodes.find((n) => n.id === selectedId) ?? null;
+  const selectedNode = web?.nodes.find((n) => n.id === selectedId) ?? null;
   const selectedEdge = selectedNode ? edgeFor(selectedNode.id) : undefined;
 
   return (
     <View>
-      <View style={[styles.relWrap, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+      <View style={[styles.relWrap, inline ? styles.flushX : null, { backgroundColor: theme.surface, borderColor: theme.line }]}>
       {/* 你和她的关系：描述 + 标签，可编辑保存后回读 */}
       <Card style={styles.relCard}>
         <View style={styles.relHead}>
@@ -184,6 +194,58 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
       </Card>
 
       <View style={styles.orbitWrap} onLayout={onLayout}>
+        {/* 中心柔光晕圈：让中心星成为视觉焦点 */}
+        <View
+          style={[
+            styles.centerHalo,
+            {
+              left: cx - (CENTER_SIZE + 30) / 2,
+              top: cy - (CENTER_SIZE + 30) / 2,
+              width: CENTER_SIZE + 30,
+              height: CENTER_SIZE + 30,
+              borderRadius: (CENTER_SIZE + 30) / 2,
+              backgroundColor: theme.accentSoft,
+            },
+          ]}
+        />
+
+        {/* 双轨道细环：外层关系环 + 内层卫星环（柔青石墨细环，白底清晰可见） */}
+        <View
+          style={[
+            styles.orbitRing,
+            {
+              left: cx - radiusOrbit,
+              top: cy - radiusOrbit,
+              width: radiusOrbit * 2,
+              height: radiusOrbit * 2,
+              borderColor: theme.accent,
+            },
+          ]}
+        />
+        <View
+          style={[
+            styles.orbitRing,
+            {
+              left: cx - innerRadius,
+              top: cy - innerRadius,
+              width: innerRadius * 2,
+              height: innerRadius * 2,
+              borderColor: theme.accent,
+            },
+          ]}
+        />
+
+        {/* 内层卫星刻度点 */}
+        {satellites.map((s, k) => (
+          <View
+            key={`sat-${k}`}
+            style={[
+              styles.satellite,
+              { left: s.x - 2.5, top: s.y - 2.5, backgroundColor: theme.accent },
+            ]}
+          />
+        ))}
+
         {/* 亲密度连线：中心 → 四周 */}
         {others.map((node, i) => {
           const edge = edgeFor(node.id);
@@ -225,7 +287,7 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
           return (
             <Pressable
               key={node.id}
-              onPress={() => setSelectedId(selected ? null : node.id)}
+              onPress={() => toggleSelected(node.id)}
               style={[
                 styles.outerNode,
                 {
@@ -238,7 +300,7 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
                 style={[
                   styles.outerAvatar,
                   {
-                    borderColor: selected ? theme.brand : theme.hair,
+                    borderColor: selected ? theme.accent : theme.hair,
                     backgroundColor: theme.surface,
                   },
                 ]}
@@ -252,11 +314,17 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
           );
         })}
       </View>
+
+      {others.length === 0 ? (
+        <Text style={[type.meta, { color: theme.textDim, textAlign: 'center', paddingVertical: space.sm }]}>
+          她身边的往来会沿着这条轨道长出来
+        </Text>
+      ) : null}
       </View>
 
       {/* 选中浮层卡片：谁 · 什么关系 · 最近一次互动 */}
       {selectedNode ? (
-        <Card style={styles.detailCard}>
+        <Card style={inline ? { ...styles.detailCard, ...styles.flushX } : styles.detailCard}>
           <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>{nameOf(selectedNode.id)}</Text>
           {selectedEdge ? (
             <>
@@ -316,9 +384,11 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
           )}
         </Card>
       ) : (
-        <Text style={[type.meta, { color: theme.textDim, textAlign: 'center', marginTop: space.sm }]}>
-          点一圈头像，看她和这个人的往来
-        </Text>
+        others.length > 0 ? (
+          <Text style={[type.meta, { color: theme.textDim, textAlign: 'center', marginTop: space.sm }]}>
+            点一圈头像，看她和这个人的往来
+          </Text>
+        ) : null
       )}
 
       <Modal visible={editOpen} animationType="fade" transparent onRequestClose={() => setEditOpen(false)}>
@@ -361,6 +431,7 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
 }
 
 const styles = StyleSheet.create({
+  flushX: { marginHorizontal: 0 },
   skeleton: { padding: space.lg, gap: space.sm },
   relWrap: {
     marginHorizontal: space.lg,
@@ -375,6 +446,9 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   edge: { position: 'absolute', height: 2, borderRadius: radius.pill, transformOrigin: 'left center' },
+  orbitRing: { position: 'absolute', borderRadius: radius.pill, borderWidth: 1, opacity: 0.26 },
+  centerHalo: { position: 'absolute', opacity: 0.55 },
+  satellite: { position: 'absolute', width: 5, height: 5, borderRadius: radius.pill, opacity: 0.38 },
   centerNode: { position: 'absolute', width: 100, alignItems: 'center', justifyContent: 'center' },
   outerNode: {
     position: 'absolute',

@@ -28,7 +28,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { getMemorySummary, getStatus, resetThread, settleWorld } from '../../api/appApi';
 import { getEmotionTrend, getPsychSnapshot, type PsychSnapshot } from '../../api/insightApi';
-import { EmptyState, ListRow, Screen, StatBar } from '../../components/ui';
+import { EmptyState, ListRow, Screen } from '../../components/ui';
 import { Avatar } from '../../components/Avatar';
 import { useAppNavigate } from '../../navigation/appNavigate';
 import { useApp } from '../../store/appStore';
@@ -97,7 +97,6 @@ export default function WorldScreen({
 
   const [selectedCid, setSelectedCid] = useState('');
   const [status, setStatus] = useState<StatusCenter | null>(null);
-  const [statusLoading, setStatusLoading] = useState(false);
   const [miniTrend, setMiniTrend] = useState<EmotionTrendPoint[]>([]);
   const [snapshot, setSnapshot] = useState<PsychSnapshot | null>(null);
   const [memSummary, setMemSummary] = useState<MemorySummary | null>(null);
@@ -136,11 +135,9 @@ export default function WorldScreen({
   // 按所选 cid 拉取状态 / 心情 / 记忆摘要；失败静默，不打断已有阅读内容。
   const loadForCid = useCallback((cid: string) => {
     let alive = true;
-    setStatusLoading(true);
     getStatus(cid)
       .then((res) => alive && setStatus(res))
-      .catch(() => alive && setStatus(null))
-      .finally(() => alive && setStatusLoading(false));
+      .catch(() => alive && setStatus(null));
     getEmotionTrend(7, cid)
       .then((res) => alive && setMiniTrend(normalizeTrend(res.trend ?? [])))
       .catch(() => undefined);
@@ -319,145 +316,25 @@ export default function WorldScreen({
           cid={selectedCid}
           name={name}
           refreshKey={refreshKey}
+          status={status}
+          miniTrend={miniTrend}
+          snapshot={snapshot}
           onOpenChat={() => go(`/chat/${selectedCid}`, () => go('messages'))}
         />
 
-        <View>
-          <SectionHeading title="今天" />
+        <View style={styles.inlineSection}>
+          <SectionHeading title="今天" flush />
           <LifeView cid={selectedCid} inline refreshKey={refreshKey} />
         </View>
 
-        <View>
-          <SectionHeading title="她身边的人" />
+        <View style={styles.inlineSection}>
+          <SectionHeading title="她身边的人" flush />
           <RelationsView cid={selectedCid} inline refreshKey={refreshKey} />
         </View>
 
         <View>
-          <SectionHeading title="她的状态" />
+          <SectionHeading title="深入了解" />
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-            {statusLoading ? (
-              <View style={styles.statusEmpty}>
-                <Text style={[type.meta, { color: theme.text3 }]}>正在读取…</Text>
-              </View>
-            ) : !status ? (
-              <View style={styles.statusEmpty}>
-                <Text style={[type.meta, { color: theme.text3 }]}>暂时读不到</Text>
-              </View>
-            ) : (
-              <>
-                {/* 情绪 */}
-                <View style={styles.statusBlock}>
-                  <View style={styles.emotionHead}>
-                    <Text style={[type.body, styles.emotionLabel, { color: theme.text }]}>
-                      {status.emotion?.label || '情绪暂不可知'}
-                    </Text>
-                    {status.emotion?.energy ? (
-                      <View style={[styles.miniChip, { backgroundColor: theme.accentSoft }]}>
-                        <Text style={[type.meta, styles.miniChipText, { color: theme.accent }]}>
-                          {status.emotion.energy}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  {status.emotion?.sentence ? (
-                    <Text style={[type.meta, { color: theme.text2, marginTop: space.xs, lineHeight: 19 }]}>
-                      {status.emotion.sentence}
-                    </Text>
-                  ) : null}
-                </View>
-
-                <View style={[styles.divider, { backgroundColor: theme.line }]} />
-
-                {/* 亲密 */}
-                {status.intimacy ? (
-                  <View style={styles.statusBlock}>
-                    <View style={styles.emotionHead}>
-                      {status.intimacy.stage ? (
-                        <View style={[styles.miniChip, { backgroundColor: theme.her }]}>
-                          <Text style={[type.meta, styles.miniChipText, { color: theme.onHer }]}>
-                            {status.intimacy.stage}
-                          </Text>
-                        </View>
-                      ) : null}
-                      <Text style={[type.meta, { color: theme.text3 }]} numberOfLines={1}>
-                        {`相伴 ${status.intimacy.days_together} 天 · 聊天 ${status.intimacy.message_count} 条`}
-                      </Text>
-                    </View>
-                  </View>
-                ) : (
-                  <View style={styles.statusBlock}>
-                    <Text style={[type.meta, { color: theme.text3 }]}>亲密关系暂不可知</Text>
-                  </View>
-                )}
-
-                <View style={[styles.divider, { backgroundColor: theme.line }]} />
-
-                {/* 画像 / 记忆 / 主动消息：三格平铺 */}
-                <View style={styles.tileGrid}>
-                  <StatusTile
-                    icon="book-outline"
-                    label="记忆"
-                    value={`${status.memory.total} 条`}
-                  />
-                  <StatusTile
-                    icon="person-outline"
-                    label="画像"
-                    value={status.profile_filled ? '已填好' : '还没填'}
-                  />
-                  <StatusTile
-                    icon="chatbubble-outline"
-                    label="主动消息"
-                    value={status.proactive.available ? '可用' : '暂不可用'}
-                  />
-                </View>
-              </>
-            )}
-          </View>
-        </View>
-
-        <View>
-          <SectionHeading title="心情趋势" />
-          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-            {miniTrend.length > 0 ? (
-              <View style={styles.miniChart}>
-                {miniTrend.slice(-7).map((p) => {
-                  const ratio = Math.max(0, Math.min(1, (p.value + 100) / 200));
-                  const barColor = p.value >= 0 ? theme.accent : theme.danger;
-                  return (
-                    <View key={p.day} style={styles.miniCol}>
-                      <View
-                        style={[
-                          styles.miniBar,
-                          { height: Math.max(5, 44 * ratio), backgroundColor: barColor },
-                        ]}
-                      />
-                      <Text style={[type.meta, styles.miniDay, { color: theme.text3 }]} numberOfLines={1}>
-                        {p.day.slice(8, 10) || p.label}
-                      </Text>
-                    </View>
-                  );
-                })}
-              </View>
-            ) : null}
-            {snapshot?.summary ? (
-              <Text
-                style={[
-                  type.meta,
-                  { color: theme.text2, paddingHorizontal: space.lg, paddingTop: miniTrend.length ? space.sm : space.md, lineHeight: 19 },
-                ]}
-                numberOfLines={2}
-              >
-                {snapshot.summary}
-              </Text>
-            ) : null}
-            {snapshot?.traits && snapshot.traits.length > 0 ? (
-              <View style={styles.traitList}>
-                {snapshot.traits.map((trait) => (
-                  <StatBar key={trait.key} label={trait.label} value={trait.value} />
-                ))}
-              </View>
-            ) : null}
-            <View style={[styles.divider, { backgroundColor: theme.line }]} />
             <ListRow
               icon={<Ionicons name="pulse-outline" size={20} color={theme.accent} />}
               title="情绪与心理"
@@ -485,7 +362,7 @@ export default function WorldScreen({
           <SectionHeading title="她记得的" />
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             {!memSummary || memSummary.latest.length === 0 ? (
-              <View style={styles.statusEmpty}>
+              <View style={styles.memoryEmpty}>
                 <Text style={[type.meta, { color: theme.text3 }]}>她还在认识你。</Text>
               </View>
             ) : (
@@ -574,28 +451,12 @@ export default function WorldScreen({
 }
 
 /** 连续页里的段落标题：一个字标 + 一条细线，不用 Tab、不用底色块。 */
-function SectionHeading({ title }: { title: string }) {
+function SectionHeading({ title, flush = false }: { title: string; flush?: boolean }) {
   const { theme, type } = useTheme();
   return (
-    <View style={styles.sectionRow}>
+    <View style={[styles.sectionRow, flush ? styles.flushRow : null]}>
       <Text style={[styles.sectionTitle, type.meta, { color: theme.text3 }]}>{title}</Text>
       <View style={[styles.sectionLine, { backgroundColor: theme.line }]} />
-    </View>
-  );
-}
-
-/** 状态三格之一：图标 + 标签 + 当前值。 */
-function StatusTile({ icon, label, value }: { icon: string; label: string; value: string }) {
-  const { theme, type } = useTheme();
-  return (
-    <View style={styles.tile}>
-      <Ionicons name={icon as never} size={18} color={theme.her} />
-      <Text style={[type.meta, { color: theme.text3 }]} numberOfLines={1}>
-        {label}
-      </Text>
-      <Text style={[type.body, { color: theme.text, fontSize: 15 }]} numberOfLines={1}>
-        {value}
-      </Text>
     </View>
   );
 }
@@ -625,6 +486,8 @@ const styles = StyleSheet.create({
   charMeta: { flex: 1, minWidth: 0, gap: 2 },
   charName: { fontSize: 15, fontWeight: '600', fontFamily: serifFamily, letterSpacing: 0.4 },
   charBadge: { fontSize: 11 },
+  inlineSection: { marginHorizontal: space.lg, gap: space.xs },
+  flushRow: { paddingHorizontal: 0, marginBottom: 0 },
   sectionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -635,26 +498,8 @@ const styles = StyleSheet.create({
   sectionTitle: { letterSpacing: 0.6 },
   sectionLine: { flex: 1, height: StyleSheet.hairlineWidth },
   card: { width: '100%', overflow: 'hidden' },
-  statusEmpty: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg },
+  memoryEmpty: { padding: space.lg },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
-  statusBlock: { paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.xs },
-  emotionHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-  emotionLabel: { fontSize: 16, fontWeight: '600' },
-  miniChip: {
-    height: 24,
-    paddingHorizontal: space.md,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  miniChipText: { fontSize: 12, lineHeight: 16, fontWeight: '500' },
-  tileGrid: { flexDirection: 'row', padding: space.lg, gap: space.md },
-  tile: { flex: 1, gap: 4, alignItems: 'flex-start' },
-  miniChart: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, paddingHorizontal: space.lg, paddingTop: space.md },
-  miniCol: { flex: 1, alignItems: 'center', gap: 5 },
-  miniBar: { width: '70%', borderRadius: radius.sm },
-  miniDay: { fontSize: 10, lineHeight: 13 },
-  traitList: { gap: space.md, paddingHorizontal: space.lg, paddingTop: space.md },
   memoryHead: {
     flexDirection: 'row',
     alignItems: 'center',
