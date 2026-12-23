@@ -8,9 +8,10 @@
   ``/plugins/{id}/capability``、``/plugins/audit``、``/extensions``。
 
 鉴权口径照抄 routes_world.py（``deps.current_user``）。v2 插件启停按 ``user_id`` 写独立
-覆盖层；内置核心插件启停按 ``user_id + character_id`` 隔离，默认启用。审计事件名 ``plugin.install /
-enable / disable / uninstall / config``，落既有 ``agent_v2_audit`` 表，可经
-``/agent/audit`` 查询。
+覆盖层；内置核心插件启停按 ``user_id + character_id`` 隔离，默认启用。registry 覆盖层
+变更同时双向同步到聊天门控真源（``store.plugins``，见 :func:`_mirror_gate`），保证停用后
+工具不进表、不被执行。审计事件名 ``plugin.install / enable / disable / uninstall /
+config``，落既有 ``agent_v2_audit`` 表，可经 ``/agent/audit`` 查询。
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from pydantic import BaseModel, Field
 from agent_modules import registry as module_registry
 from agent_runtime import service_registry
 from agent_runtime import store as agent_store
-from api.app_v1 import deps
+from api.app_v1 import deps, store
 from api.app_v1.contracts import ERR_INPUT, ERR_MODULE, AppError
 from api.database import User
 
@@ -83,6 +84,31 @@ def _kernel_mirror(uid: int, cid: str, plugin_id: str, enabled: bool) -> None:
     kernel = get_kernel()
     if plugin_id in kernel._descriptors:  # noqa: SLF001 —— 同步内核登记表
         kernel.set_enabled(uid, cid, plugin_id, enabled)
+
+
+def _gate_store_key(registry: module_registry.Registry, plugin_id: str, uid: int) -> str:
+    """registry 模块 id → 门控真源（store.plugins）键名。
+
+    内置 v1 模块在门控侧登记为 ``module_<id>``（与 routes_modules 映射一致）；
+    其余 v2 市场条目 / 内核插件沿用自身 id。
+    """
+    if registry.by_id(plugin_id, user_id=uid) is not None:
+        global_ids = {m.id for m in registry.modules}
+        if plugin_id in global_ids:
+            return f"module_{plugin_id}"
+    return plugin_id
+
+
+def _mirror_gate(
+    uid: int,
+    registry: module_registry.Registry,
+    plugin_id: str,
+    *,
+    enabled: bool | None = None,
+    config: dict[str, Any] | None = None,
+) -> None:
+    """把启停 / 配置双向同步到聊天门控真源（store.plugins），保证停用时工具不进表、不被执行。"""
+    store.set_plugin(uid, _gate_store_key(registry, plugin_id, uid), enabled=enabled, config=config)
 
 
 def _require_plugin(plugin_id: str, user_id: int | None = None) -> None:
@@ -152,6 +178,7 @@ async def list_plugins(user: User = Depends(deps.current_user)) -> dict[str, Any
             "expose": k.get("expose", {}),
             "install": k.get("install", {}),
             "ready": True,
+            "installed": True,
         }
 
     return {"items": list(merged.values())}
@@ -181,9 +208,12 @@ async def install_plugin(
     except ValueError as exc:
         raise AppError(ERR_INPUT, str(exc), status_code=400) from exc
 
+    uid = int(user.id)
+    registry = module_registry.get_registry()
+    _mirror_gate(uid, registry, manifest.id, enabled=True, config=body.config or None)
     svc = service_registry.get_service_registry()
     svc.fire("on_enable", manifest.id)
-    _audit(int(user.id), manifest.id, "plugin.install", f"kind={manifest.kind} type={body.install_type}")
+    _audit(uid, manifest.id, "plugin.install", f"kind={manifest.kind} type={body.install_type}")
     return {"ok": True, "id": manifest.id, "kind": manifest.kind, "enabled": True}
 
 
@@ -192,13 +222,15 @@ async def enable_plugin(
     plugin_id: str,
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
-    _require_plugin(plugin_id, int(user.id))
+    uid = int(user.id)
+    _require_plugin(plugin_id, uid)
     registry = module_registry.get_registry()
-    if registry.by_id(plugin_id, user_id=int(user.id)) is not None:
-        module_registry.set_enabled(plugin_id, True, user_id=int(user.id))
-    _kernel_mirror(int(user.id), deps.active_character_id(), plugin_id, True)
+    if registry.by_id(plugin_id, user_id=uid) is not None:
+        module_registry.set_enabled(plugin_id, True, user_id=uid)
+    _mirror_gate(uid, registry, plugin_id, enabled=True)
+    _kernel_mirror(uid, deps.active_character_id(), plugin_id, True)
     service_registry.get_service_registry().fire("on_enable", plugin_id)
-    _audit(int(user.id), plugin_id, "plugin.enable")
+    _audit(uid, plugin_id, "plugin.enable")
     return {"ok": True, "id": plugin_id, "enabled": True}
 
 
@@ -207,13 +239,15 @@ async def disable_plugin(
     plugin_id: str,
     user: User = Depends(deps.current_user),
 ) -> dict[str, Any]:
-    _require_plugin(plugin_id, int(user.id))
+    uid = int(user.id)
+    _require_plugin(plugin_id, uid)
     registry = module_registry.get_registry()
-    if registry.by_id(plugin_id, user_id=int(user.id)) is not None:
-        module_registry.set_enabled(plugin_id, False, user_id=int(user.id))
-    _kernel_mirror(int(user.id), deps.active_character_id(), plugin_id, False)
+    if registry.by_id(plugin_id, user_id=uid) is not None:
+        module_registry.set_enabled(plugin_id, False, user_id=uid)
+    _mirror_gate(uid, registry, plugin_id, enabled=False)
+    _kernel_mirror(uid, deps.active_character_id(), plugin_id, False)
     service_registry.get_service_registry().fire("on_disable", plugin_id)
-    _audit(int(user.id), plugin_id, "plugin.disable")
+    _audit(uid, plugin_id, "plugin.disable")
     return {"ok": True, "id": plugin_id, "enabled": False}
 
 
@@ -230,6 +264,8 @@ async def uninstall_plugin(
     else:
         module_registry.hide_plugin(plugin_id, uid)
         _kernel_mirror(uid, deps.active_character_id(), plugin_id, False)
+    # 卸载 / 隐藏后门控同步关闭，工具不再对该用户露出或被执行。
+    _mirror_gate(uid, registry, plugin_id, enabled=False)
     _audit(uid, plugin_id, "plugin.uninstall")
     return {"ok": True, "id": plugin_id, "uninstalled": True}
 
@@ -244,7 +280,9 @@ async def update_plugin_config(
     registry = module_registry.get_registry()
     if registry.by_id(plugin_id, user_id=int(user.id)) is None:
         raise AppError(ERR_MODULE, "这个插件还没装上", status_code=404)
-    config = module_registry.update_config(plugin_id, body.config, user_id=int(user.id))
+    uid = int(user.id)
+    config = module_registry.update_config(plugin_id, body.config, user_id=uid)
+    _mirror_gate(uid, registry, plugin_id, config=body.config)
     service_registry.get_service_registry().fire("on_config_change", plugin_id)
-    _audit(int(user.id), plugin_id, "plugin.config")
+    _audit(uid, plugin_id, "plugin.config")
     return {"ok": True, "id": plugin_id, "config": config}
