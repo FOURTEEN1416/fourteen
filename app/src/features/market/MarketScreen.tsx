@@ -1,11 +1,12 @@
 /**
- * 全屏「插件与技能市场」（指南 §4.1 / §4.2 / §4.3，W3）。
+ * 全屏「插件与技能市场」。
  *
- *  - 顶部搜索（防抖 + 清空按钮 + 无结果态）+ 7 个分区 chips；
- *  - 统一条目卡片：图标 · 标题 · 版本 · 一句描述 · 作者/来源 · 状态徽标 · 操作按钮；
- *  - 详情页：权限预览 · 能做什么（tools / 技能触发词）· 来源 · 版本 / 仓库 · 安装 / 启用 / 禁用 / 更新 / 卸载；
- *  - 「小程序 App」分区仅展示索引返回的测试条目，无条目时给空态；不预置任何具体应用。
- *  - 安装 / 启停 / 卸载 / 打开失败均有可见反馈，按钮不锁死，可重试；后端不可用时错误态 + 重试。
+ *  - 顶部搜索（250ms 防抖 + 过期请求作废防乱序覆盖 + 清空按钮 + 无结果态）+ 7 个分区 chips；
+ *  - 统一条目卡片：图标 · 标题 · 版本 · 一句描述 · 作者/来源 · 真实状态徽标 · 操作按钮；
+ *  - 详情面板：权限预览 · 能力面 / 触发词 · 来源 · 版本 / 仓库 · 配置入口（接真实 PUT 保存）；
+ *  - 安装阶段按接口真实 await 推进（提交注册 → 启用 → 完成），不用假百分比定时器；
+ *  - 支持 `initialItemId` 深链直达条目详情；找不到给降级提示；
+ *  - 安装 / 启停 / 卸载 / 打开失败均有可见反馈，按钮不锁死，可重试。
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -28,15 +29,18 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   disablePlugin,
   enablePlugin,
+  getCachedMarketIndex,
   getInstalledPlugins,
-  getMarketIndex,
   installPlugin,
+  invalidateMarketIndexCache,
+  savePluginConfig,
   uninstallPlugin,
   type InstallPluginPayload,
   type InstalledPlugin,
   type MarketItem,
 } from '../../api/marketApi';
 import {
+  enrichRecentFromIndex,
   forgetRecentApp,
   loadRecentApps,
   recordRecentApp,
@@ -48,7 +52,7 @@ import {
   MARKET_CHIPS,
   type MarketChip,
 } from './filter';
-import { buildCardVM, type CardVM } from './vm';
+import { appVisualFor, buildCardVM, launchUriForVM, type CardVM } from './vm';
 import {
   AppBar,
   Chip,
@@ -65,7 +69,12 @@ interface MarketScreenProps {
   onBack: () => void;
   /** 从消息托盘搜索带入的初始关键词。 */
   initialQuery?: string;
+  /** 深链直达条目 id：进入即打开该条目详情弹层。 */
+  initialItemId?: string;
 }
+
+/** 安装阶段：基于真实接口 await 推进，不使用假进度定时器。 */
+type InstallPhase = 'submitting' | 'enabling' | 'done';
 
 /** 权限键 → 可读中文标签；未收录的键原样展示。 */
 const PERMISSION_LABELS: Record<string, string> = {
@@ -99,21 +108,28 @@ function buildInstallPayload(vm: CardVM): InstallPluginPayload {
   };
 }
 
-/** 条目图标：有 URL 用 Image，否则回退网格图标。 */
-function CardIcon({ icon, kind }: { icon?: string; kind: string }) {
+type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+/** 条目图标：有 URL 用 Image，否则回退统一语义桶图标。 */
+function CardIcon({ vm, size = 48 }: { vm: CardVM; size?: number }) {
   const { theme } = useTheme();
-  if (icon) {
-    return <Image source={{ uri: icon }} style={styles.cardIcon} />;
+  if (vm.icon) {
+    return <Image source={{ uri: vm.icon }} style={{ width: size, height: size, borderRadius: radius.sm }} />;
   }
+  const visual = appVisualFor(vm);
   return (
-    <View style={[styles.cardIconFallback, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
-      <Ionicons name="grid-outline" size={18} color={theme.accent} />
-      <Text style={[styles.cardIconKind, { color: theme.text3 }]}>{kindLabel(kind)}</Text>
+    <View
+      style={[
+        styles.cardIconFallback,
+        { width: size, height: size, backgroundColor: theme[visual.bg], borderColor: theme.line },
+      ]}
+    >
+      <Ionicons name={visual.icon as IconName} size={size * 0.4} color={theme[visual.tint]} />
     </View>
   );
 }
 
-export default function MarketScreen({ onBack, initialQuery }: MarketScreenProps) {
+export default function MarketScreen({ onBack, initialQuery, initialItemId }: MarketScreenProps) {
   const { theme, type } = useTheme();
   const [query, setQuery] = useState(initialQuery ?? '');
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery ?? '');
@@ -128,7 +144,12 @@ export default function MarketScreen({ onBack, initialQuery }: MarketScreenProps
   const [busyId, setBusyId] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [phases, setPhases] = useState<Record<string, InstallPhase>>({});
+  const [configDraft, setConfigDraft] = useState<Record<string, string>>({});
+  const [configSaving, setConfigSaving] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 请求序号：过期响应作废，防止慢请求覆盖新状态。 */
+  const seqRef = useRef(0);
 
   const showToast = useCallback((message: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -136,38 +157,46 @@ export default function MarketScreen({ onBack, initialQuery }: MarketScreenProps
     toastTimer.current = setTimeout(() => setToast(null), 1800);
   }, []);
 
-  // 输入防抖：160ms 内连续打字不重复过滤。
+  // 输入防抖：250ms 内连续打字不重复过滤。
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query), 160);
+    const timer = setTimeout(() => setDebouncedQuery(query), 250);
     return () => clearTimeout(timer);
   }, [query]);
-
-  const load = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    setError(null);
-    const [marketRes, installedRes, recentRes] = await Promise.allSettled([
-      getMarketIndex(),
-      getInstalledPlugins(),
-      loadRecentApps(),
-    ]);
-    if (marketRes.status === 'fulfilled') setItems(marketRes.value.items ?? []);
-    if (installedRes.status === 'fulfilled') setInstalled(installedRes.value.items ?? []);
-    if (recentRes.status === 'fulfilled') setRecent(recentRes.value);
-    if (marketRes.status === 'rejected' && installedRes.status === 'rejected') {
-      setError('市场暂时连不上，稍后再试');
-    }
-    if (!silent) setLoading(false);
-    setRefreshing(false);
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const refreshInstalled = useCallback(async () => {
     const res = await getInstalledPlugins();
     setInstalled(res.items ?? []);
   }, []);
+
+  const load = useCallback(
+    async (silent = false) => {
+      const seq = ++seqRef.current;
+      if (!silent) setLoading(true);
+      setError(null);
+      const [marketRes, installedRes, recentRes] = await Promise.allSettled([
+        getCachedMarketIndex(),
+        getInstalledPlugins(),
+        loadRecentApps(),
+      ]);
+      if (seq !== seqRef.current) return;
+      const marketItems = marketRes.status === 'fulfilled' ? marketRes.value.items ?? [] : [];
+      if (marketRes.status === 'fulfilled') setItems(marketItems);
+      if (installedRes.status === 'fulfilled') setInstalled(installedRes.value.items ?? []);
+      if (recentRes.status === 'fulfilled') {
+        setRecent(enrichRecentFromIndex(recentRes.value, marketItems));
+      }
+      if (marketRes.status === 'rejected' && installedRes.status === 'rejected') {
+        setError('市场暂时连不上，稍后再试');
+      }
+      if (!silent) setLoading(false);
+      setRefreshing(false);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const installedIds = useMemo(() => new Set(installed.map((p) => p.id)), [installed]);
   const recentIds = useMemo(() => new Set(recent.map((r) => r.id)), [recent]);
@@ -200,6 +229,18 @@ export default function MarketScreen({ onBack, initialQuery }: MarketScreenProps
     [cards, detailId],
   );
 
+  // 深链直达：索引就绪后自动打开目标条目详情；找不到给降级提示。
+  useEffect(() => {
+    if (!initialItemId || detailId) return;
+    const card = cards.find((c) => c.id === initialItemId);
+    if (card) {
+      setDetailId(initialItemId);
+      setConfigDraft(configFromVM(card));
+    } else if (!loading) {
+      setDetailError('未找到这个条目，可能已下架');
+    }
+  }, [cards, initialItemId, detailId, loading]);
+
   const visible = useMemo(
     () =>
       filterMarketItems({
@@ -224,14 +265,6 @@ export default function MarketScreen({ onBack, initialQuery }: MarketScreenProps
     return visible.map((v) => byId.get(v.id)).filter((v): v is CardVM => Boolean(v));
   }, [visible, cards]);
 
-  /** 深链地址：优先 install.scheme://host；缺省回退空串。 */
-  const linkUri = (vm: CardVM): string => {
-    const install = vm.install;
-    if (!install?.scheme) return '';
-    const host = install.host || 'open';
-    return `${install.scheme}://${host}`;
-  };
-
   const busy = (id: string) => busyId === id;
 
   /** 统一动作包装：清空详情错误态；失败保留可见提示，按钮不锁死，可重试。 */
@@ -252,11 +285,25 @@ export default function MarketScreen({ onBack, initialQuery }: MarketScreenProps
     [showToast],
   );
 
+  const setPhase = (id: string, phase: InstallPhase) =>
+    setPhases((prev) => ({ ...prev, [id]: phase }));
+
   const handleInstall = useCallback(
     (vm: CardVM) => {
       void runAction(vm.id, async () => {
+        setPhase(vm.id, 'submitting');
         await installPlugin(buildInstallPayload(vm));
+        setPhase(vm.id, 'enabling');
         await refreshInstalled();
+        // 新装条目若默认停用，补一次启用；失败由上层错误态保留。
+        const fresh = (await getInstalledPlugins()).items ?? [];
+        const installedNow = fresh.find((p) => p.id === vm.id);
+        if (installedNow && !installedNow.enabled) {
+          await enablePlugin(vm.id);
+          await refreshInstalled();
+        }
+        invalidateMarketIndexCache();
+        setPhase(vm.id, 'done');
         showToast(vm.updateAvailable ? '已更新到最新版本' : '已安装');
       });
     },
@@ -269,6 +316,7 @@ export default function MarketScreen({ onBack, initialQuery }: MarketScreenProps
         if (enable) await enablePlugin(vm.id);
         else await disablePlugin(vm.id);
         await refreshInstalled();
+        invalidateMarketIndexCache();
         showToast(enable ? '已启用' : '已禁用');
       });
     },
@@ -287,6 +335,7 @@ export default function MarketScreen({ onBack, initialQuery }: MarketScreenProps
               await uninstallPlugin(vm.id);
               await forgetRecentApp(vm.id);
               await refreshInstalled();
+              invalidateMarketIndexCache();
               setRecent(await loadRecentApps());
               setDetailId(null);
               showToast('已卸载');
@@ -299,7 +348,7 @@ export default function MarketScreen({ onBack, initialQuery }: MarketScreenProps
 
   const handleOpen = useCallback(
     (vm: CardVM) => {
-      const uri = linkUri(vm);
+      const uri = launchUriForVM(vm);
       if (!uri) {
         showToast('这个条目还没有可打开的链接');
         return;
@@ -322,6 +371,33 @@ export default function MarketScreen({ onBack, initialQuery }: MarketScreenProps
       })();
     },
     [showToast],
+  );
+
+  const openDetail = useCallback((vm: CardVM) => {
+    setDetailId(vm.id);
+    setDetailError(null);
+    setConfigDraft(configFromVM(vm));
+  }, []);
+
+  const handleSaveConfig = useCallback(
+    (vm: CardVM) => {
+      void (async () => {
+        setConfigSaving(true);
+        setDetailError(null);
+        try {
+          const config: Record<string, unknown> = { ...configDraft };
+          await savePluginConfig(vm.id, config);
+          showToast('配置已保存');
+        } catch (err) {
+          const message = err instanceof Error ? err.message : '配置保存失败，请再试一次';
+          setDetailError(message);
+          showToast(message);
+        } finally {
+          setConfigSaving(false);
+        }
+      })();
+    },
+    [configDraft, showToast],
   );
 
   const isSearching = debouncedQuery.trim().length > 0;
@@ -397,6 +473,7 @@ export default function MarketScreen({ onBack, initialQuery }: MarketScreenProps
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
+              invalidateMarketIndexCache();
               void load(true);
             }}
             colors={[theme.accent]}
@@ -424,10 +501,8 @@ export default function MarketScreen({ onBack, initialQuery }: MarketScreenProps
               key={vm.id}
               vm={vm}
               busy={busy(vm.id)}
-              onOpenDetail={() => {
-                setDetailId(vm.id);
-                setDetailError(null);
-              }}
+              phase={phases[vm.id]}
+              onOpenDetail={() => openDetail(vm)}
               onInstall={handleInstall}
               onToggle={handleToggle}
             />
@@ -440,6 +515,10 @@ export default function MarketScreen({ onBack, initialQuery }: MarketScreenProps
           vm={detail}
           busy={busy(detail.id)}
           error={detailError}
+          configDraft={configDraft}
+          configSaving={configSaving}
+          onConfigChange={(key, value) => setConfigDraft((prev) => ({ ...prev, [key]: value }))}
+          onSaveConfig={() => handleSaveConfig(detail)}
           onClose={() => setDetailId(null)}
           onInstall={() => handleInstall(detail)}
           onToggle={() => handleToggle(detail, !detail.enabled)}
@@ -454,6 +533,15 @@ export default function MarketScreen({ onBack, initialQuery }: MarketScreenProps
         </View>
       ) : null}
     </Screen>
+  );
+}
+
+/** 从卡片既有配置初始化草稿（纯函数）。 */
+function configFromVM(vm: CardVM): Record<string, string> {
+  const source = vm.install?.config;
+  if (!source || typeof source !== 'object') return {};
+  return Object.fromEntries(
+    Object.entries(source).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]),
   );
 }
 
@@ -475,12 +563,13 @@ function CardSkeleton() {
 interface MarketCardProps {
   vm: CardVM;
   busy: boolean;
+  phase?: InstallPhase;
   onOpenDetail: () => void;
   onInstall: (vm: CardVM) => void;
   onToggle: (vm: CardVM, enable: boolean) => void;
 }
 
-function MarketCard({ vm, busy, onOpenDetail, onInstall, onToggle }: MarketCardProps) {
+function MarketCard({ vm, busy, phase, onOpenDetail, onInstall, onToggle }: MarketCardProps) {
   const { theme, type } = useTheme();
 
   return (
@@ -490,7 +579,7 @@ function MarketCard({ vm, busy, onOpenDetail, onInstall, onToggle }: MarketCardP
       onPress={onOpenDetail}
       style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}
     >
-      <CardIcon icon={vm.icon} kind={vm.kind} />
+      <CardIcon vm={vm} />
       <View style={styles.cardBody}>
         <View style={styles.cardTop}>
           <Text style={[type.body, styles.cardTitle, { color: theme.text }]} numberOfLines={1}>
@@ -509,7 +598,7 @@ function MarketCard({ vm, busy, onOpenDetail, onInstall, onToggle }: MarketCardP
           <Text style={[type.meta, styles.cardAuthor, { color: theme.text3 }]} numberOfLines={1}>
             {vm.author || kindLabel(vm.kind)}
           </Text>
-          <CardStatus vm={vm} busy={busy} onInstall={onInstall} onToggle={onToggle} />
+          <CardStatus vm={vm} busy={busy} phase={phase} onInstall={onInstall} onToggle={onToggle} />
         </View>
       </View>
     </Pressable>
@@ -528,13 +617,13 @@ function StatusBadge({ vm }: { vm: CardVM }) {
   if (vm.enabled) {
     return (
       <View style={[styles.badge, { borderColor: theme.line, backgroundColor: theme.surface2 }]}>
-        <Text style={[type.meta, styles.badgeText, { color: theme.success }]}>已启用</Text>
+        <Text style={[type.meta, styles.badgeText, { color: theme.success }]}>已安装·启用中</Text>
       </View>
     );
   }
   return (
     <View style={[styles.badge, { borderColor: theme.line, backgroundColor: theme.surface2 }]}>
-      <Text style={[type.meta, styles.badgeText, { color: theme.text3 }]}>已禁用</Text>
+      <Text style={[type.meta, styles.badgeText, { color: theme.text3 }]}>已安装·停用</Text>
     </View>
   );
 }
@@ -542,11 +631,25 @@ function StatusBadge({ vm }: { vm: CardVM }) {
 interface CardStatusProps {
   vm: CardVM;
   busy: boolean;
+  phase?: InstallPhase;
   onInstall: (vm: CardVM) => void;
   onToggle: (vm: CardVM, enable: boolean) => void;
 }
 
-function CardStatus({ vm, busy, onInstall, onToggle }: CardStatusProps) {
+function phaseLabel(phase?: InstallPhase): string {
+  switch (phase) {
+    case 'submitting':
+      return '安装中…';
+    case 'enabling':
+      return '启用中…';
+    case 'done':
+      return '已安装';
+    default:
+      return '安装';
+  }
+}
+
+function CardStatus({ vm, busy, phase, onInstall, onToggle }: CardStatusProps) {
   const { theme, type } = useTheme();
 
   if (!vm.installed) {
@@ -555,6 +658,7 @@ function CardStatus({ vm, busy, onInstall, onToggle }: CardStatusProps) {
         disabled={busy}
         onPress={() => onInstall(vm)}
         accessibilityRole="button"
+        accessibilityState={{ disabled: busy }}
         style={[
           styles.statusBtn,
           { borderColor: theme.accent, backgroundColor: theme.accentSoft, opacity: busy ? 0.5 : 1 },
@@ -563,7 +667,9 @@ function CardStatus({ vm, busy, onInstall, onToggle }: CardStatusProps) {
         {busy ? (
           <ActivityIndicator size="small" color={theme.accent} />
         ) : (
-          <Text style={[type.meta, styles.statusBtnText, { color: theme.accent }]}>安装</Text>
+          <Text style={[type.meta, styles.statusBtnText, { color: theme.accent }]}>
+            {phaseLabel(phase)}
+          </Text>
         )}
       </Pressable>
     );
@@ -576,6 +682,7 @@ function CardStatus({ vm, busy, onInstall, onToggle }: CardStatusProps) {
         disabled={busy}
         onPress={() => onToggle(vm, !vm.enabled)}
         accessibilityRole="button"
+        accessibilityState={{ disabled: busy }}
         style={[
           styles.statusBtn,
           { borderColor: theme.line, backgroundColor: theme.surface, opacity: busy ? 0.5 : 1 },
@@ -599,6 +706,10 @@ interface DetailModalProps {
   vm: CardVM;
   busy: boolean;
   error: string | null;
+  configDraft: Record<string, string>;
+  configSaving: boolean;
+  onConfigChange: (key: string, value: string) => void;
+  onSaveConfig: () => void;
   onClose: () => void;
   onInstall: () => void;
   onToggle: () => void;
@@ -606,11 +717,26 @@ interface DetailModalProps {
   onOpen: () => void;
 }
 
-function DetailModal({ vm, busy, error, onClose, onInstall, onToggle, onUninstall, onOpen }: DetailModalProps) {
+function DetailModal({
+  vm,
+  busy,
+  error,
+  configDraft,
+  configSaving,
+  onConfigChange,
+  onSaveConfig,
+  onClose,
+  onInstall,
+  onToggle,
+  onUninstall,
+  onOpen,
+}: DetailModalProps) {
   const { theme, type } = useTheme();
   const tools = vm.expose?.tools ?? [];
   const instructions = vm.instructions ?? [];
-  const canOpen = Boolean(vm.install?.scheme);
+  const canOpen = Boolean(launchUriForVM(vm));
+  const configEntries = Object.entries(configDraft);
+  const hasConfig = vm.install?.config && Object.keys(vm.install.config).length > 0;
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
@@ -621,7 +747,7 @@ function DetailModal({ vm, busy, error, onClose, onInstall, onToggle, onUninstal
         >
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <View style={styles.panelHead}>
-              <CardIcon icon={vm.icon} kind={vm.kind} />
+              <CardIcon vm={vm} size={48} />
               <View style={styles.panelTitleWrap}>
                 <Text style={[type.body, styles.panelTitle, { color: theme.text }]} numberOfLines={1}>
                   {vm.title}
@@ -693,6 +819,38 @@ function DetailModal({ vm, busy, error, onClose, onInstall, onToggle, onUninstal
               {vm.repository?.url ? <MetaLine label="仓库" value={vm.repository.url} /> : null}
               {vm.homepage ? <MetaLine label="主页" value={vm.homepage} /> : null}
             </View>
+
+            {hasConfig ? (
+              <>
+                <Divider inset />
+                <Text style={[type.meta, styles.sectionLabel, { color: theme.text3 }]}>配置</Text>
+                {configEntries.map(([key, value]) => (
+                  <View key={key} style={styles.configRow}>
+                    <Text style={[type.meta, styles.configKey, { color: theme.text3 }]}>{key}</Text>
+                    <TextInput
+                      value={value}
+                      onChangeText={(v) => onConfigChange(key, v)}
+                      placeholder="配置值"
+                      placeholderTextColor={theme.text3}
+                      style={[styles.configInput, { color: theme.text, borderColor: theme.line }]}
+                      autoCorrect={false}
+                    />
+                  </View>
+                ))}
+                <Pressable
+                  disabled={configSaving}
+                  onPress={onSaveConfig}
+                  accessibilityRole="button"
+                  style={[styles.secondaryBtn, { borderColor: theme.line, opacity: configSaving ? 0.6 : 1 }]}
+                >
+                  {configSaving ? (
+                    <ActivityIndicator size="small" color={theme.accent} />
+                  ) : (
+                    <Text style={[type.meta, { color: theme.text2 }]}>保存配置</Text>
+                  )}
+                </Pressable>
+              </>
+            ) : null}
 
             {error ? (
               <Text style={[type.meta, styles.errorLine, { color: theme.danger }]}>{error}</Text>
@@ -805,17 +963,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  cardIcon: { width: 48, height: 48, borderRadius: radius.sm },
   cardIconFallback: {
-    width: 48,
-    height: 48,
     borderRadius: radius.sm,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
   },
-  cardIconKind: { fontSize: 9, letterSpacing: 0.4 },
   cardBody: { flex: 1, minWidth: 0, gap: space.xs },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   cardTitle: { flex: 1, fontSize: 16, fontWeight: '600', fontFamily: serifFamily, letterSpacing: 0.4 },
@@ -866,6 +1020,16 @@ const styles = StyleSheet.create({
   metaLine: { flexDirection: 'row', gap: space.md },
   metaLabel: { width: 44 },
   metaValue: { flex: 1 },
+  configRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.xs },
+  configKey: { width: 96 },
+  configInput: {
+    flex: 1,
+    height: 36,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.sm,
+    paddingHorizontal: space.sm,
+    fontSize: 13,
+  },
   errorLine: { marginTop: space.sm, fontSize: 12.5, lineHeight: 18 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
   primaryBtn: { flexGrow: 1, minWidth: 120, paddingVertical: 11, borderRadius: radius.button, alignItems: 'center' },
