@@ -16,6 +16,7 @@ import {
 } from '../src/features/messages/tray';
 import { enrichRecentFromIndex } from '../src/features/market/recentApps';
 import type { MarketItem } from '../src/api/marketApi';
+import { appVisualDistinct, classifyBucket } from '../src/features/market/vm';
 
 describe('revealTrayForOffset（旧阈值入口，保留兼容）', () => {
   it('阈值为 64dp', () => {
@@ -195,5 +196,27 @@ describe('enrichRecentFromIndex（存量最近记录补齐）', () => {
     expect(enriched[0].icon).toBe('https://example.com/icon.png');
     expect(enriched[0].launch_uri).toBe('aiy_test://open');
     expect(enriched[1].title).toBe('找不到');
+  });
+});
+
+describe('托盘网格图标去重与提醒语义桶', () => {
+  it('学习提醒即便 kind 为 persona_pack 也归入闹钟桶', () => {
+    expect(classifyBucket({ id: 'study_reminder', kind: 'persona_pack', title: '学习提醒' })).toBe('alarm');
+  });
+
+  it('appVisualDistinct 在同网格顺延避开已用图标', () => {
+    const items = [
+      { id: 'm1', kind: 'mcp', title: 'MCP 甲' },
+      { id: 'm2', kind: 'mcp', title: 'MCP 乙' },
+      { id: 'm3', kind: 'mcp', title: 'MCP 丙' },
+      { id: 'm4', kind: 'mcp', title: 'MCP 丁' },
+    ];
+    const used = new Set<string>();
+    const icons = items.map((it) => {
+      const v = appVisualDistinct(it, used);
+      used.add(v.icon);
+      return v.icon;
+    });
+    expect(new Set(icons).size).toBe(items.length);
   });
 });

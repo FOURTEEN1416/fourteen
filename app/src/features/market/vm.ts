@@ -138,7 +138,7 @@ const BUCKET_ICONS: Record<BucketKey, { primary: string; alternates: string[]; t
   app: { primary: 'apps-outline', alternates: ['phone-portrait-outline', 'tablet-portrait-outline'], tint: 'accent', bg: 'brandSoft' },
   tool: { primary: 'build-outline', alternates: ['hammer-outline', 'wrench-outline'], tint: 'accent', bg: 'surface2' },
   skill: { primary: 'sparkles-outline', alternates: ['bulb-outline', 'color-wand-outline'], tint: 'success', bg: 'surface2' },
-  mcp: { primary: 'server-outline', alternates: ['cloud-outline', 'globe-outline'], tint: 'accent', bg: 'accentSoft' },
+  mcp: { primary: 'server-outline', alternates: ['hardware-chip-outline', 'cloud-outline', 'globe-outline', 'code-slash-outline'], tint: 'accent', bg: 'accentSoft' },
   persona: { primary: 'person-outline', alternates: ['people-outline', 'heart-outline'], tint: 'her', bg: 'surfaceAlt' },
   runtime: { primary: 'settings-outline', alternates: ['cog-outline', 'clipboard-outline'], tint: 'her', bg: 'surfaceAlt' },
   alarm: { primary: 'alarm-outline', alternates: ['timer-outline', 'time-outline'], tint: 'warning', bg: 'accentSoft' },
@@ -169,15 +169,15 @@ export function classifyBucket(input: VisualInput): BucketKey {
       return 'skill';
     case 'mcp':
       return 'mcp';
-    case 'persona_pack':
-      return 'persona';
     case 'runtime':
       return 'runtime';
     default:
       break;
   }
 
-  if (/提醒|闹钟|时间|alarm|remind|clock|timer/.test(hay)) return 'alarm';
+  // 「学习提醒」虽是 persona_pack，但闹钟语义优先于人物头像桶，避免与导师/角色卡片图标撞车。
+  if (/提醒|闹钟|alarm|remind|clock|timer/.test(hay)) return 'alarm';
+  if (input.kind === 'persona_pack') return 'persona';
   if (/学习|学术|书|课|school|book|study|course|academic|library/.test(title)) return 'study';
   if (/链接|link|http|scheme|深链|attach/.test(hay)) return 'link';
   if (/官方|精选|star|featured|推荐|ribbon|medal/.test(title)) return 'star';
@@ -201,6 +201,28 @@ export function appVisualFor(input: VisualInput, opts: { recent?: boolean } = {}
     return { icon, tint: 'her', bg: 'surfaceAlt' };
   }
   return { icon, tint: def.tint, bg: def.bg };
+}
+
+/** 在同一网格内分配不重复的备选图标（按桶变体顺序顺延避开已用图标，确定性可复现）。 */
+export function appVisualDistinct(
+  input: VisualInput,
+  usedIcons: ReadonlySet<string>,
+  opts: { recent?: boolean } = {},
+): VisualSpec {
+  const base = appVisualFor(input, opts);
+  if (usedIcons.has(base.icon)) {
+    const bucket = classifyBucket(input);
+    const def = BUCKET_ICONS[bucket];
+    const variants = [def.primary, ...def.alternates];
+    const start = variants.indexOf(base.icon);
+    for (let step = 1; step < variants.length; step += 1) {
+      const candidate = variants[(start + step + variants.length) % variants.length];
+      if (!usedIcons.has(candidate)) {
+        return { ...base, icon: candidate };
+      }
+    }
+  }
+  return base;
 }
 
 /** 卡片 VM 的可拉起深链：优先 install.scheme://host，其次 homepage。 */

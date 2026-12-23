@@ -27,7 +27,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 
 import type { MarketItem } from '../../api/marketApi';
-import { getCachedMarketIndex, itemLaunchUri } from '../../api/marketApi';
+import { getCachedMarketIndex } from '../../api/marketApi';
+import { appVisualDistinct } from '../market/vm';
 import type { RecentApp } from '../market/recentApps';
 import { RECENT_LIMIT } from '../market/recentApps';
 import { localizedText } from '../market/filter';
@@ -37,7 +38,6 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { hairline, radius, shadow, space } from '../../theme/tokens';
 import {
   PULL_CLOSE_THRESHOLD,
-  appVisualFor,
   panVelocityDpPerSec,
   pickRecommendations,
   visibleRecent,
@@ -56,6 +56,32 @@ const GRID_COLUMNS = 4;
 const PANEL_HEIGHT_RATIO = 0.78;
 /** 顶部抽屉入场初始位移（负值从屏幕上方滑入到 0，符合向下垂帘方向）。 */
 const ENTER_OFFSET = -36;
+
+type TrayCellInput = {
+  id: string;
+  title: string;
+  kind: string;
+  icon?: string;
+  launch_uri: string;
+  recent?: boolean;
+};
+
+/** 仅真正可拉起的深链（launch_uri / install.scheme）直接启动；homepage 网页地址不抢占详情页。 */
+export function trayItemLaunchUri(item: MarketItem): string {
+  if (item.launch_uri?.trim()) return item.launch_uri.trim();
+  if (item.install?.scheme) return `${item.install.scheme}://${item.install.host || 'open'}`;
+  return '';
+}
+
+function buildGridCells(entries: TrayCellInput[]) {
+  const used = new Set<string>();
+  return entries.map((e) => {
+    const remoteIcon = e.icon && /^https?:\/\//i.test(e.icon) ? e.icon : undefined;
+    const visual = appVisualDistinct(e, used, { recent: e.recent });
+    used.add(visual.icon);
+    return { ...e, remoteIcon, visual };
+  });
+}
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -161,32 +187,65 @@ export default function MessagesTray({
 
   const translateY = Animated.add(slide, drag);
 
-  const renderGridItem = (entry: {
-    id: string;
-    title: string;
-    kind: string;
-    icon?: string;
-    launch_uri?: string;
-    recent?: boolean;
-  }) => {
-    const visual = appVisualFor(entry, { recent: Boolean(entry.recent) });
+  const searchedCells = useMemo(
+    () =>
+      buildGridCells(
+        searched.map((it) => ({
+          id: it.id,
+          title: localizedText(it.title),
+          kind: it.kind,
+          icon: it.icon,
+          launch_uri: trayItemLaunchUri(it),
+        })),
+      ),
+    [searched],
+  );
+  const recentCells = useMemo(
+    () =>
+      buildGridCells(
+        recentItems.map((app) => ({
+          id: app.id,
+          title: app.title,
+          kind: app.kind,
+          icon: app.icon,
+          launch_uri: app.launch_uri || '',
+          recent: true,
+        })),
+      ),
+    [recentItems],
+  );
+  const recommendCells = useMemo(
+    () =>
+      buildGridCells(
+        recommends.map((it) => ({
+          id: it.id,
+          title: localizedText(it.title),
+          kind: it.kind,
+          icon: it.icon,
+          launch_uri: trayItemLaunchUri(it),
+        })),
+      ),
+    [recommends],
+  );
+
+  const renderGridItem = (cell: ReturnType<typeof buildGridCells>[number]) => {
     return (
       <Pressable
-        key={entry.id}
-        onPress={() => (entry.launch_uri ? onLaunch(entry as RecentApp) : onOpenDetail(entry.id))}
+        key={cell.id}
+        onPress={() => (cell.launch_uri ? onLaunch(cell as unknown as RecentApp) : onOpenDetail(cell.id))}
         accessibilityRole="button"
-        accessibilityLabel={entry.title}
+        accessibilityLabel={cell.title}
         style={styles.gridItem}
       >
-        {entry.icon ? (
-          <Image source={{ uri: entry.icon }} style={styles.gridIconImage} />
+        {cell.remoteIcon ? (
+          <Image source={{ uri: cell.remoteIcon }} style={styles.gridIconImage} />
         ) : (
-          <View style={[styles.gridIcon, { backgroundColor: theme[visual.bg] }]}>
-            <Ionicons name={visual.icon as IconName} size={20} color={theme[visual.tint]} />
+          <View style={[styles.gridIcon, { backgroundColor: theme[cell.visual.bg] }]}>
+            <Ionicons name={cell.visual.icon as IconName} size={20} color={theme[cell.visual.tint]} />
           </View>
         )}
         <Text style={[type.meta, styles.gridTitle, { color: theme.text }]} numberOfLines={1}>
-          {entry.title}
+          {cell.title}
         </Text>
       </Pressable>
     );
@@ -273,15 +332,7 @@ export default function MessagesTray({
               </View>
             ) : (
               <View style={styles.grid}>
-                {searched.map((item) =>
-                  renderGridItem({
-                    id: item.id,
-                    title: localizedText(item.title),
-                    kind: item.kind,
-                    icon: item.icon,
-                    launch_uri: itemLaunchUri(item),
-                  }),
-                )}
+                {searchedCells.map((cell) => renderGridItem(cell))}
               </View>
             )}
           </View>
@@ -291,7 +342,7 @@ export default function MessagesTray({
               <>
                 <Text style={[type.meta, styles.section, { color: theme.text3 }]}>最近使用的小程序</Text>
                 <View style={styles.grid}>
-                  {recentItems.map((app) => renderGridItem({ ...app, recent: true }))}
+                  {recentCells.map((cell) => renderGridItem(cell))}
                 </View>
               </>
             ) : null}
@@ -314,15 +365,7 @@ export default function MessagesTray({
               </Pressable>
             ) : (
               <View style={styles.grid}>
-                {recommends.map((item) =>
-                  renderGridItem({
-                    id: item.id,
-                    title: localizedText(item.title),
-                    kind: item.kind,
-                    icon: item.icon,
-                    launch_uri: itemLaunchUri(item),
-                  }),
-                )}
+                {recommendCells.map((cell) => renderGridItem(cell))}
               </View>
             )}
           </View>

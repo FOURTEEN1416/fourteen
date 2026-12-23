@@ -156,7 +156,7 @@ export type RootStackParamList = {
   // 意见反馈支持预填（从聊天信息页「投诉」进来带类别与角色上下文）
   SettingsFeedback: { kind?: string; content?: string } | undefined;
   // /market（全屏插件与技能市场；可带初始搜索词 q 与直达条目 itemId）
-  Market: { q?: string; itemId?: string } | undefined;
+  Market: { q?: string; itemId?: string; item?: string } | undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -484,7 +484,7 @@ function MarketRoute({ route, navigation }: { route: RouteProp<RootStackParamLis
     <MarketScreen
       onBack={() => navigation.goBack()}
       initialQuery={route.params?.q}
-      initialItemId={route.params?.itemId}
+      initialItemId={route.params?.itemId ?? route.params?.item}
     />
   );
 }
