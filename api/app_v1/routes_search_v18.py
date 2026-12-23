@@ -30,10 +30,12 @@ router = APIRouter(tags=["app-v1"])
 ALL_SCOPES = ("messages", "characters", "knowledge", "moments")
 
 
-def _search_characters(user: User, query: str, limit: int) -> list[dict[str, Any]]:
+def _search_characters(
+    user: User, query: str, limit: int, visible_ids: list[str]
+) -> list[dict[str, Any]]:
     ql = query.lower()
     items: list[dict[str, Any]] = []
-    for cid in deps.visible_character_ids(user):
+    for cid in visible_ids:
         try:
             card = deps.character_card(cid)
         except AppError:
@@ -55,10 +57,12 @@ def _search_characters(user: User, query: str, limit: int) -> list[dict[str, Any
     return items
 
 
-def _search_knowledge(user: User, query: str, limit: int) -> list[dict[str, Any]]:
+def _search_knowledge(
+    user: User, query: str, limit: int, visible_ids: list[str]
+) -> list[dict[str, Any]]:
     service = get_knowledge_service()
     items: list[dict[str, Any]] = []
-    for cid in deps.visible_character_ids(user):
+    for cid in visible_ids:
         try:
             result = service.search(cid, query, top_k=limit)
             chunks = result.get_top(limit)
@@ -96,12 +100,19 @@ async def global_search(
     wanted = [s.strip() for s in scopes.split(",") if s.strip()] or list(ALL_SCOPES)
     wanted = [s for s in wanted if s in ALL_SCOPES]
 
+    # 可见角色列表只解析一次，characters / knowledge 两组检索共用，避免重复扫角色目录。
+    visible_ids = deps.visible_character_ids(user)
+
     runners = {
         "messages": lambda: asyncio.to_thread(
             store_v18_chat.search_all_messages, int(user.id), query, limit
         ),
-        "characters": lambda: asyncio.to_thread(_search_characters, user, query, limit),
-        "knowledge": lambda: asyncio.to_thread(_search_knowledge, user, query, limit),
+        "characters": lambda: asyncio.to_thread(
+            _search_characters, user, query, limit, visible_ids
+        ),
+        "knowledge": lambda: asyncio.to_thread(
+            _search_knowledge, user, query, limit, visible_ids
+        ),
         "moments": lambda: asyncio.to_thread(
             store_v18_chat.search_moments, int(user.id), query, limit
         ),
