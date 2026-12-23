@@ -742,6 +742,83 @@ class StructuredMemory:
             )
             conn.commit()
             return {**base, "fact_id": int(cursor.lastrowid), "action": "inserted"}
+
+    def backfill_facts_character_id(
+        self,
+        fact_character_map: dict[int, str] | None = None,
+        session_fact_map: dict[str, list[int]] | None = None,
+        session_character_map: dict[str, str] | None = None,
+    ) -> dict[str, int]:
+        """保守回填存量事实的 ``character_id``（零误绑，可重复执行，幂等）。
+
+        背景：角色隔离列上线前写入的历史行 ``character_id=''``，查询按
+        ``character_id=? OR character_id=''`` 兼容可见，存在跨角色串画像风险。
+        本表**没有** session_id / thread_id / chat_id / meta 列，无法从行内字段反推
+        会话→角色；归属只能由调用方显式提供：
+
+        - ``fact_character_map``：``fact_id -> character_id``（最直接，优先采用）；
+        - ``session_fact_map`` + ``session_character_map``：会话 → 事实 id 列表、
+          会话 → 角色；仅当某个会话唯一映射到一个非空角色时，才绑定该会话下事实。
+
+        口径（防误绑优先于回填覆盖）：
+        - 只更新 ``character_id='' OR character_id IS NULL`` 的行；已有归属的行不动；
+        - 同一 fact_id 在两处映射到不同角色 → 冲突，保持 '' 不绑；
+        - 来源不明 / 无法唯一归属的历史空串事实**保持跨角色共享可见**，绝不强行绑到
+          某一角色——误绑会把 A 的偏好泄到 B 的画像，比共享可见更糟；
+        - 第二遍执行 0 行更新（幂等）。
+
+        返回 ``{"scanned": n, "bound": n, "skipped_unresolved": n}``。
+        """
+        bindings: dict[int, str] = {}
+        conflicts: set[int] = set()
+
+        for fact_id, cid in (fact_character_map or {}).items():
+            cid = str(cid or "").strip()
+            if not cid:
+                continue
+            fid = int(fact_id)
+            if fid in bindings and bindings[fid] != cid:
+                conflicts.add(fid)
+                bindings.pop(fid, None)
+            else:
+                bindings[fid] = cid
+
+        for sid, fact_ids in (session_fact_map or {}).items():
+            cid = str((session_character_map or {}).get(sid) or "").strip()
+            if not cid:
+                continue
+            for fid in (int(x) for x in (fact_ids or [])):
+                if fid in conflicts:
+                    continue
+                if fid in bindings and bindings[fid] != cid:
+                    conflicts.add(fid)
+                    bindings.pop(fid, None)
+                else:
+                    bindings.setdefault(fid, cid)
+
+        bound = 0
+        skipped = 0
+        with self._conn(write=True) as conn:
+            rows = conn.execute(
+                "SELECT id, character_id FROM user_facts "
+                "WHERE character_id = '' OR character_id IS NULL"
+            ).fetchall()
+            for row in rows:
+                fid = int(row["id"])
+                cid = bindings.get(fid)
+                if cid:
+                    conn.execute(
+                        "UPDATE user_facts SET character_id = ?, "
+                        "updated_at = CURRENT_TIMESTAMP "
+                        "WHERE id = ? AND (character_id = '' OR character_id IS NULL)",
+                        (cid, fid),
+                    )
+                    bound += 1
+                else:
+                    skipped += 1
+            conn.commit()
+        return {"scanned": len(rows), "bound": bound, "skipped_unresolved": skipped}
+
     def get_facts(self, category: str | None = None,
                   min_confidence: float = 0.0,
                   limit: int = 50,
