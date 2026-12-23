@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from typing import Any
@@ -38,6 +39,38 @@ logger = logging.getLogger("group_runtime.runtime")
 _MENTION_RE = re.compile(r"@([A-Za-z0-9_一-龥]{1,20})")
 _COMPOSE_TIMEOUT = 25.0
 _CONSIDER_TIMEOUT = 3.0
+
+
+class _DeltaBatcher:
+    """群流 token 无损合批器：按字符阈值/短句标点/最大等待时间切批。"""
+
+    def __init__(self, max_chars: int = 18, max_wait: float = 0.15) -> None:
+        self._max_chars = max_chars
+        self._max_wait = max_wait
+        self._buf: list[str] = []
+        self._chars = 0
+        self._since = time.monotonic()
+
+    def add(self, delta: str) -> str:
+        self._buf.append(delta)
+        self._chars += len(delta)
+        last = self._buf[-1]
+        if (
+            self._chars >= self._max_chars
+            or (last.endswith(("\n", "。", "！", "？", "!", "?")) and self._chars >= 6)
+            or time.monotonic() - self._since >= self._max_wait
+        ):
+            return self.flush()
+        return ""
+
+    def flush(self) -> str:
+        if not self._buf:
+            return ""
+        piece = "".join(self._buf)
+        self._buf.clear()
+        self._chars = 0
+        self._since = time.monotonic()
+        return piece
 
 
 def _parse_mentions(text: str, members: list[str], name_map: dict[str, str]) -> tuple[str, ...]:
@@ -367,6 +400,10 @@ class GroupRuntime:
             yield {"type": "speech_start", "event_id": event_id, "character_id": winner.character_id}
 
             chunks: list[str] = []
+            # 群流按字符量/标点/时间窗无损合批，避免上游逐字 delta 触发前端逐 token setState；
+            # 拼回的 delta 与原流逐字完全一致，正文仍以 speech_end 清洗后文本为准。
+            batcher = _DeltaBatcher()
+
             if self.llm is not None and hasattr(self.llm, "chat_stream"):
                 try:
                     async for delta in self.llm.chat_stream(
@@ -376,12 +413,14 @@ class GroupRuntime:
                     ):
                         if delta:
                             chunks.append(delta)
-                            yield {
-                                "type": "token",
-                                "event_id": event_id,
-                                "character_id": winner.character_id,
-                                "delta": delta,
-                            }
+                            merged = batcher.add(delta)
+                            if merged:
+                                yield {
+                                    "type": "token",
+                                    "event_id": event_id,
+                                    "character_id": winner.character_id,
+                                    "delta": merged,
+                                }
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("chat_stream 失败: %s", exc)
             elif self.llm is not None:
@@ -393,14 +432,24 @@ class GroupRuntime:
                     )
                     for chunk in _fake_chunks(text):
                         chunks.append(chunk)
-                        yield {
-                            "type": "token",
-                            "event_id": event_id,
-                            "character_id": winner.character_id,
-                            "delta": chunk,
-                        }
+                        merged = batcher.add(chunk)
+                        if merged:
+                            yield {
+                                "type": "token",
+                                "event_id": event_id,
+                                "character_id": winner.character_id,
+                                "delta": merged,
+                            }
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("chat 失败: %s", exc)
+            tail_piece = batcher.flush()
+            if tail_piece:
+                yield {
+                    "type": "token",
+                    "event_id": event_id,
+                    "character_id": winner.character_id,
+                    "delta": tail_piece,
+                }
 
             text = "".join(chunks).strip()
             if text:
