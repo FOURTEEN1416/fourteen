@@ -136,7 +136,7 @@ export interface VisualSpec {
 /** 各桶主图标 / 备选图标（同桶内按 id 哈希轮换，避免相邻条目图标重复）。 */
 const BUCKET_ICONS: Record<BucketKey, { primary: string; alternates: string[]; tint: keyof Theme; bg: keyof Theme }> = {
   app: { primary: 'apps-outline', alternates: ['phone-portrait-outline', 'tablet-portrait-outline'], tint: 'accent', bg: 'brandSoft' },
-  tool: { primary: 'build-outline', alternates: ['hammer-outline', 'wrench-outline'], tint: 'accent', bg: 'surface2' },
+  tool: { primary: 'build-outline', alternates: ['hammer-outline', 'construct-outline'], tint: 'accent', bg: 'surface2' },
   skill: { primary: 'sparkles-outline', alternates: ['bulb-outline', 'color-wand-outline'], tint: 'success', bg: 'surface2' },
   mcp: { primary: 'server-outline', alternates: ['hardware-chip-outline', 'cloud-outline', 'globe-outline', 'code-slash-outline'], tint: 'accent', bg: 'accentSoft' },
   persona: { primary: 'person-outline', alternates: ['people-outline', 'heart-outline'], tint: 'her', bg: 'surfaceAlt' },

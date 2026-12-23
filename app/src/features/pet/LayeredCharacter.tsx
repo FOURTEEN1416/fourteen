@@ -14,7 +14,7 @@
  * 降级：仅 reduce-motion 时不挂循环 / 弹簧 / 眨眼；预览态保留全部生命感动效；缺层素材渲染跳过。
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Image,
@@ -340,6 +340,14 @@ export function LayeredCharacter({
   };
 
   const height = width * PET_SPRITE_RATIO;
+  const swayDeg = useMemo(
+    () => sway.interpolate({ inputRange: [-10, 10], outputRange: ['-10deg', '10deg'], extrapolate: 'clamp' }),
+    [sway],
+  );
+  const tiltDeg = useMemo(
+    () => tilt.interpolate({ inputRange: [-10, 10], outputRange: ['-10deg', '10deg'], extrapolate: 'clamp' }),
+    [tilt],
+  );
 
   return (
     <Animated.View
@@ -358,7 +366,12 @@ export function LayeredCharacter({
         ]}
       >
         <Animated.View
-          style={[styles.head, { transform: [{ rotate: `${sway}deg` }, { rotate: `${tilt}deg` }] }]}
+          style={[
+            styles.head,
+            {
+              transform: [{ rotate: swayDeg }, { rotate: tiltDeg }],
+            },
+          ]}
         >
           {LAYER_ORDER.map(renderLayer)}
           {/* 伪光照：AO 软阴影 / 顶部高光 / 发丝流向，低透明度整帧叠加，随头层微视差 */}

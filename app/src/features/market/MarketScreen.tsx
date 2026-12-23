@@ -150,6 +150,8 @@ export default function MarketScreen({ onBack, initialQuery, initialItemId }: Ma
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 请求序号：过期响应作废，防止慢请求覆盖新状态。 */
   const seqRef = useRef(0);
+  /** 深链直达目标只自动展开一次；用户手动关闭后不得被同一参数重新拉起。 */
+  const handledInitialRef = useRef<string | null>(null);
 
   const showToast = useCallback((message: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -229,17 +231,23 @@ export default function MarketScreen({ onBack, initialQuery, initialItemId }: Ma
     [cards, detailId],
   );
 
-  // 深链直达：索引就绪后自动打开目标条目详情；找不到给降级提示。
+  // 深链直达：索引就绪后自动打开目标条目详情（同一 initialItemId 只自动展开一次）；找不到给可见降级提示。
   useEffect(() => {
-    if (!initialItemId || detailId) return;
+    if (!initialItemId || handledInitialRef.current === initialItemId) return;
     const card = cards.find((c) => c.id === initialItemId);
     if (card) {
+      handledInitialRef.current = initialItemId;
+      // 深链详情关掉后停留在该条目所属分区，避免落回默认「小程序 App」看不到刚看的条目。
+      const ownerChip = MARKET_CHIPS.find((c) => c.kind === card.kind)?.key;
+      if (ownerChip) setChip(ownerChip);
+      setDetailError(null);
       setDetailId(initialItemId);
       setConfigDraft(configFromVM(card));
     } else if (!loading) {
-      setDetailError('未找到这个条目，可能已下架');
+      handledInitialRef.current = initialItemId;
+      showToast('未找到这个条目，可能已下架');
     }
-  }, [cards, initialItemId, detailId, loading]);
+  }, [cards, initialItemId, loading, showToast]);
 
   const visible = useMemo(
     () =>
@@ -519,7 +527,10 @@ export default function MarketScreen({ onBack, initialQuery, initialItemId }: Ma
           configSaving={configSaving}
           onConfigChange={(key, value) => setConfigDraft((prev) => ({ ...prev, [key]: value }))}
           onSaveConfig={() => handleSaveConfig(detail)}
-          onClose={() => setDetailId(null)}
+          onClose={() => {
+            setDetailId(null);
+            setDetailError(null);
+          }}
           onInstall={() => handleInstall(detail)}
           onToggle={() => handleToggle(detail, !detail.enabled)}
           onUninstall={() => handleUninstall(detail)}

@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -62,7 +63,7 @@ async def list_thread_prefs(
     user_id: int = Depends(deps.uid),
 ) -> dict[str, Any]:
     """拉齐当前账号的会话偏好；无 `since_version` 为全量（不含墓碑）。"""
-    return {"threads": store_v18_sync.list_thread_prefs(user_id, since_version)}
+    return {"threads": await asyncio.to_thread(store_v18_sync.list_thread_prefs, user_id, since_version)}
 
 
 @router.put("/sync/threads/{thread_id}")
@@ -75,7 +76,8 @@ async def put_thread_prefs(
     thread_id = thread_id.strip()
     if not thread_id:
         raise deps.app_error(ERR_INPUT, "会话标识不能为空", retryable=False)
-    merged = store_v18_sync.upsert_thread_pref(
+    merged = await asyncio.to_thread(
+        store_v18_sync.upsert_thread_pref,
         user_id,
         thread_id,
         pinned=body.pinned,
@@ -95,7 +97,7 @@ async def delete_thread_prefs(
     user_id: int = Depends(deps.uid),
 ) -> dict[str, Any]:
     """软删除单条会话偏好记录（不删聊天记录）；墓碑随增量拉取下发给各端清缓存。"""
-    removed = store_v18_sync.delete_thread_pref(user_id, thread_id.strip())
+    removed = await asyncio.to_thread(store_v18_sync.delete_thread_pref, user_id, thread_id.strip())
     return {"deleted": removed}
 
 
@@ -108,7 +110,7 @@ async def list_avatars(
     user_id: int = Depends(deps.uid),
 ) -> dict[str, Any]:
     """拉齐当前账号的角色头像覆盖。"""
-    return {"avatars": store_v18_sync.list_avatars(user_id, since_version)}
+    return {"avatars": await asyncio.to_thread(store_v18_sync.list_avatars, user_id, since_version)}
 
 
 @router.put("/sync/avatars")
@@ -125,7 +127,8 @@ async def put_avatars(
     else:
         raise deps.app_error(ERR_INPUT, "缺少角色标识", retryable=False)
 
-    saved = store_v18_sync.put_avatars_bulk(
+    saved = await asyncio.to_thread(
+        store_v18_sync.put_avatars_bulk,
         user_id,
         [item.model_dump() for item in items],
     )

@@ -55,6 +55,11 @@ CREATE TABLE IF NOT EXISTS app_v18_avatar_override(
   deleted_at INTEGER,
   PRIMARY KEY (user_id, character_id)
 );
+"""
+
+# 索引必须在 _add_missing_columns 之后创建：老库既有表原先无 version 列，
+# 若与建表脚本同批 executescript 会在补列前因 no such column: version 失败。
+_INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_thread_prefs_uv ON app_v18_thread_prefs(user_id, version);
 CREATE INDEX IF NOT EXISTS idx_thread_prefs_uu ON app_v18_thread_prefs(user_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_avatar_uv ON app_v18_avatar_override(user_id, version);
@@ -83,6 +88,7 @@ def _ensure() -> None:
             conn.executescript(_SCHEMA)
             _add_missing_columns(conn, "app_v18_thread_prefs", _EXTRA_THREAD_COLS)
             _add_missing_columns(conn, "app_v18_avatar_override", _EXTRA_AVATAR_COLS)
+            conn.executescript(_INDEXES)
             conn.commit()
         _DB_INIT.add(key)
 

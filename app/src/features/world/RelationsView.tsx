@@ -126,10 +126,12 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
   const radiusOrbit = Math.max(56, Math.min(cx, cy) - NODE_SIZE / 2 - 14);
   const innerRadius = radiusOrbit * 0.62;
 
-  const onLayout = (event: LayoutChangeEvent) => {
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
-    setBox({ w: width || BOX, h: height || BOX });
-  };
+    setBox((prev) =>
+      prev.w === (width || BOX) && prev.h === (height || BOX) ? prev : { w: width || BOX, h: height || BOX },
+    );
+  }, []);
 
   const positionOf = (index: number) => {
     // 两个人时呈斜上方双星拱卫（避免左右一条直线像哑铃），多人均匀环绕成星座。

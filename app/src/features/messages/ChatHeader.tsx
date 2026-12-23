@@ -81,7 +81,7 @@ export function ChatHeader({
         ) : null}
       </View>
 
-      <View style={styles.side}>
+      <View style={styles.rightActions}>
         {onSearch ? (
           <Pressable
             onPress={onSearch}
@@ -140,5 +140,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   side: { width: touch.min, height: touch.min, alignItems: 'center', justifyContent: 'center' },
+  rightActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 });

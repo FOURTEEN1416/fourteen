@@ -13,6 +13,7 @@ import {
   type NavigatorScreenParams,
 } from '@react-navigation/native';
 import {
+  CommonActions,
   DefaultTheme,
   NavigationContainer,
   Theme as NavTheme,
@@ -21,7 +22,7 @@ import {
   type RouteProp,
 } from '@react-navigation/native';
 import { createNativeStackNavigator, type NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { BackHandler, Platform, ToastAndroid, useWindowDimensions } from 'react-native';
 
 import { AppBar, ErrorState, Loading, Screen } from '../components/ui';
@@ -442,9 +443,21 @@ function MeProfileRoute() {
 
 type AnyNav = NativeStackNavigationProp<RootStackParamList>;
 
+function useSafeBack(navigation: AnyNav): () => void {
+  const back = useCallback(() => {
+    if (navigation.canGoBack()) {
+      navigation.goBack();
+    } else if (navigation.getState()?.routeNames?.includes('Main')) {
+      navigation.replace('Main');
+    }
+  }, [navigation]);
+  return back;
+}
+
 function makeBackRoute(Screen: React.ComponentType<{ onBack: () => void }>) {
   function BackRoute({ navigation }: { navigation: AnyNav }) {
-    return <Screen onBack={() => navigation.goBack()} />;
+    const back = useSafeBack(navigation);
+    return <Screen onBack={back} />;
   }
   BackRoute.displayName = `BackRoute(${Screen.displayName || Screen.name || 'Screen'})`;
   return BackRoute;
@@ -480,9 +493,10 @@ function SettingsFeedbackRoute({
 const SettingsAboutRoute = makeBackRoute(AboutScreen);
 
 function MarketRoute({ route, navigation }: { route: RouteProp<RootStackParamList, 'Market'>; navigation: AnyNav }) {
+  const back = useSafeBack(navigation);
   return (
     <MarketScreen
-      onBack={() => navigation.goBack()}
+      onBack={back}
       initialQuery={route.params?.q}
       initialItemId={route.params?.itemId ?? route.params?.item}
     />
@@ -669,6 +683,12 @@ export function Routes({ status }: { status: SessionStatus }) {
       const nav = navigationRef.current;
       if (nav && nav.canGoBack()) {
         nav.goBack();
+        return true;
+      }
+      // 冷启动深链直达非根栈页时栈内没有 Main：先回主页，不在深链页触发「再按一次退出」。
+      const currentName: string | undefined = nav?.getCurrentRoute()?.name;
+      if (nav && currentName && currentName !== 'Main' && currentName !== 'Splash') {
+        nav.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'Main' }] }));
         return true;
       }
       const now = Date.now();

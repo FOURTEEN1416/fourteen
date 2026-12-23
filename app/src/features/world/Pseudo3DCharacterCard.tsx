@@ -13,7 +13,7 @@
  * reduce-motion 下停掉循环与手势动效，立体构图保留。
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   LayoutChangeEvent,
@@ -150,7 +150,7 @@ export function Pseudo3DCharacterCard({
 
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
-    setSize({ w: width, h: height });
+    setSize((prev) => (Math.abs(prev.w - width) < 0.5 && Math.abs(prev.h - height) < 0.5 ? prev : { w: width, h: height }));
   }, []);
 
   const applyTilt = useCallback(
@@ -226,63 +226,47 @@ export function Pseudo3DCharacterCard({
   // 各层视差系数：背景反向、轨道环分层、人物本位、前景放大。
   // 铁律：rx/ry/rz 单位是「度」，原生驱动把纯数值当「弧度」，
   // 必须 interpolate 成 `${v}deg` 字符串再传给 rotateX / rotateY / rotateZ。
-  const rotateXDeg = Animated.add(swayY, rx).interpolate({
-    inputRange: [-45, 45],
-    outputRange: ['-45deg', '45deg'],
-    extrapolate: 'extend',
-  });
-  const rotateYDeg = Animated.add(swayX, ry).interpolate({
-    inputRange: [-45, 45],
-    outputRange: ['-45deg', '45deg'],
-    extrapolate: 'extend',
-  });
-  const rotateZDeg = rz.interpolate({
-    inputRange: [-45, 45],
-    outputRange: ['-45deg', '45deg'],
-    extrapolate: 'extend',
-  });
-  const backParallax = {
-    transform: [
-      { translateX: Animated.multiply(px, -0.3) },
-      { translateY: Animated.multiply(py, -0.3) },
-    ],
-  };
-  const ringFarParallax = {
-    transform: [
-      { translateX: Animated.multiply(px, -0.15) },
-      { translateY: Animated.multiply(py, -0.15) },
-    ],
-  };
-  const ringNearParallax = {
-    transform: [
-      { translateX: Animated.multiply(px, 0.15) },
-      { translateY: Animated.multiply(py, 0.15) },
-    ],
-  };
-  const tickParallax = {
-    transform: [
-      { translateX: Animated.multiply(px, 0.3) },
-      { translateY: Animated.multiply(py, 0.3) },
-    ],
-  };
-  const characterParallax = {
-    transform: [
-      { translateX: px },
-      { translateY: Animated.add(py, floatY) },
-    ],
-  };
-  const shadowParallax = {
-    transform: [
-      { translateX: Animated.multiply(px, 0.9) },
-      { translateY: Animated.multiply(py, 0.9) },
-    ],
-  };
-  const glowParallax = {
-    transform: [
-      { translateX: Animated.multiply(px, 1.35) },
-      { translateY: Animated.multiply(py, 1.35) },
-    ],
-  };
+  const rotateXDeg = useMemo(
+    () => Animated.add(swayY, rx).interpolate({ inputRange: [-45, 45], outputRange: ['-45deg', '45deg'], extrapolate: 'extend' }),
+    [swayY, rx],
+  );
+  const rotateYDeg = useMemo(
+    () => Animated.add(swayX, ry).interpolate({ inputRange: [-45, 45], outputRange: ['-45deg', '45deg'], extrapolate: 'extend' }),
+    [swayX, ry],
+  );
+  const rotateZDeg = useMemo(
+    () => rz.interpolate({ inputRange: [-45, 45], outputRange: ['-45deg', '45deg'], extrapolate: 'extend' }),
+    [rz],
+  );
+  const backParallax = useMemo(
+    () => ({ transform: [{ translateX: Animated.multiply(px, -0.3) }, { translateY: Animated.multiply(py, -0.3) }] }),
+    [px, py],
+  );
+  const ringFarParallax = useMemo(
+    () => ({ transform: [{ translateX: Animated.multiply(px, -0.15) }, { translateY: Animated.multiply(py, -0.15) }] }),
+    [px, py],
+  );
+  const ringNearParallax = useMemo(
+    () => ({ transform: [{ translateX: Animated.multiply(px, 0.15) }, { translateY: Animated.multiply(py, 0.15) }] }),
+    [px, py],
+  );
+  const tickParallax = useMemo(
+    () => ({ transform: [{ translateX: Animated.multiply(px, 0.3) }, { translateY: Animated.multiply(py, 0.3) }] }),
+    [px, py],
+  );
+  const characterParallax = useMemo(
+    () => ({ transform: [{ translateX: px }, { translateY: Animated.add(py, floatY) }] }),
+    [px, py, floatY],
+  );
+  const shadowParallax = useMemo(
+    () => ({ transform: [{ translateX: Animated.multiply(px, 0.9) }, { translateY: Animated.multiply(py, 0.9) }] }),
+    [px, py],
+  );
+  const glowParallax = useMemo(
+    () => ({ transform: [{ translateX: Animated.multiply(px, 1.35) }, { translateY: Animated.multiply(py, 1.35) }] }),
+    [px, py],
+  );
+  const stageScale = useMemo(() => Animated.multiply(press, breath), [press, breath]);
 
   // 刻度环：48 根精细径向刻度，按情绪比例点亮。
   const ticks = donutSegments(48, Math.round(Math.max(0, Math.min(1, moodRatio)) * 48));
@@ -453,7 +437,7 @@ export function Pseudo3DCharacterCard({
   );
 
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ scale: Animated.multiply(press, breath) }] }]}>
+    <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ scale: stageScale }] }]}>
       {body}
       {children}
     </Animated.View>

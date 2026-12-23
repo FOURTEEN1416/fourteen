@@ -77,32 +77,32 @@ export function WorldDashboard({
       <View style={styles.stageRow}>
         {/* 左栏：心情效价 / 精力状态 / 亲密相伴 */}
         <View style={styles.column}>
-          <DashCard side="l" tag="MOOD · 01" label="心情效价" theme={theme}>
+          <DashCard side="l" tag="MOOD·01" label="心情效价" theme={theme}>
             <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
               {moodText}
             </Text>
             <View style={styles.gaugeRow}>
-              <RingGauge ratio={latestRatio} size={32} />
+              <RingGauge ratio={latestRatio} size={28} />
               <Text style={[type.meta, styles.mini, { color: theme.text2 }]} numberOfLines={1}>
                 {`${Math.round(latestRatio * 100)}%`}
               </Text>
             </View>
-            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={1}>
-              {trend.length > 0 ? `${trend.length} 日记录` : '初识阶段，暂无情绪记录'}
+            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={2}>
+              {trend.length > 0 ? `${trend.length} 日记录` : '初识，暂无情绪记录'}
             </Text>
           </DashCard>
 
-          <DashCard side="l" tag="ENERGY · 02" label="精力状态" theme={theme}>
+          <DashCard side="l" tag="ENERGY·02" label="精力状态" theme={theme}>
             <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
               {energyText}
             </Text>
             <PhaseBar ratio={energyRatio} />
-            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={1}>
+            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={2}>
               {placeText || '今日状态'}
             </Text>
           </DashCard>
 
-          <DashCard side="l" tag="RELATION · 03" label="亲密相伴" theme={theme}>
+          <DashCard side="l" tag="RELATION·03" label="亲密相伴" theme={theme}>
             <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
               {intimacy && intimacy.days_together > 0 ? `${intimacy.days_together} 天` : '初次相识'}
             </Text>
@@ -114,8 +114,8 @@ export function WorldDashboard({
                 ]}
               />
             </View>
-            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={1}>
-              {`${intimacy?.message_count ?? 0} 条消息${stageText ? ` · ${stageText}` : ''}`}
+            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={2}>
+              {stageText ? `${stageText}` : `${intimacy?.message_count ?? 0} 条消息`}
             </Text>
           </DashCard>
         </View>
@@ -132,26 +132,26 @@ export function WorldDashboard({
 
         {/* 右栏：记忆画像 / 此刻世界 / 主动连接 */}
         <View style={styles.column}>
-          <DashCard side="r" tag="MEMORY · 04" label="记忆画像" theme={theme}>
+          <DashCard side="r" tag="MEMORY·04" label="记忆画像" theme={theme}>
             <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
               {`${memoryTotal} 条`}
             </Text>
             <View style={[styles.chip, { backgroundColor: profileFilled ? theme.accentSoft : theme.surfaceAlt }]}>
               <Text style={[type.meta, styles.chipText, { color: profileFilled ? theme.accent : theme.text2 }]} numberOfLines={1}>
-                {profileFilled ? '画像已就绪' : '画像养成中'}
+                {profileFilled ? '画像已就绪' : '养成中'}
               </Text>
             </View>
-            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={1}>
-              {traitCount > 0 ? `${traitCount} 个画像维度` : '画像维度待积累'}
+            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={2}>
+              {traitCount > 0 ? `${traitCount} 个维度` : '画像积累中'}
             </Text>
           </DashCard>
 
-          <DashCard side="r" tag="WORLD · 05" label="此刻世界" theme={theme}>
+          <DashCard side="r" tag="WORLD·05" label="此刻世界" theme={theme}>
             <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
               {placeText || '未知地点'}
             </Text>
             <Text style={[type.meta, styles.note, { color: theme.text2 }]} numberOfLines={2}>
-              {now?.action?.text || '她在忙自己的事'}
+              {now?.action?.text || '忙自己的事'}
             </Text>
             {chapterText ? (
               <View style={[styles.chip, { backgroundColor: theme.surfaceAlt }]}>
@@ -162,7 +162,7 @@ export function WorldDashboard({
             ) : null}
           </DashCard>
 
-          <DashCard side="r" tag="PROACTIVE · 06" label="主动连接" theme={theme}>
+          <DashCard side="r" tag="PROACTIVE·06" label="主动连接" theme={theme}>
             <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
               {proactiveAvailable ? '可搭话' : '待机中'}
             </Text>
@@ -171,8 +171,8 @@ export function WorldDashboard({
                 {proactiveAvailable ? '在线' : '离线'}
               </Text>
             </View>
-            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={1}>
-              {nextText || (proactiveItems > 0 ? `${proactiveItems} 条话题储备` : '话题储备待积累')}
+            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={2}>
+              {nextText || (proactiveItems > 0 ? `${proactiveItems} 条储备` : '话题积累中')}
             </Text>
           </DashCard>
         </View>
@@ -286,32 +286,33 @@ function PhaseBar({ ratio }: { ratio: number }) {
 
 const styles = StyleSheet.create({
   root: { gap: space.sm, marginHorizontal: space.lg },
-  stageRow: { flexDirection: 'row', alignItems: 'stretch', height: 330, gap: space.sm },
+  stageRow: { flexDirection: 'row', alignItems: 'stretch', height: 336, gap: space.sm, marginTop: space.xs },
   column: { flex: 1, gap: space.sm, justifyContent: 'space-between' },
   centerStage: { flex: 3, overflow: 'visible' },
   card: {
     flex: 1,
-    padding: space.sm,
-    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: space.xs,
+    gap: 3,
     borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,
     zIndex: 5,
     justifyContent: 'center',
   },
-  tag: { fontSize: 9, letterSpacing: 0.6 },
-  cardLabel: { fontSize: 10, letterSpacing: 0.3, marginBottom: 2 },
-  bigWord: { fontSize: 17, lineHeight: 22, fontWeight: '700' },
-  mini: { fontSize: 11, lineHeight: 15 },
+  tag: { fontSize: 8, letterSpacing: 0 },
+  cardLabel: { fontSize: 10, letterSpacing: 0, marginBottom: 1 },
+  bigWord: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
+  mini: { fontSize: 10, lineHeight: 14 },
   note: { fontSize: 10, lineHeight: 13 },
-  gaugeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  gaugeRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   track: { height: 4, borderRadius: radius.pill, overflow: 'hidden', marginTop: 4 },
   trackFill: { height: '100%', borderRadius: radius.pill },
   chip: {
     alignSelf: 'flex-start',
     maxWidth: '100%',
     height: 20,
-    marginTop: 4,
-    paddingHorizontal: 6,
+    marginTop: 2,
+    paddingHorizontal: 5,
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
@@ -319,13 +320,13 @@ const styles = StyleSheet.create({
   dotRow: {
     alignSelf: 'flex-start',
     height: 20,
-    marginTop: 4,
-    paddingHorizontal: 6,
+    marginTop: 2,
+    paddingHorizontal: 5,
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chipText: { fontSize: 11, lineHeight: 14, fontWeight: '500' },
+  chipText: { fontSize: 10, lineHeight: 13, fontWeight: '500' },
   phaseRow: { flexDirection: 'row', gap: 3, marginTop: 6 },
   phaseSeg: { flex: 1, height: 5, borderRadius: radius.pill },
   connectorLine: { position: 'absolute', height: StyleSheet.hairlineWidth },

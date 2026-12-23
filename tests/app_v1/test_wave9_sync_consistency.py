@@ -52,6 +52,44 @@ async def _register(c: httpx.AsyncClient) -> dict[str, Any]:
     return r.json()
 
 
+def test_legacy_db_without_version_column_migrates_before_index(tmp_path, monkeypatch) -> None:
+    """老库既有表无 version/deleted_at 列时，必须先补列再建索引（防线上 500）。"""
+    from api.app_v1 import store
+
+    legacy_db = tmp_path / "legacy.db"
+    with sqlite3.connect(legacy_db) as conn:
+        conn.execute(
+            "CREATE TABLE app_v18_thread_prefs("
+            "user_id INTEGER NOT NULL, thread_id TEXT NOT NULL,"
+            "pinned INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0,"
+            "draft TEXT NOT NULL DEFAULT '', alert INTEGER NOT NULL DEFAULT 1,"
+            "background TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL,"
+            "PRIMARY KEY (user_id, thread_id))"
+        )
+        conn.execute(
+            "CREATE TABLE app_v18_avatar_override("
+            "user_id INTEGER NOT NULL, character_id TEXT NOT NULL,"
+            "media_id TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL,"
+            "PRIMARY KEY (user_id, character_id))"
+        )
+        conn.execute(
+            "INSERT INTO app_v18_thread_prefs(user_id,thread_id,pinned,updated_at) VALUES(72,'t1',1,100)"
+        )
+        conn.execute(
+            "INSERT INTO app_v18_avatar_override(user_id,character_id,media_id,updated_at) VALUES(72,'c1','m1',100)"
+        )
+
+    monkeypatch.setattr(store, "db_path", lambda: legacy_db)
+    monkeypatch.setattr(store_v18_sync, "_DB_INIT", set())
+
+    threads = store_v18_sync.list_thread_prefs(72)
+    avatars = store_v18_sync.list_avatars(72)
+    assert len(threads) == 1 and threads[0]["thread_id"] == "t1" and threads[0]["version"] == 1
+    assert len(avatars) == 1 and avatars[0]["character_id"] == "c1" and avatars[0]["version"] == 1
+    # 增量查询走 idx_*_uv 索引同样可用。
+    assert store_v18_sync.list_thread_prefs(72, since_version=0)[0]["thread_id"] == "t1"
+
+
 def test_version_monotonic_and_stale_flag() -> None:
     async def _run() -> None:
         async with await _client() as c:
