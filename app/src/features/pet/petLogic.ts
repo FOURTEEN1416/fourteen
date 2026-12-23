@@ -221,6 +221,75 @@ export function clampPosition(
   return { x: clamp(nx, 0, maxX), y: clamp(ny, minTop, maxY) };
 }
 
+/** 全局 App 内悬浮桌宠主体显示宽（dp）；高按精灵画布比例 640/512。 */
+export const PET_OVERLAY_SIZE = 80;
+
+/** 底部 Tab 栏占位高度（dp）：悬浮窗纵向不得压到「我」与正文区。 */
+export const TAB_BAR_HEIGHT = 60;
+
+/** 悬浮窗位置钳制入参：屏幕 / 主体尺寸与安全区insets。 */
+export interface OverlayBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  petW: number;
+  petH: number;
+  insetsTop: number;
+  insetsBottom: number;
+  /** 底部常驻栏（Tab 栏）占位高度，悬浮窗下沿必须让出来 */
+  bottomBar: number;
+}
+
+/**
+ * 把悬浮窗位置钳在安全区内：
+ *  - 横向留 8dp 半贴边手柄余量，不出左右屏边；
+ *  - 纵向不低于顶部标题栏安全线，下沿不压 Tab 栏 / 手势条；
+ *  - 宽高 / 主体尺寸非法时回落默认值，避免 NaN 落点。
+ */
+export function clampPetPosition(bounds: OverlayBounds): PetPosition {
+  const w = Number.isFinite(bounds.width) && bounds.width > 0 ? bounds.width : 1;
+  const h = Number.isFinite(bounds.height) && bounds.height > 0 ? bounds.height : 1;
+  const petW = Number.isFinite(bounds.petW) && bounds.petW > 0 ? bounds.petW : PET_OVERLAY_SIZE;
+  const petH = Number.isFinite(bounds.petH) && bounds.petH > 0 ? bounds.petH : petW * PET_SPRITE_RATIO;
+  const insetsTop = Number.isFinite(bounds.insetsTop) ? bounds.insetsTop : 0;
+  const insetsBottom = Number.isFinite(bounds.insetsBottom) ? bounds.insetsBottom : 0;
+  const bottomBar = Number.isFinite(bounds.bottomBar) && bounds.bottomBar >= 0 ? bounds.bottomBar : TAB_BAR_HEIGHT;
+  const topSafe = insetsTop + 52;
+  const maxY = Math.max(topSafe, h - insetsBottom - bottomBar - petH - 12);
+  const maxX = Math.max(8, w - petW - 8);
+  const x = Number.isFinite(bounds.x) ? bounds.x : 8;
+  const y = Number.isFinite(bounds.y) ? bounds.y : topSafe;
+  return { x: clamp(x, 8, maxX), y: clamp(y, topSafe, maxY) };
+}
+
+/**
+ * 悬浮窗默认落点：左缘中部偏下（屏高约 62% 处），避开右下正文与底栏；
+ * 尺寸 / 安全区非法时由 clampPetPosition 回落安全区。
+ */
+export function defaultOverlayPosition(
+  width: number,
+  height: number,
+  petW: number,
+  petH: number,
+  insetsTop: number,
+  insetsBottom: number,
+  bottomBar: number,
+): PetPosition {
+  const h = Number.isFinite(height) && height > 0 ? height : 1;
+  return clampPetPosition({
+    x: 8,
+    y: h * 0.62,
+    width,
+    height,
+    petW,
+    petH,
+    insetsTop,
+    insetsBottom,
+    bottomBar,
+  });
+}
+
 /** 默认落点：右下角安全区（避开状态栏 / 顶部标题栏 / 底部手势条）。 */
 export function defaultPosition(
   width: number,

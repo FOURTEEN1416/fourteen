@@ -21,6 +21,9 @@ interface PetStore {
   prefs: PetPrefs;
   /** 首次启动是否已从持久化读取完成 */
   hydrated: boolean;
+  /** 桌宠面板是否打开：面板打开期间全局悬浮实例避让，只保留面板内舞台实例 */
+  panelOpen: boolean;
+  setPanelOpen: (v: boolean) => void;
   hydrate: () => Promise<void>;
   setEnabled: (v: boolean) => void;
   setMinimized: (v: boolean) => void;
@@ -37,6 +40,9 @@ interface PetStore {
 export const usePetStore = create<PetStore>((set, get) => ({
   prefs: DEFAULT_PET_PREFS,
   hydrated: false,
+  panelOpen: false,
+
+  setPanelOpen: (v) => set({ panelOpen: v }),
 
   hydrate: async () => {
     const prefs = await loadPetPrefs();

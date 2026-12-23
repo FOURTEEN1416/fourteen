@@ -1,12 +1,14 @@
 /**
  * 桌宠设置面板（世界页入口弹出层）。
  *
- * 面板内实时预览 App 内桌宠：开关、状态循环、收起 / 展开。
+ * 面板内实时预览 App 内桌宠：开关、状态循环、收起 / 展开。面板打开期间，
+ * 全局悬浮实例避让，只保留面板内舞台预览，避免同屏双实例。
  * Android 额外提供「显示在手机桌面」系统悬浮窗开关：先查悬浮窗权限，
- * 无权限跳系统设置，有权限启动原生悬浮窗；状态 / 台词变化由 PetOverlay 同步。
+ * 无权限跳系统设置，有权限启动原生悬浮窗；原生 × 关闭后，面板打开时回读清除标志位，
+ * 把 `systemOverlay` 开关同步回 false。
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -17,6 +19,7 @@ import { PetOverlay } from './PetOverlay';
 import { PET_STATE_LABEL, resolveCharacterKey } from './petLogic';
 import { usePetStore } from './petStore';
 import {
+  consumeOverlayClosedFlag,
   hasSystemOverlayPermission,
   requestSystemOverlayPermission,
   startSystemOverlay,
@@ -37,7 +40,22 @@ export function PetPanel({ visible, onClose, cid, name }: PetPanelProps) {
   const setMinimized = usePetStore((s) => s.setMinimized);
   const cycleState = usePetStore((s) => s.cycleState);
   const setSystemOverlay = usePetStore((s) => s.setSystemOverlay);
+  const setPanelOpen = usePetStore((s) => s.setPanelOpen);
   const [permHint, setPermHint] = useState(false);
+
+  // 面板打开期间隐藏全局悬浮实例，只留面板内预览；卸载 / 关闭时复位。
+  useEffect(() => {
+    if (!visible) {
+      setPanelOpen(false);
+      return;
+    }
+    setPanelOpen(true);
+    // 原生悬浮窗被 × 关闭后，这里回读清除标志位，把开关同步回 false。
+    void consumeOverlayClosedFlag().then((closed) => {
+      if (closed) setSystemOverlay(false);
+    });
+    return () => setPanelOpen(false);
+  }, [visible, setPanelOpen, setSystemOverlay]);
 
   const charKey = resolveCharacterKey(cid, name);
   const android = Platform.OS === 'android';

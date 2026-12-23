@@ -25,7 +25,7 @@ import { WorldDashboard } from './WorldDashboard';
 
 const V1 = '/api/app/v1';
 
-/** 本屏归一化后的此刻视图：全部是人话字段，不带任何数值指标。 */
+/** 本屏归一化后的此刻视图：人话字段 + 世界此刻原始返回（供仪表盘取真实数值）。 */
 interface PresenceView {
   sentence: string;
   place: string;
@@ -34,6 +34,7 @@ interface PresenceView {
   photoKey: CharacterPhotoKey | null;
   ts: number;
   source: 'presence' | 'now' | 'fallback';
+  now: WorldNow | null;
 }
 
 type LoadState =
@@ -65,6 +66,7 @@ function presenceFromApp(p: AppPresence): PresenceView {
     photoKey: p.photo_key,
     ts: p.ts,
     source: 'presence',
+    now: null,
   };
 }
 
@@ -77,6 +79,7 @@ function presenceFromNow(now: WorldNow): PresenceView {
     photoKey: null,
     ts: now.ts,
     source: 'now',
+    now,
   };
 }
 
@@ -89,6 +92,7 @@ function fallbackPresence(): PresenceView {
     photoKey: null,
     ts: 0,
     source: 'fallback',
+    now: null,
   };
 }
 
@@ -168,6 +172,7 @@ export default function NowView({
         status={status}
         miniTrend={miniTrend}
         snapshot={snapshot}
+        now={presence.now}
         sentence={presence.sentence}
         place={presence.place}
         moodWord={presence.moodWord}

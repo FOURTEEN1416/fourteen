@@ -21,6 +21,10 @@ import {
   resolveCharacterKey,
   resolveSpriteState,
   selectStateFromWorld,
+  clampPetPosition,
+  defaultOverlayPosition,
+  PET_OVERLAY_SIZE,
+  TAB_BAR_HEIGHT,
   type PetState,
 } from '../src/features/pet/petLogic';
 
@@ -257,5 +261,54 @@ describe('pet / 待机小动作调度', () => {
       expect(pickIdleAction(seed)).toBe(action);
     }
     expect(pickIdleAction(NaN)).toBe('look-left');
+  });
+});
+
+describe('pet / clampPetPosition 安全区钳制', () => {
+  const bounds = {
+    width: 400,
+    height: 800,
+    petW: PET_OVERLAY_SIZE,
+    petH: PET_OVERLAY_SIZE * (640 / 512),
+    insetsTop: 0,
+    insetsBottom: 0,
+    bottomBar: TAB_BAR_HEIGHT,
+  };
+
+  it('压到底栏区域的旧坐标自动上移到安全区，下沿不压 Tab 栏', () => {
+    const pos = clampPetPosition({ x: 360, y: 750, ...bounds });
+    const maxY = bounds.height - bounds.insetsBottom - bounds.bottomBar - bounds.petH - 12;
+    expect(pos.y).toBe(maxY);
+    expect(pos.x).toBe(Math.max(8, bounds.width - bounds.petW - 8));
+    // 下沿仍在 Tab 栏之上
+    expect(pos.y + bounds.petH).toBeLessThanOrEqual(bounds.height - bounds.bottomBar - 12);
+  });
+
+  it('超出顶部安全线的坐标被上抬到顶部安全线', () => {
+    const pos = clampPetPosition({ x: -40, y: -50, ...bounds });
+    expect(pos.x).toBe(8);
+    expect(pos.y).toBe(bounds.insetsTop + 52);
+  });
+
+  it('合法坐标原样保留，横向留半贴边余量', () => {
+    const pos = clampPetPosition({ x: 20, y: 300, ...bounds });
+    expect(pos.x).toBe(20);
+    expect(pos.y).toBe(300);
+  });
+
+  it('非法尺寸 / 坐标回落安全区，不产生 NaN 落点', () => {
+    const pos = clampPetPosition({ x: NaN, y: NaN, width: 0, height: 0, petW: 0, petH: 0, insetsTop: NaN, insetsBottom: NaN, bottomBar: NaN });
+    expect(Number.isFinite(pos.x)).toBe(true);
+    expect(Number.isFinite(pos.y)).toBe(true);
+    expect(pos.x).toBeGreaterThanOrEqual(8);
+  });
+});
+
+describe('pet / defaultOverlayPosition 默认落点', () => {
+  it('停靠左缘中部偏下，纵向落在安全区内', () => {
+    const pos = defaultOverlayPosition(400, 800, PET_OVERLAY_SIZE, PET_OVERLAY_SIZE * (640 / 512), 0, 0, TAB_BAR_HEIGHT);
+    expect(pos.x).toBe(8);
+    expect(pos.y).toBeGreaterThanOrEqual(52);
+    expect(pos.y).toBeLessThanOrEqual(800 - TAB_BAR_HEIGHT - PET_OVERLAY_SIZE * (640 / 512) - 12);
   });
 });

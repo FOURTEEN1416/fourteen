@@ -139,6 +139,51 @@ export function donutSegments(count: number, filled: number, startDeg = -90): Do
   }));
 }
 
+/** 舞台伪 3D 倾斜上限：绕 X 轴 ±10°、绕 Y 轴 ±16°、Z 轴轻倾 ±3°。 */
+export const STAGE_TILT_DEFAULTS = {
+  maxRotateX: 10,
+  maxRotateY: 16,
+  maxRotateZ: 3,
+  parallax: 10,
+} as const;
+
+export interface StageTilt {
+  /** 绕 X 轴倾斜角（deg，上抬为正） */
+  rx: number;
+  /** 绕 Y 轴倾斜角（deg，右倾为正） */
+  ry: number;
+  /** 绕 Z 轴轻倾角（deg） */
+  rz: number;
+  /** 人物层水平视差（px） */
+  px: number;
+  /** 人物层垂直视差（px） */
+  py: number;
+}
+
+/**
+ * 舞台伪 3D 倾斜：由相对卡心的位移归一化到 [-1,1]，
+ * X / Y 轴用各自上限，Z 轴取较小的轻倾；视差位移乘 parallax。
+ * 非法尺寸回落 1，非法位移回落 0，不抛错。
+ */
+export function stageTilt(
+  dx: number,
+  dy: number,
+  size: number,
+  options: Partial<typeof STAGE_TILT_DEFAULTS> = {},
+): StageTilt {
+  const opts = { ...STAGE_TILT_DEFAULTS, ...options };
+  const base = Number.isFinite(size) && size > 0 ? size : 1;
+  const nx = clampUnit(dx / (base / 2));
+  const ny = clampUnit(dy / (base / 2));
+  return {
+    rx: -ny * opts.maxRotateX || 0,
+    ry: nx * opts.maxRotateY || 0,
+    rz: nx * opts.maxRotateZ || 0,
+    px: nx * opts.parallax || 0,
+    py: ny * opts.parallax || 0,
+  };
+}
+
 /** 一天时段：早 <11 / 午 11–14 / 晚 14–18 / 夜 其余。 */
 export type Daypart = 'morning' | 'noon' | 'evening' | 'night';
 
