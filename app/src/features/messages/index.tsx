@@ -2,7 +2,8 @@
  * 消息页：统一会话列表（单聊 + 多人）。
  *
  * 数据只取 bootstrap（useApp）：conversations 为单聊，groups 为多人；
- * 搜索为本地过滤；下拉刷新重取 bootstrap。行点击进 `/chat/{cid}` 或 `/group/{room}`，
+ * 搜索为本地过滤；下拉手势留给小程序托盘，错误态通过重试入口重取 bootstrap。
+ * 行点击进 `/chat/{cid}` 或 `/group/{room}`，
  * 长按弹出操作表（置顶 / 免打扰 / 删除），状态先落本地。
  * 多人用叠头像区分，不再单独分区；最后消息时间按真实最后事件时间。
  */
@@ -11,10 +12,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  Animated,
+  BackHandler,
   Linking,
   Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -43,12 +43,9 @@ import { ActionSheet, type SheetAction } from './ActionSheet';
 import { PlusMenu } from './PlusMenu';
 import { PortraitAvatar } from './PortraitAvatar';
 import MessagesTray from './MessagesTray';
-import { revealTrayForOffset } from './tray';
+import { resolvePullRelease } from './tray';
 import { buildPlusMenuItems, type PlusMenuItem } from './plusMenuConfig';
 import { loadRecentApps, recordRecentApp, type RecentApp } from '../market/recentApps';
-
-/** 托盘浮层顶部偏移：顶栏 46 + 搜索区（paddingBottom space.sm + 搜索框 34）。 */
-const TRAY_TOP_OFFSET = 46 + space.sm + 34;
 
 /** 列表行视图模型（单聊 / 多人归一）。 */
 interface Row {
@@ -90,8 +87,6 @@ export default function MessagesScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [trayOpen, setTrayOpen] = useState(false);
   const [recent, setRecent] = useState<RecentApp[]>([]);
-  // 下拉跟手位移（dp）：onScroll 直接驱动 Animated value，避免高频 setState。
-  const pull = useRef(new Animated.Value(0)).current;
 
   // 会话偏好：置顶 / 免打扰 / 删除。落 expo-sqlite（Web 落 localStorage），重启后仍然生效。
   const [prefs, setPrefs] = useState<PrefsMap>({});
@@ -134,6 +129,16 @@ export default function MessagesScreen() {
   const openTray = useCallback(() => setTrayOpen(true), []);
   const closeTray = useCallback(() => setTrayOpen(false), []);
 
+  // 托盘展开时优先拦截安卓返回键：收起托盘，不退出页面。
+  useEffect(() => {
+    if (!trayOpen) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeTray();
+      return true;
+    });
+    return () => sub.remove();
+  }, [trayOpen, closeTray]);
+
   /** 托盘点按最近使用条目：直接深链（显式操作，无二次确认）；成功后更新最近使用记录。 */
   const launchRecent = async (app: RecentApp) => {
     if (!app.launch_uri) {
@@ -159,7 +164,13 @@ export default function MessagesScreen() {
 
   const openMarket = (q: string) => {
     closeTray();
-    go(q ? `/market?${encodeURIComponent(q)}` : '/market');
+    go(q ? `/market?q=${encodeURIComponent(q)}` : '/market');
+  };
+
+  /** 托盘推荐条目无深链时：直达该条目在市场的详情视图。 */
+  const openMarketDetail = (id: string) => {
+    closeTray();
+    go(`/market?item=${encodeURIComponent(id)}`);
   };
 
   /** 统一走适配器；未注册路径不再静默失败。 */
@@ -422,25 +433,13 @@ export default function MessagesScreen() {
         {header}
         {searchBox}
         {trayOpen ? (
-          <View style={styles.trayOverlay}>
-            <Pressable
-              style={[styles.trayBackdrop, { backgroundColor: theme.overlay }]}
-              onPress={closeTray}
-              accessibilityRole="button"
-              accessibilityLabel="收起托盘"
-            />
-            <View style={styles.trayPanelWrap}>
-              <MessagesTray
-                query={query}
-                onQueryChange={setQuery}
-                recent={recent}
-                onLaunch={(app) => void launchRecent(app)}
-                onOpenMarket={openMarket}
-                onClose={closeTray}
-                pullOffset={pull}
-              />
-            </View>
-          </View>
+          <MessagesTray
+            recent={recent}
+            onLaunch={(app) => void launchRecent(app)}
+            onOpenDetail={openMarketDetail}
+            onOpenMarket={openMarket}
+            onClose={closeTray}
+          />
         ) : null}
         <ScrollView
           style={{ flex: 1 }}
@@ -448,20 +447,16 @@ export default function MessagesScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           scrollEventThrottle={16}
-          onScroll={(e) => {
-            const offset = e.nativeEvent.contentOffset.y;
-            pull.setValue(Math.max(0, -offset));
-            if (revealTrayForOffset(offset)) openTray();
+          onScrollEndDrag={(e) => {
+            const dy = Math.max(0, -(e.nativeEvent.contentOffset.y));
+            const velocityY = e.nativeEvent.velocity?.y ?? 0;
+            if (resolvePullRelease(dy, velocityY) === 'open') openTray();
           }}
-          refreshControl={
-            <RefreshControl
-              refreshing={trayOpen}
-              onRefresh={openTray}
-              colors={['transparent']}
-              progressBackgroundColor="transparent"
-              tintColor="transparent"
-            />
-          }
+          onMomentumScrollEnd={(e) => {
+            const dy = Math.max(0, -(e.nativeEvent.contentOffset.y));
+            const velocityY = e.nativeEvent.velocity?.y ?? 0;
+            if (resolvePullRelease(dy, velocityY) === 'open') openTray();
+          }}
         >
           {rows.map((row) => (
             <RowItem
@@ -631,10 +626,6 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   searchInput: { flex: 1, fontSize: 14.5, paddingVertical: 0 },
-
-  trayOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 20 },
-  trayBackdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
-  trayPanelWrap: { marginTop: TRAY_TOP_OFFSET },
 
   skeletonWrap: { paddingHorizontal: space.lg, paddingTop: space.sm },
   skeletonRow: {

@@ -14,6 +14,18 @@ import { NavigationContext } from '@react-navigation/native';
 
 export type Resolved = { name: string; params?: Record<string, unknown> };
 
+/**
+ * 安全解码 query 参数：`decodeURIComponent` 遇到畸形 `%`（如 `%ZZ`、残缺 `%E4%B8`）
+ * 会抛 `URIError`，这里 try/catch 回落原串，保证导航解析不被坏参数打断。
+ */
+export function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 /** 把 `/chat/xxx` 这类路径解析成 { name, params }；不认识的路径返回 null。 */
 export function resolveRoute(path: string): Resolved | null {
   if (!path) return null;
@@ -52,8 +64,20 @@ export function resolveRoute(path: string): Resolved | null {
   if (parts[0] === 'world' && parts[1] === 'bible') return { name: 'WorldBible' };
   if (parts[0] === 'market') {
     const qIndex = path.indexOf('?');
-    const q = qIndex >= 0 ? path.slice(qIndex + 1) : undefined;
-    return { name: 'Market', params: q ? { q: decodeURIComponent(q) } : undefined };
+    const params: Record<string, string> = {};
+    if (qIndex >= 0) {
+      path
+        .slice(qIndex + 1)
+        .split('&')
+        .forEach((pair) => {
+          const eq = pair.indexOf('=');
+          if (eq > 0) params[pair.slice(0, eq)] = safeDecode(pair.slice(eq + 1));
+        });
+    }
+    const navParams: Record<string, unknown> = {};
+    if (params.q) navParams.q = params.q;
+    if (params.item) navParams.itemId = params.item;
+    return { name: 'Market', params: Object.keys(navParams).length ? navParams : undefined };
   }
   if (parts[0] === 'search') return { name: 'Search' };
   if (parts[0] === 'favorites') return { name: 'Favorites' };

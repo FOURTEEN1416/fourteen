@@ -9,6 +9,9 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
+import { itemLaunchUri, type MarketItem } from '../../api/marketApi';
+import { localizedText } from './filter';
+
 const KEY = 'agf.market.recent_apps';
 
 /** 最近使用条目上限（指南 §4.1：8 条）。 */
@@ -107,4 +110,23 @@ export async function forgetRecentApp(id: string): Promise<void> {
   const prev = await loadRecentApps();
   const next = prev.filter((x) => x.id !== id);
   await writeStore(JSON.stringify(next));
+}
+
+/**
+ * 用市场索引补齐存量最近记录的缺省视觉与拉起深链（纯函数，不触网）。
+ * 记录已有字段不覆盖；按 id 匹配，匹配不到原样保留。
+ */
+export function enrichRecentFromIndex(recent: RecentApp[], items: MarketItem[]): RecentApp[] {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  return recent.map((r) => {
+    const matched = byId.get(r.id);
+    if (!matched) return r;
+    return {
+      ...r,
+      title: r.title || localizedText(matched.title),
+      kind: r.kind || matched.kind,
+      icon: r.icon || matched.icon,
+      launch_uri: r.launch_uri || itemLaunchUri(matched),
+    };
+  });
 }

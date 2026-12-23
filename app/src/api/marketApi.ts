@@ -83,6 +83,8 @@ export interface MarketItem {
   permissions?: string[];
   expose?: MarketExpose;
   instructions?: MarketInstruction[];
+  /** 可直接拉起的深链（scheme://host?…）；后端缺省时由 install.scheme 推导。 */
+  launch_uri?: string;
 }
 
 export interface MarketIndex {
@@ -114,6 +116,50 @@ export function getMarketIndex(params: { q?: string; kind?: string; source?: str
   return request<MarketIndex>(`${V1}/market/index`, {
     query: { q: params.q, kind: params.kind, source: params.source },
   });
+}
+
+/** 市场索引本地复用缓存 TTL（ms）：托盘 / 市场页共享，避免每次 recent 变化重拉。 */
+const INDEX_CACHE_TTL = 120_000;
+let indexCache: { at: number; payload: MarketIndex } | null = null;
+
+/** 读缓存命中的市场索引；未命中 / 过期返回 null。 */
+export function readCachedMarketIndex(): MarketIndex | null {
+  if (!indexCache) return null;
+  if (Date.now() - indexCache.at > INDEX_CACHE_TTL) return null;
+  return indexCache.payload;
+}
+
+/**
+ * 拉取市场索引并复用短 TTL 缓存。`force = true` 绕过缓存强刷；
+ * 成功后写缓存，失败不清空旧缓存（界面仍可展示上次内容）。
+ */
+export async function getCachedMarketIndex(force = false): Promise<MarketIndex> {
+  if (!force) {
+    const cached = readCachedMarketIndex();
+    if (cached) return cached;
+  }
+  const payload = await getMarketIndex();
+  indexCache = { at: Date.now(), payload };
+  return payload;
+}
+
+/** 安装 / 启停 / 卸载后调用，作废本地索引缓存，下次重新拉取。 */
+export function invalidateMarketIndexCache(): void {
+  indexCache = null;
+}
+
+/**
+ * 由市场条目推导可拉起深链：优先显式 `launch_uri`，其次 `install.scheme://host`，
+ * 再次 `homepage`；都没有返回空串（不可拉起）。
+ */
+export function itemLaunchUri(item: Pick<MarketItem, 'install' | 'homepage' | 'launch_uri'>): string {
+  if (item.launch_uri && item.launch_uri.trim()) return item.launch_uri.trim();
+  const install = item.install;
+  if (install?.scheme) {
+    const host = install.host || 'open';
+    return `${install.scheme}://${host}`;
+  }
+  return item.homepage?.trim() ?? '';
 }
 
 /** 已安装插件清单。 */
@@ -152,4 +198,15 @@ export function disablePlugin(id: string): Promise<{ item?: InstalledPlugin; [ke
 
 export function uninstallPlugin(id: string): Promise<unknown> {
   return request(`${V1}/plugins/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+/** 保存插件配置（PUT /plugins/{id}/config）；后端契约：body.config 为字典。 */
+export function savePluginConfig(
+  id: string,
+  config: Record<string, unknown>,
+): Promise<{ ok: boolean; id: string; config: Record<string, unknown> }> {
+  return request(`${V1}/plugins/${encodeURIComponent(id)}/config`, {
+    method: 'PUT',
+    body: { config },
+  });
 }

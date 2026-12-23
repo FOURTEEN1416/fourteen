@@ -155,8 +155,8 @@ export type RootStackParamList = {
   WorldBible: undefined;
   // 意见反馈支持预填（从聊天信息页「投诉」进来带类别与角色上下文）
   SettingsFeedback: { kind?: string; content?: string } | undefined;
-  // /market（全屏插件与技能市场；可带初始搜索词 q）
-  Market: { q?: string } | undefined;
+  // /market（全屏插件与技能市场；可带初始搜索词 q 与直达条目 itemId）
+  Market: { q?: string; itemId?: string } | undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -480,7 +480,13 @@ function SettingsFeedbackRoute({
 const SettingsAboutRoute = makeBackRoute(AboutScreen);
 
 function MarketRoute({ route, navigation }: { route: RouteProp<RootStackParamList, 'Market'>; navigation: AnyNav }) {
-  return <MarketScreen onBack={() => navigation.goBack()} initialQuery={route.params?.q} />;
+  return (
+    <MarketScreen
+      onBack={() => navigation.goBack()}
+      initialQuery={route.params?.q}
+      initialItemId={route.params?.itemId}
+    />
+  );
 }
 
 const NoticesRoute = makeBackRoute(NoticeCenterScreen);
@@ -613,7 +619,12 @@ const linking: LinkingOptions<RootStackParamList> = {
         : path === 'world/today' || path === 'life'
           ? 'discover/life'
           : path;
-    return defaultGetStateFromPath(normalized, options);
+    try {
+      return defaultGetStateFromPath(normalized, options);
+    } catch {
+      // 畸形深链（如残缺 `%` 编码）解析失败时回退根路由，不打断导航挂载。
+      return defaultGetStateFromPath('/', options);
+    }
   },
 };
 
