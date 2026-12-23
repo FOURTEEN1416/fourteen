@@ -32,18 +32,22 @@ import {
 } from 'react-native';
 
 import {
-  confirmAgentAction,
   getThread,
   getTranscript,
   recallMessage,
   recallGroupMessage,
   groupStreamPath,
   groupSimulatePath,
-  submitAgentClientResult,
   tts,
   uploadMedia,
   type ModuleRunResult,
 } from '../../api/appApi';
+import {
+  cancelToolConfirm,
+  resolveToolConfirm as resolveConfirmApi,
+  submitClientToolResult,
+} from '../../api/toolConfirmApi';
+import { ApiError } from '../../api/client';
 import {
   aggregateBatch,
   batchMessages,
@@ -505,7 +509,7 @@ export default function ChatShell({
         if (!call) break;
         const executed = await executeClientTool(call.name, call.args ?? {});
         try {
-          const next = await submitAgentClientResult(
+          const next = await submitClientToolResult(
             call.id,
             executed.ok,
             executed.result,
@@ -546,7 +550,7 @@ export default function ChatShell({
       setToolLabel(label || '正在处理');
       const executed = await executeClientTool(name, args);
       try {
-        const res = await submitAgentClientResult(
+        const res = await submitClientToolResult(
           id,
           executed.ok,
           executed.result,
@@ -638,14 +642,26 @@ export default function ChatShell({
             : m,
         ),
       ),
-    onDone: (messageId, bubbles, text, ts, sessionId, stickerId, voice, sources, files) => {
+    onDone: (
+      messageId,
+      bubbles,
+      text,
+      ts,
+      sessionId,
+      stickerId,
+      voice,
+      sources,
+      files,
+      pendingConfirm,
+    ) => {
       clearTimers();
+      const isPending = pendingConfirm != null;
       setMessages((prev) =>
         prev.map((m) =>
           m.messageId === messageId
             ? {
                 ...m,
-                bubbles: bubbles.length > 0 ? bubbles : [text],
+                bubbles: bubbles.length > 0 ? bubbles : isPending ? [] : [text],
                 ts,
                 status: 'sent',
                 streaming: false,
@@ -660,6 +676,16 @@ export default function ChatShell({
       appendFileMessages(messageId, files ?? []);
       setTyping(false);
       setToolLabel(null);
+      // 兜底：tool_confirm 事件若早于 done 丢失，done 内嵌的确认卡仍可恢复弹层。
+      if (pendingConfirm) {
+        setConfirmReq({
+          id: pendingConfirm.id,
+          label: pendingConfirm.label,
+          detail: pendingConfirm.detail,
+          tool: pendingConfirm.tool ?? null,
+          expires_in: pendingConfirm.expires_in,
+        });
+      }
       if (sessionId) void rememberSession(threadId, sessionId);
     },
     onError: (localId, detail, retryable) => {
@@ -1487,28 +1513,46 @@ export default function ChatShell({
   /**
    * 敏感操作确认：回传 confirm_id 与选择，按续轮响应递归处理
    * （放行回复 / 拒绝 / 过期 / 下一客户端工具 / 下一确认框）。busy ref 防重复点击与并发。
+   * 可重试错误保留确认卡，便于再次提交；409 / 404 不重试。
    */
-  const resolveToolConfirm = useCallback(
+  const handleConfirmResolve = useCallback(
     async (accepted: boolean) => {
       if (!confirmReq || confirmBusyRef.current) return;
       confirmBusyRef.current = true;
       const req = confirmReq;
       setConfirmReq(null);
       try {
-        const res = await confirmAgentAction(req.id, accepted);
+        const res = await resolveConfirmApi(req.id, accepted);
         await handleAgentContinuation(res);
       } catch (err) {
+        const retryable = err instanceof ApiError ? err.retryable : true;
+        if (retryable) setConfirmReq(req);
         setToast({
           id: Date.now(),
           text: err instanceof Error ? err.message : '确认操作失败',
-          retryable: false,
+          retryable,
         });
       } finally {
         confirmBusyRef.current = false;
       }
     },
-    [confirmReq],
+    [confirmReq, handleAgentContinuation],
   );
+
+  /** 弹层关闭（背景 / 返回键）：服务端标记取消，不执行副作用。 */
+  const handleConfirmCancel = useCallback(async () => {
+    if (!confirmReq || confirmBusyRef.current) return;
+    const req = confirmReq;
+    setConfirmReq(null);
+    confirmBusyRef.current = true;
+    try {
+      await cancelToolConfirm(req.id);
+    } catch {
+      /* 取消失败按本地关闭处理；服务端 TTL 到期也会自动结案。 */
+    } finally {
+      confirmBusyRef.current = false;
+    }
+  }, [confirmReq]);
 
   const handleCapabilityResult = useCallback(
     (result: ModuleRunResult) => {
@@ -1775,7 +1819,7 @@ export default function ChatShell({
           visible={confirmReq != null}
           transparent
           animationType="fade"
-          onRequestClose={() => setConfirmReq(null)}
+          onRequestClose={() => void handleConfirmCancel()}
         >
           <View style={styles.confirmBackdrop}>
             <View
@@ -1792,7 +1836,7 @@ export default function ChatShell({
               ) : null}
               <View style={styles.confirmActions}>
                 <Pressable
-                  onPress={() => void resolveToolConfirm(false)}
+                  onPress={() => void handleConfirmResolve(false)}
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="拒绝"
@@ -1801,7 +1845,7 @@ export default function ChatShell({
                   <Text style={[type.meta, { color: theme.text2 }]}>拒绝</Text>
                 </Pressable>
                 <Pressable
-                  onPress={() => void resolveToolConfirm(true)}
+                  onPress={() => void handleConfirmResolve(true)}
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="允许"

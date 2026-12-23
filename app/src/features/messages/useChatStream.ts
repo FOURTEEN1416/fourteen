@@ -19,7 +19,13 @@ import { useCallback, useEffect, useRef } from 'react';
 import { streamPath } from '../../api/appApi';
 import { ApiError } from '../../api/client';
 import { streamRequest, type StreamHandle } from '../../api/sse';
-import type { AgentFile, ChatStreamEvent, SourceRef, VoicePayload } from '../../shared/contracts';
+import type {
+  AgentConfirmInfo,
+  AgentFile,
+  ChatStreamEvent,
+  SourceRef,
+  VoicePayload,
+} from '../../shared/contracts';
 import { sanitizeReasoningText } from './model';
 
 export interface StreamCallbacks {
@@ -42,6 +48,7 @@ export interface StreamCallbacks {
     voice?: VoicePayload | null,
     sources?: SourceRef[],
     files?: AgentFile[],
+    pendingConfirm?: AgentConfirmInfo,
   ) => void;
   /** 表情包回复事件（契约 08 §4） */
   onSticker: (messageId: string, stickerId: string, label: string) => void;
@@ -170,13 +177,15 @@ export function useChatStream(cid: string, callbacks: StreamCallbacks): ChatStre
                 ev.voice ?? null,
                 ev.sources ?? [],
                 ev.files ?? [],
+                ev.pending_confirm,
               );
               break;
             case 'error':
               cb.onError(localIdRef.current, ev.detail, ev.retryable);
               break;
             case 'token':
-              // 兼容位：服务端已不再逐字外发，前端不依赖它渲染正文
+              // 单聊服务端攒批为 bubble，本 hook 不逐字渲染正文；
+              // 群聊走独立 runtime 仍逐 delta 发 token，由群链路分支处理。
               break;
             case 'mirror':
               // 同一消息在别处已生成，本端不重复造气泡

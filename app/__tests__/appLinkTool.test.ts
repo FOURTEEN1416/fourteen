@@ -52,6 +52,12 @@ describe('buildAppLinkUri（纯函数）', () => {
     );
   });
 
+  it('payload 作为 problem_id 的兼容回退拼进 URI', () => {
+    expect(buildAppLinkUri({ scheme: 'aiy_test', payload: 'p-payload' })).toBe(
+      'aiy_test://open?problem=p-payload&src=aiy',
+    );
+  });
+
   it('缺 scheme 返回空串，不编造地址', () => {
     expect(buildAppLinkUri({})).toBe('');
     expect(buildAppLinkUri({ problem_id: 'p-1' })).toBe('');
@@ -102,6 +108,27 @@ describe('executeClientTool(open_app_link)', () => {
     expect(mockTicket).toHaveBeenCalledWith(expect.objectContaining({ problem_id: 'p-9' }));
     expect(res.ok).toBe(true);
     expect((res.result as Record<string, unknown>).uri).toBe('aiy_test://open?ticket=t-9&src=aiy');
+  });
+
+  it('传 payload 也能签票并把 ticket 拼进 URI（MessageBubble 入参兼容）', async () => {
+    mockTicket.mockResolvedValue({
+      ticket: 't-payload',
+      launch_uri: 'aiy_test://open?ticket=t-payload&src=aiy',
+      expires_at: '',
+    });
+    mockOpenURL.mockResolvedValue(undefined);
+    const res = await executeClientTool('open_app_link', { scheme: 'aiy_test', payload: 'p-payload' });
+    expect(mockTicket).toHaveBeenCalledWith(expect.objectContaining({ problem_id: 'p-payload' }));
+    expect(res.ok).toBe(true);
+    expect((res.result as Record<string, unknown>).uri).toBe('aiy_test://open?ticket=t-payload&src=aiy');
+  });
+
+  it('缺业务 id 不签发无效票：按 scheme 拼普通 URL 直接拉起', async () => {
+    mockOpenURL.mockResolvedValue(undefined);
+    const res = await executeClientTool('open_app_link', { scheme: 'aiy_test' });
+    expect(mockTicket).not.toHaveBeenCalled();
+    expect(res.ok).toBe(true);
+    expect((res.result as Record<string, unknown>).uri).toBe('aiy_test://open?src=aiy');
   });
 
   it('ticket 签发失败：error=ticket_failed，不拉起应用', async () => {

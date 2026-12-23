@@ -227,6 +227,7 @@ export interface AgentConfirmInfo {
   label: string;
   detail: string;
   tool?: string | null;
+  kind?: string | null;
   expires_in?: number;
 }
 
@@ -263,6 +264,13 @@ export interface AgentContinuationResponse {
   files?: AgentFile[];
   client_call?: AgentClientCall;
   confirm?: AgentConfirmInfo;
+}
+
+/** 运行时状态（GET /chat/runtime-status）：如实暴露当前生效运行时，不假装 DSH 在跑。 */
+export interface RuntimeStatus {
+  active_runtime: 'native' | 'dsh';
+  dsh_reachable: boolean;
+  reason: string;
 }
 
 /** 引用块快照（引用一条消息时随气泡带下来，不依赖二次查询） */
@@ -557,6 +565,10 @@ export type ChatStreamEvent =
       voice?: VoicePayload | null;
       sources?: SourceRef[];
       files?: AgentFile[];
+      /** 本轮挂起等确认 / 客户端回执；挂起轮无气泡 */
+      pending?: boolean;
+      /** 挂起轮携带的确认卡载荷（刷新 / 续跑恢复用） */
+      pending_confirm?: AgentConfirmInfo;
     }
   /** 工具执行状态（极轻状态文案，仅在打字指示 / 气泡内展示；phase=done 文案消失） */
   | { type: "tool_status"; message_id?: string; phase: "start" | "done"; label: string }

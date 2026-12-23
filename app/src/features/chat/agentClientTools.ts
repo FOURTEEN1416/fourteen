@@ -161,12 +161,14 @@ export async function executeClientTool(
         return { ok: false, error: 'missing_uri', result: { hint: '缺少可打开的链接' } };
       }
 
-      // 入参带 problem 且未直接给 uri：向后端签 ticket，launch_uri 由后端拼好。
+      // 入参带业务 id 且未直接给 uri：向后端签 ticket，launch_uri 由后端拼好。
+      // 业务 id 同时认 problem_id 与 payload（MessageBubble 传 payload）；缺 id 不签发无效票。
       const directUri = argString(args, 'uri') || argString(args, 'launch_uri');
-      if (!directUri && argString(args, 'problem_id')) {
+      const problemId = argString(args, 'problem_id') || argString(args, 'payload');
+      if (!directUri && problemId) {
         try {
           const ticket = await createIntegrationTicket({
-            problem_id: argString(args, 'problem_id'),
+            problem_id: problemId,
             src_session: argString(args, 'src_session') || undefined,
             ttl_sec: argNumber(args, 'ttl_sec', 600),
           });
