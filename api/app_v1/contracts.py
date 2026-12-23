@@ -209,9 +209,15 @@ class StyleProfileBody(BaseModel):
 
     punctuation_rate: float | None = Field(None, ge=0.0, le=1.0)
     max_chars: int | None = Field(None, ge=8, le=200)
-    max_bubbles: int | None = Field(None, ge=1, le=4)
+    max_bubbles: int | None = Field(
+        None, ge=1, le=4, deprecated=True,
+        description="已停用的旧字段：当前气泡严格按 max_chars 上限切分，长回复条数自然增加，不按条数截断",
+    )
     multi_max_chars: int | None = Field(None, ge=8, le=200)
-    multi_max_bubbles: int | None = Field(None, ge=1, le=3)
+    multi_max_bubbles: int | None = Field(
+        None, ge=1, le=3, deprecated=True,
+        description="已停用的旧字段：群聊气泡严格按 multi_max_chars 上限切分，不按条数截断",
+    )
     emoji_rate: float | None = Field(None, ge=0.0, le=1.0)
     particles: list[str] | None = None
     address_terms: list[str] | None = None
