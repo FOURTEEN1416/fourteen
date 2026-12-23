@@ -271,24 +271,30 @@ async def leave_group(
     state = await asyncio.to_thread(_runtime_state, svc, uid, room_id)
     if state is None:
         raise deps.app_error(ERR_CHARACTER, retryable=False)
-    conn = svc._store._connect()  # noqa: SLF001
-    try:
-        conn.execute(
-            "DELETE FROM participant WHERE user_id=? AND room_id=?", (uid, room_id)
-        )
-        conn.execute(
-            "DELETE FROM event WHERE user_id=? AND room_id=?", (uid, room_id)
-        )
-        conn.execute(
-            "DELETE FROM room WHERE user_id=? AND room_id=?", (uid, room_id)
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    with store.connect() as bff:
-        bff.execute(
-            "DELETE FROM app_group_meta WHERE user_id=? AND room_id=?", (uid, room_id)
-        )
+    def _delete_runtime_room_rows() -> None:
+        conn = svc._store._connect()  # noqa: SLF001
+        try:
+            conn.execute(
+                "DELETE FROM participant WHERE user_id=? AND room_id=?", (uid, room_id)
+            )
+            conn.execute(
+                "DELETE FROM event WHERE user_id=? AND room_id=?", (uid, room_id)
+            )
+            conn.execute(
+                "DELETE FROM room WHERE user_id=? AND room_id=?", (uid, room_id)
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _delete_bff_group_index() -> None:
+        with store.connect() as bff:
+            bff.execute(
+                "DELETE FROM app_group_meta WHERE user_id=? AND room_id=?", (uid, room_id)
+            )
+
+    await asyncio.to_thread(_delete_runtime_room_rows)
+    await asyncio.to_thread(_delete_bff_group_index)
     return {"left": True}
 
 
