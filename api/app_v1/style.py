@@ -10,8 +10,9 @@
     下次见面要是说错，看我怎么收拾你。
 
 prompt 里写了「短句、少标点」，模型照样四条长句。`split_reply_for_wechat`
-挂在微信 connector（speaker / humanize_delivery 也会复用），App BFF 不走它，
-单聊/群聊回复条数一律由本文件的 `plan_bubbles` 收口。所以风格这件事必须有代码兜底。
+供外部消息通道 connector（speaker / humanize_delivery 也会复用）使用；
+App BFF 的单聊、群聊与朋友圈回复统一由本文件的 `plan_bubbles` 收口
+（`routes_chat.py`、`routes_moments.py` 均调用），所以风格这件事必须有代码兜底。
 
 三件事
 ------
