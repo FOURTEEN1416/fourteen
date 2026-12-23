@@ -62,7 +62,7 @@ async def test_portal_config_version_gate_features_and_notice(
     body = resp.json()
     assert body["server_name"] == "她的服务器"
     assert body["min_app_version"] == "1.0.9"
-    assert body["latest_app_version"] == "2.1.0"
+    assert body["latest_app_version"] == "2.2.0"
     assert body["force_update"] is False
     assert body["notice"] == "维护公告"
     assert isinstance(body["server_time"], int) and body["server_time"] > 0

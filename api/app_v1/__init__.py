@@ -6,10 +6,10 @@
 - router.py     聚合所有子路由
 - routes_*.py   各域实现（各自 owner 可改）
 
-VERSION 仅为路由模块版本号（随 App 交付版本同步），App 产品版本见 app/app.json（当前 2.1.0 / versionCode 34）。
+VERSION 仅为路由模块版本号（随 App 交付版本同步），App 产品版本见 app/app.json（当前 2.2.0 / versionCode 35）。
 """
 
 from __future__ import annotations
 
 API_PREFIX = "/api/app/v1"
-VERSION = "2.1.0"
+VERSION = "2.2.0"
