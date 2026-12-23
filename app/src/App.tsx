@@ -105,6 +105,31 @@ function Shell() {
     return () => sub.remove();
   }, [status]);
 
+  // 跨端偏好 / 头像：回前台（间隔 ≥5s）增量拉齐；pullAndMergePrefs 内部先 flush outbox。
+  const lastForegroundSyncRef = useRef(0);
+  useEffect(() => {
+    if (status !== 'ready') return undefined;
+    const THROTTLE_MS = 5_000;
+    let alive = true;
+    const syncOnForeground = () => {
+      const now = Date.now();
+      if (now - lastForegroundSyncRef.current < THROTTLE_MS) return;
+      lastForegroundSyncRef.current = now;
+      void (async () => {
+        await pullAndMergePrefs().catch(() => undefined);
+        if (!alive) return;
+        await pullAndMergeAvatars().catch(() => undefined);
+      })();
+    };
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') syncOnForeground();
+    });
+    return () => {
+      alive = false;
+      sub.remove();
+    };
+  }, [status]);
+
   const minutesAgo = Math.max(0, Math.round((Date.now() - lastSyncAt) / 60000));
 
   return (

@@ -62,15 +62,16 @@ def test_thread_prefs_write_read_and_lww_merge() -> None:
             )
             assert put1.status_code == 200, put1.text
             t1 = put1.json()["thread"]
-            assert t1 == {
-                "thread_id": "t1",
-                "pinned": True,
-                "muted": False,
-                "draft": "草稿一",
-                "alert": True,
-                "background": "",
-                "updated_at": 1000,
-            }
+            assert t1["thread_id"] == "t1"
+            assert t1["pinned"] is True
+            assert t1["muted"] is False
+            assert t1["draft"] == "草稿一"
+            assert t1["alert"] is True
+            assert t1["background"] == ""
+            assert t1["updated_at"] == 1000
+            assert t1["version"] == 1
+            assert t1["deleted"] is False
+            assert t1["stale"] is False
 
             # 拉齐读到同一条
             listed = await c.get(f"{API_PREFIX}/sync/threads", headers=headers)
@@ -202,9 +203,11 @@ def test_avatar_override_put_get_and_isolation() -> None:
             )
             assert put.status_code == 200, put.text
             av = put.json()["avatars"]
-            assert av == [
-                {"character_id": "default", "media_id": "media-avatar-1", "updated_at": av[0]["updated_at"]}
-            ]
+            assert len(av) == 1
+            assert av[0]["character_id"] == "default"
+            assert av[0]["media_id"] == "media-avatar-1"
+            assert av[0]["version"] == 1
+            assert av[0]["deleted"] is False
 
             list_a = await c.get(f"{API_PREFIX}/sync/avatars", headers=ha)
             items_a = list_a.json()["avatars"]
