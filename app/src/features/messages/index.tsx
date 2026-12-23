@@ -12,11 +12,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  Animated,
   BackHandler,
   Linking,
-  PanResponder,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -45,7 +44,6 @@ import { ActionSheet, type SheetAction } from './ActionSheet';
 import { PlusMenu } from './PlusMenu';
 import { PortraitAvatar } from './PortraitAvatar';
 import MessagesTray from './MessagesTray';
-import { PULL_OPEN_THRESHOLD, panVelocityDpPerSec, resolvePullRelease, shouldCaptureTopPull } from './tray';
 import { buildPlusMenuItems, type PlusMenuItem } from './plusMenuConfig';
 import { loadRecentApps, recordRecentApp, type RecentApp } from '../market/recentApps';
 
@@ -131,35 +129,9 @@ export default function MessagesScreen() {
   const openTray = useCallback(() => setTrayOpen(true), []);
   const closeTray = useCallback(() => setTrayOpen(false), []);
 
-  // Android ScrollView 负偏移会被原生钳到 0：用顶部捕获 PanResponder 实现下拉跟手提示与松手展开。
-  const pullY = useRef(new Animated.Value(0)).current;
-  const listOffsetY = useRef(0);
-  const trayOpenRef = useRef(trayOpen);
-  trayOpenRef.current = trayOpen;
-  const [pullReady, setPullReady] = useState(false);
-  const resetPullCue = useCallback(() => {
-    setPullReady(false);
-    Animated.timing(pullY, { toValue: 0, duration: 150, useNativeDriver: true }).start();
-  }, [pullY]);
-  const topPullPan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponderCapture: (_, g) =>
-        !trayOpenRef.current && shouldCaptureTopPull(g.dy, g.dx, listOffsetY.current),
-      onPanResponderMove: (_, g) => {
-        const dy = Math.max(0, Math.min(180, g.dy));
-        pullY.setValue(dy);
-        setPullReady(dy >= PULL_OPEN_THRESHOLD);
-      },
-      onPanResponderRelease: (_, g) => {
-        const verdict = resolvePullRelease(Math.max(0, g.dy), panVelocityDpPerSec(g.vy));
-        resetPullCue();
-        if (verdict === 'open') openTray();
-      },
-      onPanResponderTerminate: resetPullCue,
-      onPanResponderTerminationRequest: () => true,
-    }),
-  ).current;
+  // Android Fabric 原生 ScrollView 在手势早期即接管纵向滑动，JS PanResponder 抢不到顶部下拉；
+  // 负 contentOffset 在安卓也会钳到 0。改由原生 SwipeRefreshLayout（RefreshControl）承接下拉，
+  // 用 progressViewOffset=-96 与底色一致的指示器色彻底隐藏原生圆圈，松手直接展开自绘抽屉。
 
   // 托盘展开时优先拦截安卓返回键：收起托盘，不退出页面。
   useEffect(() => {
@@ -473,48 +445,25 @@ export default function MessagesScreen() {
             onClose={closeTray}
           />
         ) : null}
-        <View style={styles.listWrap}>
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.pullCue,
-              {
-                backgroundColor: theme.surfaceRaised,
-                borderColor: theme.line,
-                opacity: pullY.interpolate({
-                  inputRange: [0, 32],
-                  outputRange: [0, 1],
-                  extrapolate: 'clamp',
-                }),
-                transform: [
-                  {
-                    translateY: pullY.interpolate({
-                      inputRange: [0, 140],
-                      outputRange: [-24, 36],
-                      extrapolate: 'clamp',
-                    }),
-                  },
-                ],
-              },
-            ]}
-          >
-            <Ionicons name="apps-outline" size={15} color={theme.text} />
-            <Text style={[type.meta, { color: theme.text2 }]}>
-              {pullReady ? '松手打开小程序' : '下拉打开小程序'}
-            </Text>
-          </Animated.View>
-          <View style={styles.listTouchWrap} {...topPullPan.panHandlers}>
-            <ScrollView
-              style={{ flex: 1 }}
-              contentContainerStyle={styles.scrollBody}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              scrollEventThrottle={16}
-              onScroll={(e) => {
-                listOffsetY.current = e.nativeEvent.contentOffset.y;
-              }}
-            >
-              {rows.map((row) => (
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.scrollBody}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          refreshControl={
+            <RefreshControl
+              refreshing={false}
+              onRefresh={openTray}
+              progressViewOffset={-96}
+              tintColor={theme.surfaceRaised}
+              colors={[theme.surfaceRaised]}
+              progressBackgroundColor={theme.surfaceRaised}
+              style={{ backgroundColor: 'transparent' }}
+            />
+          }
+        >
+          {rows.map((row) => (
             <RowItem
               key={row.key}
               row={row}
@@ -534,9 +483,7 @@ export default function MessagesScreen() {
               </Text>
             </View>
           ) : null}
-            </ScrollView>
-          </View>
-        </View>
+        </ScrollView>
 
         <ActionSheet
           visible={activeRow != null}
@@ -616,21 +563,6 @@ function RowItem({
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  listWrap: { flex: 1 },
-  listTouchWrap: { flex: 1 },
-  pullCue: {
-    position: 'absolute',
-    top: 0,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    zIndex: 8,
-  },
   scrollBody: { paddingBottom: space.huge },
 
   presenceCard: {
