@@ -15,6 +15,7 @@ import expo.modules.ApplicationLifecycleDispatcher
 import expo.modules.ExpoReactHostFactory
 
 import com.fourteen.aigirlfriend.dsh.DshEnginePackage
+import com.fourteen.aigirlfriend.stage.AgfStagePackage
 
 class MainApplication : Application(), ReactApplication {
 
@@ -29,6 +30,7 @@ class MainApplication : Application(), ReactApplication {
           add(AgfDeviceBridgePackage())
           add(AgfDeviceContextPackage())
           add(DshEnginePackage())
+          add(AgfStagePackage())
         }
     )
   }
