@@ -279,7 +279,7 @@ function MomentItem({
           <Pressable
             ref={actionRef}
             onPress={openActions}
-            hitSlop={10}
+            hitSlop={{ top: 12, bottom: 12, left: 7, right: 7 }}
             accessibilityRole="button"
             accessibilityLabel="赞和评论"
             style={[styles.moreBtn, { backgroundColor: P.block }]}
@@ -326,6 +326,8 @@ function MomentItem({
                     void loadComments();
                   }}
                   hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="重试评论"
                 >
                   <Text style={[styles.commentText, { color: P.link, marginLeft: 8 }]}>重试</Text>
                 </Pressable>
@@ -440,7 +442,7 @@ function MomentItem({
             <Pressable
               onPress={() => void askHerReply()}
               disabled={!draft.trim() || aiBusy}
-              hitSlop={6}
+              hitSlop={{ top: 0, bottom: 0, left: 6, right: 6 }}
               accessibilityRole="button"
               accessibilityLabel="让她回一句"
               style={styles.aiBtn}

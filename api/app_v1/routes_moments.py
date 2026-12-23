@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -266,7 +267,7 @@ async def ai_reply(
     deps.llm_of(orch)
     from api.app_v1 import style, threads
 
-    session_id = threads.get_or_create(user_id, "moment", moment_id)
+    session_id = await asyncio.to_thread(threads.get_or_create, user_id, "moment", moment_id)
     prompt = (
         f"（你在朋友圈发了这条：{moment.get('text')}）\n"
         f"（有人评论：{comment_text or '（只点了赞）'}）\n"
@@ -280,7 +281,7 @@ async def ai_reply(
         user_id=user_id,
         user_llm_config=getattr(user, "llm_config", None),
     )
-    cfg = style.style_of(threads.get_style(user_id, cid))
+    cfg = style.style_of(await asyncio.to_thread(threads.get_style, user_id, cid))
     bubbles = style.plan_bubbles(str(result.get("reply") or ""), style=cfg, multi=True)
     reply_text = " ".join(bubbles) if bubbles else "嗯"
     item = await store_v17.add_comment(

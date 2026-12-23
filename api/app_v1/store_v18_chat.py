@@ -33,8 +33,10 @@ logger = logging.getLogger("api.app_v1.store_v18")
 _DB_LOCK = threading.Lock()
 _DB_INIT: set[str] = set()
 
-# 隐藏消息集合：线程级只读缓存，hide_message 时按线程失效。
-_HIDDEN_CACHE: dict[tuple[int, str], set[str]] = {}
+# 隐藏消息集合：线程级短 TTL 只读缓存；hide_message / clear_thread 本进程即时失效，
+# 其他 worker 在 TTL（3s）内收敛到新值。
+_HIDDEN_TTL_SEC = 3.0
+_HIDDEN_CACHE: dict[tuple[int, str], tuple[float, set[str]]] = {}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS app_v18_message_hidden (
@@ -362,8 +364,8 @@ def hidden_message_ids(user_id: int, session_id: str = "") -> set[str]:
         thread_id = threads.thread_id_for_session(user_id, sid)
     ck = (user_id, thread_id)
     cached = _HIDDEN_CACHE.get(ck)
-    if cached is not None:
-        return set(cached)
+    if cached is not None and time.monotonic() - cached[0] < _HIDDEN_TTL_SEC:
+        return set(cached[1])
     with _connect() as conn:
         if thread_id:
             rows = conn.execute(
@@ -376,7 +378,7 @@ def hidden_message_ids(user_id: int, session_id: str = "") -> set[str]:
                 (user_id,),
             ).fetchall()
     out = {str(r["message_id"]) for r in rows}
-    _HIDDEN_CACHE[ck] = out
+    _HIDDEN_CACHE[ck] = (time.monotonic(), out)
     return set(out)
 
 

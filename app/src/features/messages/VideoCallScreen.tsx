@@ -14,7 +14,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions, type CameraType } from 'expo-camera';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -166,7 +166,12 @@ export default function VideoCallScreen({ cid, title, onBack, onSwitchAudio }: V
               {loop.error.message}
             </Text>
             {loop.error.retryable ? (
-              <Pressable onPress={() => void loop.retry()} hitSlop={8} accessibilityRole="button">
+              <Pressable
+                onPress={() => void loop.retry()}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="重试通话"
+              >
                 <Text style={[styles.errorRetry, type.meta, { color: theme.her, fontWeight: '600' }]}>重试</Text>
               </Pressable>
             ) : null}
@@ -239,7 +244,7 @@ export default function VideoCallScreen({ cid, title, onBack, onSwitchAudio }: V
             accessibilityLabel="挂断"
             style={[styles.hangup, { backgroundColor: theme.danger }]}
           >
-            <Ionicons name="call" size={28} color={theme.onDanger} />
+            <MaterialCommunityIcons name="phone-hangup" size={28} color={theme.onDanger} />
           </Pressable>
         </View>
       </Pressable>

@@ -10,6 +10,23 @@ import { getBaseUrl, authHeaders, parseEnvelope } from './client';
 
 type SseHandler = (event: unknown, raw: string) => void;
 
+/** 空闲超时错误码：连续 idleTimeoutMs 未收到任何字节（含心跳注释）时抛出。 */
+export const SSE_IDLE_TIMEOUT = 'SSE_IDLE_TIMEOUT';
+
+/** 上游挂死（无字节、无心跳）时主动中断流；可重试。 */
+export class SseIdleTimeoutError extends Error {
+  readonly code = SSE_IDLE_TIMEOUT;
+  readonly retryable = true;
+
+  constructor(message = 'SSE 空闲超时，上游长时间无响应') {
+    super(message);
+    this.name = 'SseIdleTimeoutError';
+  }
+}
+
+/** 默认空闲超时（毫秒）；传 0 关闭看门狗，兼容长任务流。 */
+export const DEFAULT_IDLE_TIMEOUT_MS = 45000;
+
 function decodeUtf8Complete(bytes: Uint8Array): { text: string; rest: Uint8Array<ArrayBufferLike> } {
   const g = globalThis as any;
   if (typeof g.TextDecoder === 'function') {
@@ -75,6 +92,8 @@ export function streamRequest(options: {
   onEvent: SseHandler;
   onError?: (err: Error) => void;
   timeoutMs?: number;
+  /** 空闲看门狗：连续多少毫秒未收到任何字节（含心跳注释）则中断；0 关闭。 */
+  idleTimeoutMs?: number;
 }): StreamHandle {
   const controller = new AbortController();
   let aborted = false;
@@ -82,6 +101,8 @@ export function streamRequest(options: {
     aborted = true;
     controller.abort();
   };
+  const idleTimeoutMs =
+    options.idleTimeoutMs === undefined ? DEFAULT_IDLE_TIMEOUT_MS : options.idleTimeoutMs;
 
   const done = (async () => {
     const f = await getFetch();
@@ -105,32 +126,60 @@ export function streamRequest(options: {
     let leftover = '';
 
     for (;;) {
-      const { value, done: streamDone } = await reader.read();
-      if (streamDone) break;
-      if (aborted) break;
-      const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
-      const merged = merge(pendingBytes, chunk);
-      const { text, rest } = decodeUtf8Complete(merged);
-      pendingBytes = rest;
-      leftover += text;
-
-      let idx = leftover.indexOf('\n\n');
-      while (idx >= 0) {
-        const frame = leftover.slice(0, idx);
-        leftover = leftover.slice(idx + 2);
-        const payload = frame
-          .split('\n')
-          .filter((l) => l.startsWith('data:'))
-          .map((l) => l.slice(5).trim())
-          .join('\n');
-        if (payload && payload !== '[DONE]') {
-          try {
-            options.onEvent(JSON.parse(payload), payload);
-          } catch {
-            options.onEvent(null, payload);
-          }
+      // 空闲看门狗：每次 read 与定时器 race；任一 chunk（含心跳注释）到达即重置。
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let timerReject: ((err: Error) => void) | null = null;
+      try {
+        const readPromise: Promise<any> = reader.read();
+        let settled: any;
+        if (idleTimeoutMs > 0) {
+          const timeout = new Promise<never>((_, reject) => {
+            timerReject = reject;
+            timer = setTimeout(() => {
+              // 调用方主动 abort 时不误报为空闲超时。
+              if (aborted) return;
+              timerReject?.(new SseIdleTimeoutError());
+            }, idleTimeoutMs);
+          });
+          settled = await Promise.race([readPromise, timeout]);
+          if (timer) clearTimeout(timer);
+        } else {
+          settled = await readPromise;
         }
-        idx = leftover.indexOf('\n\n');
+        const { value, done: streamDone } = settled;
+        if (streamDone) break;
+        if (aborted) break;
+        const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+        const merged = merge(pendingBytes, chunk);
+        const { text, rest } = decodeUtf8Complete(merged);
+        pendingBytes = rest;
+        leftover += text;
+
+        let idx = leftover.indexOf('\n\n');
+        while (idx >= 0) {
+          const frame = leftover.slice(0, idx);
+          leftover = leftover.slice(idx + 2);
+          const payload = frame
+            .split('\n')
+            .filter((l) => l.startsWith('data:'))
+            .map((l) => l.slice(5).trim())
+            .join('\n');
+          if (payload && payload !== '[DONE]') {
+            try {
+              options.onEvent(JSON.parse(payload), payload);
+            } catch {
+              options.onEvent(null, payload);
+            }
+          }
+          idx = leftover.indexOf('\n\n');
+        }
+      } catch (err) {
+        if (timer) clearTimeout(timer);
+        if (err instanceof SseIdleTimeoutError) {
+          // 上游挂死：主动取消读取器，释放底层流。
+          await reader.cancel().catch(() => undefined);
+        }
+        throw err;
       }
     }
   })();

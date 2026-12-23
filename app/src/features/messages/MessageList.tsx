@@ -6,7 +6,7 @@
  * 附近的行。贴底跟随、上滑过不强制拉回；上拉到顶补更早历史；离开底部出现回到底部浮标。
  */
 
-import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   FlatList,
   NativeScrollEvent,
@@ -92,6 +92,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   const userDraggedRef = useRef(false);
   const anchorRef = useRef<{ height: number; offset: number } | null>(null);
   const [showFloat, setShowFloat] = useState(false);
+
+  // 稳定的多选回调：行内只传消息 id，避免每条气泡每次渲染都拿到新闭包击穿 memo。
+  const handleToggleSelect = useCallback(
+    (id: string) => onToggleSelect?.(id),
+    [onToggleSelect],
+  );
 
   const scrollToEnd = (animated: boolean) => {
     programmaticRef.current = true;
@@ -190,41 +196,44 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
   };
 
-  const renderItem = ({ item }: { item: ListRow }) => {
-    if (item.kind === 'divider') {
-      return (
-        <View style={styles.divider}>
-          {/* 1.4.5 时间戳从「裸字浮在皱纸上」改一枚纸签：小圆角纸色底，和纸面有过渡 */}
-          <View
-            style={[
-              styles.timeChip,
-              { backgroundColor: cover.timeChip },
-            ]}
-          >
-            <Text style={[type.meta, { color: theme.text3, fontSize: 12.5 }]}>{item.label}</Text>
+  const renderItem = useCallback(
+    ({ item }: { item: ListRow }) => {
+      if (item.kind === 'divider') {
+        return (
+          <View style={styles.divider}>
+            {/* 1.4.5 时间戳从「裸字浮在皱纸上」改一枚纸签：小圆角纸色底，和纸面有过渡 */}
+            <View
+              style={[
+                styles.timeChip,
+                { backgroundColor: cover.timeChip },
+              ]}
+            >
+              <Text style={[type.meta, { color: theme.text3, fontSize: 12.5 }]}>{item.label}</Text>
+            </View>
           </View>
+        );
+      }
+      const highlighted = highlightId != null && item.msg.messageId === highlightId;
+      const rowId = item.msg.messageId ?? item.msg.key;
+      const selected = selectMode && selectedIds.includes(rowId);
+      return (
+        <View style={highlighted ? [styles.highlightRow, { backgroundColor: theme.accentSoft, borderColor: theme.accent }] : undefined}>
+          <MessageBubble
+            kind={kind}
+            msg={item.msg}
+            showAvatar={item.showAvatar}
+            showName={item.showName}
+            tail={!item.inGroup}
+            selected={selected}
+            onToggleSelect={handleToggleSelect}
+            onLongPress={onLongPress}
+            onRetry={onRetry}
+          />
         </View>
       );
-    }
-    const highlighted = highlightId != null && item.msg.messageId === highlightId;
-    const rowId = item.msg.messageId ?? item.msg.key;
-    const selected = selectMode && selectedIds.includes(rowId);
-    return (
-      <View style={highlighted ? [styles.highlightRow, { backgroundColor: theme.accentSoft, borderColor: theme.accent }] : undefined}>
-        <MessageBubble
-          kind={kind}
-          msg={item.msg}
-          showAvatar={item.showAvatar}
-          showName={item.showName}
-          tail={!item.inGroup}
-          selected={selected}
-          onToggleSelect={onToggleSelect ? () => onToggleSelect(rowId) : undefined}
-          onLongPress={onLongPress}
-          onRetry={onRetry}
-        />
-      </View>
-    );
-  };
+    },
+    [kind, highlightId, selectMode, selectedIds, handleToggleSelect, onLongPress, onRetry, theme, type],
+  );
 
   return (
     <View style={styles.container}>

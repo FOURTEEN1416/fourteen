@@ -66,7 +66,10 @@ const IMAGE_OPTIONS: ReadonlyArray<{ key: CharacterPhotoKey; label: string }> = 
   { key: 'life-dusk', label: '傍晚' },
 ];
 
-/** 发表草稿里的自选媒体（本机 uri；后端无动态媒体字段，刷新后不回显）。 */
+/**
+ * 发表草稿里的自选媒体（本机 uri；发表成功并落库后才随本地乐观条目携带，
+ * 服务端不支持媒体字段，刷新后不展示附件）。
+ */
 interface DraftAttachment {
   kind: 'image' | 'video';
   uri: string;
@@ -89,6 +92,7 @@ export default function MomentsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [nextBefore, setNextBefore] = useState<number | null>(null);
   const [scrolled, setScrolled] = useState(false);
 
@@ -114,6 +118,7 @@ export default function MomentsScreen() {
         setError(null);
       } else {
         setLoadingMore(true);
+        setLoadMoreError(null);
       }
       try {
         const res = await getMoments(cid, PAGE, first ? 0 : nextBeforeRef.current ?? 0);
@@ -123,6 +128,7 @@ export default function MomentsScreen() {
       } catch (err) {
         const message = err instanceof Error ? err.message : '她的日常暂时没加载出来';
         if (first) setError(message);
+        else setLoadMoreError(message);
       } finally {
         setLoading(false);
         setLoadingMore(false);
@@ -149,7 +155,9 @@ export default function MomentsScreen() {
   };
 
   const onEndReached = () => {
-    if (nextBefore != null && !loadingMore && !loading && !error) void load(false);
+    if (nextBefore != null && !loadingMore && !loading && !error && !loadMoreError) {
+      void load(false);
+    }
   };
 
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -163,23 +171,31 @@ export default function MomentsScreen() {
 
   const onLike = useCallback(
     async (moment: AppMoment) => {
-      const prev = items.find((i) => i.id === moment.id);
+      // 基于最新 prev 做乐观更新；holder 仅用于回滚时取回快照，不依赖外层 items 闭包。
+      const holder: { current: AppMoment | null } = { current: null };
+      setItems((prev) => {
+        const found = prev.find((i) => i.id === moment.id);
+        if (!found) return prev;
+        holder.current = found;
+        const nextLiked = !found.liked;
+        const prevLikers = found.likers ?? [];
+        const nextLikes = Math.max(0, found.likes + (nextLiked ? 1 : -1));
+        const nextLikers = (
+          nextLiked
+            ? [myName, ...prevLikers.filter((n) => n !== myName)]
+            : prevLikers.filter((n) => n !== myName)
+        ).slice(0, nextLikes);
+        const optimistic: AppMoment = {
+          ...found,
+          liked: nextLiked,
+          likes: nextLikes,
+          likers: nextLikers,
+        };
+        return prev.map((i) => (i.id === moment.id ? optimistic : i));
+      });
+      const prev = holder.current;
       if (!prev) return;
       const nextLiked = !prev.liked;
-      const prevLikers = prev.likers ?? [];
-      const nextLikes = Math.max(0, prev.likes + (nextLiked ? 1 : -1));
-      const nextLikers = (
-        nextLiked
-          ? [myName, ...prevLikers.filter((n) => n !== myName)]
-          : prevLikers.filter((n) => n !== myName)
-      ).slice(0, nextLikes);
-      const optimistic: AppMoment = {
-        ...prev,
-        liked: nextLiked,
-        likes: nextLikes,
-        likers: nextLikers,
-      };
-      setItems((prevItems) => prevItems.map((i) => (i.id === moment.id ? optimistic : i)));
       try {
         const res = await likeMoment(moment.id, nextLiked);
         setItems((prevItems) =>
@@ -198,10 +214,11 @@ export default function MomentsScreen() {
           ),
         );
       } catch {
-        setItems((prevItems) => prevItems.map((i) => (i.id === moment.id ? prev : i)));
+        const snapshot = prev;
+        setItems((prevItems) => prevItems.map((i) => (i.id === moment.id ? snapshot : i)));
       }
     },
-    [items, myName],
+    [myName],
   );
 
   const onDelete = useCallback((moment: AppMoment) => {
@@ -348,6 +365,16 @@ export default function MomentsScreen() {
       <ActivityIndicator size="small" color={P.green} />
       <Text style={[styles.footerText, { color: P.sub }]}>正在翻更早的…</Text>
     </View>
+  ) : loadMoreError ? (
+    <Pressable
+      onPress={() => void load(false)}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel="加载失败，点击重试"
+      style={styles.retryFooter}
+    >
+      <Text style={[styles.footerText, { color: P.link }]}>加载失败，点击重试</Text>
+    </Pressable>
   ) : (
     <></>
   );
@@ -435,7 +462,12 @@ export default function MomentsScreen() {
         <SafeAreaView edges={['top']} style={[styles.root, { backgroundColor: P.page, overflow: 'hidden' }]}>
           <PaperBackdrop />
           <View style={[styles.composeBar, { borderBottomColor: P.divider }]}>
-            <Pressable onPress={() => setComposerOpen(false)} hitSlop={10}>
+            <Pressable
+              onPress={() => setComposerOpen(false)}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="取消"
+            >
               <Text style={[styles.cancelText, { color: P.text }]}>取消</Text>
             </Pressable>
             <Pressable
@@ -484,6 +516,8 @@ export default function MomentsScreen() {
                     <Pressable
                       key={opt.key}
                       onPress={() => setImageKey(active ? '' : opt.key)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`配图 ${opt.label}`}
                       style={styles.imagePick}
                     >
                       <View
@@ -516,7 +550,12 @@ export default function MomentsScreen() {
                 自选图片 / 视频（仅本机预览，不同步服务器）
               </Text>
               <View style={styles.imageRow}>
-                <Pressable onPress={() => void pickAttachment('image')} style={styles.imagePick}>
+                <Pressable
+                  onPress={() => void pickAttachment('image')}
+                  accessibilityRole="button"
+                  accessibilityLabel="选择图片"
+                  style={styles.imagePick}
+                >
                   <View style={[styles.imagePickBox, { borderColor: P.inputBorder, borderWidth: 1 }]}>
                     {attachment?.kind === 'image' ? (
                       <Image source={{ uri: attachment.uri }} style={styles.imagePickImg} resizeMode="cover" />
@@ -528,7 +567,12 @@ export default function MomentsScreen() {
                   </View>
                   <Text style={[styles.imagePickLabel, { color: P.sub }]}>图片</Text>
                 </Pressable>
-                <Pressable onPress={() => void pickAttachment('video')} style={styles.imagePick}>
+                <Pressable
+                  onPress={() => void pickAttachment('video')}
+                  accessibilityRole="button"
+                  accessibilityLabel="选择视频"
+                  style={styles.imagePick}
+                >
                   <View style={[styles.imagePickBox, { borderColor: P.inputBorder, borderWidth: 1 }]}>
                     {attachment?.kind === 'video' ? (
                       <View style={[styles.imagePickImg, styles.pickIconBox]}>
@@ -670,6 +714,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     paddingVertical: 18,
+  },
+  retryFooter: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
   },
   footerText: { fontSize: 12.5 },
 
