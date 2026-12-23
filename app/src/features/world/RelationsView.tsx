@@ -280,10 +280,14 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
           <Text style={[type.meta, { color: theme.text2, marginTop: 5 }]}>{nameOf(centerId)}</Text>
         </View>
 
-        {/* 四周：别人 */}
+        {/* 四周：别人；节点大小 / 光环随亲密度缩放 */}
         {others.map((node, i) => {
           const pos = positionOf(i);
           const selected = selectedId === node.id;
+          const edge = edgeFor(node.id);
+          const closeFraction = edge ? Math.min(1, Math.max(0, edge.close / 100)) : 0.15;
+          const nodeSize = Math.round(NODE_SIZE - 8 + closeFraction * 12);
+          const haloSize = nodeSize + 12;
           return (
             <Pressable
               key={node.id}
@@ -298,14 +302,28 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
             >
               <View
                 style={[
+                  styles.nodeHalo,
+                  {
+                    width: haloSize,
+                    height: haloSize,
+                    borderRadius: haloSize / 2,
+                    backgroundColor: theme.accentSoft,
+                    opacity: 0.55 + closeFraction * 0.4,
+                  },
+                ]}
+              />
+              <View
+                style={[
                   styles.outerAvatar,
                   {
+                    width: nodeSize,
+                    height: nodeSize,
                     borderColor: selected ? theme.accent : theme.hair,
                     backgroundColor: theme.surface,
                   },
                 ]}
               >
-                <Avatar id={node.id} name={nameOf(node.id)} size={NODE_SIZE - 16} radius={(NODE_SIZE - 16) / 2} />
+                <Avatar id={node.id} name={nameOf(node.id)} size={nodeSize - 12} radius={(nodeSize - 12) / 2} />
               </View>
               <Text numberOfLines={1} style={[type.meta, { color: theme.text2, marginTop: 4 }]}>
                 {nameOf(node.id)}
@@ -317,7 +335,7 @@ export default function RelationsView({ cid, inline = false, refreshKey = 0 }: P
 
       {others.length === 0 ? (
         <Text style={[type.meta, { color: theme.textDim, textAlign: 'center', paddingVertical: space.sm }]}>
-          她身边的往来会沿着这条轨道长出来
+          她身边的关系往来会沿着这条轨道长出来；此刻还没有其他角色留下往来记录
         </Text>
       ) : null}
       </View>
@@ -454,6 +472,12 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 100,
     alignItems: 'center',
+  },
+  nodeHalo: {
+    position: 'absolute',
+    top: '50%',
+    left: '50%',
+    transform: [{ translateX: '-50%' }, { translateY: '-50%' }],
   },
   outerAvatar: {
     width: NODE_SIZE,

@@ -1,15 +1,17 @@
 /**
  * App 内桌宠悬浮层（全局可复用）。
  *
- * 视觉：透明底 Q 版全身立绘精灵（无方形头像 tile / 无边框卡片 / 无图标徽章），
- * 站立待机呼吸 + 轻微摇摆 + 椭圆落影；头顶气泡短句自动消失。
+ * 视觉：透明底分层立绘（无方形头像 tile / 无边框卡片 / 无图标徽章），
+ * 待机呼吸 + 轻微摇摆 + 椭圆落影；头顶气泡短句自动消失。
  *
- * 交互：
- *  - 拖动带阻尼 / 限位，松手吸附左右边缘；保留安全区（minTop=insets.top+52）、
- *    首帧 0 尺寸不落盘、旧位置迁移、预览态不写全局；
- *  - 轻点摸头：happy 精灵 + 随机台词 + 轻触觉，短时回落；
- *  - 双击打开聊天；长按呼出小菜单（状态 / 外观 / 设置 / 隐藏）；
- *  - 收起态为小立绘（44dp），轻点展开；reduce-motion 关闭呼吸 / 摇摆。
+ * 双实例根治：
+ *  - `preview` 分支是面板内「舞台角色」：`relative` 容器内定位，不挂全局拖拽、
+ *    不落盘、不遮挡面板控件；
+ *  - 全局非 preview 实例在面板打开（panelOpen）期间隐藏，只保留面板内预览；
+ *  - 全局实例纵向钳在安全区与 Tab 栏之间，默认停靠左缘中部偏下，不压底栏「我」与正文。
+ *
+ * 交互（全局实例）：拖动带阻尼 / 限位，松手吸附左右边缘；轻点摸头（happy + 台词 + 轻触觉）；
+ * 双击打开聊天；长按呼出小菜单；收起态为小立绘，轻点展开；reduce-motion 关闭呼吸 / 摇摆。
  *
  * 世界联动：优先读真实接口（world now / me status）拿心情、精力、亲密度档位，
  * 映射精灵状态与台词；失败本地降级，不阻塞、不弹错误层。
@@ -46,14 +48,16 @@ import {
   DOUBLE_TAP_MS,
   LONG_PRESS_MS,
   PET_BUBBLE_MAX_WIDTH,
+  PET_OVERLAY_SIZE,
   PET_SIZE,
   PET_SPRITE_RATIO,
   PET_STATE_LABEL,
   PET_STATE_ORDER,
+  TAB_BAR_HEIGHT,
   TAP_MOVE_PX,
   affinityTier,
-  clampPosition,
-  defaultPosition,
+  clampPetPosition,
+  defaultOverlayPosition,
   isLegacyPosition,
   isLongPress,
   isTap,
@@ -78,7 +82,7 @@ interface PetOverlayProps {
   name?: string;
   /** 双击主体时回调（打开聊天）；不传则只做摸头互动 */
   onOpenChat?: () => void;
-  /** 预览模式：不挂手势、不写全局偏好（世界页面板内自用） */
+  /** 预览模式：面板内舞台角色，relative 定位、不挂手势、不写全局偏好 */
   preview?: boolean;
 }
 
@@ -164,6 +168,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
   const say = usePetStore((s) => s.say);
   const dismiss = usePetStore((s) => s.dismiss);
   const setSystemOverlay = usePetStore((s) => s.setSystemOverlay);
+  const panelOpen = usePetStore((s) => s.panelOpen);
 
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -176,8 +181,12 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
   const [charOverride, setCharOverride] = useState<PetCharacter | null>(null);
   const charKey = charOverride ?? resolvedChar;
 
+  // 预览舞台用大尺寸 PET_SIZE；全局悬浮实例收窄到 PET_OVERLAY_SIZE（72–86dp 区间）。
+  const spriteW = preview ? PET_SIZE : PET_OVERLAY_SIZE;
+  const spriteHeight = spriteW * PET_SPRITE_RATIO;
+
   const [position, setLocalPosition] = useState<PetPosition>(() =>
-    defaultPosition(width, height, insets.top, insets.bottom, PET_SIZE),
+    defaultOverlayPosition(width, height, spriteW, spriteHeight, insets.top, insets.bottom, TAB_BAR_HEIGHT),
   );
   const [lineVisible, setLineVisible] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -227,20 +236,42 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
     return () => anim.stop();
   }, [appear, reduceMotion]);
 
-  // 尺寸变化 / 偏好位置越界时回收到可视区内；旧位置迁移到默认落点。
+  // 尺寸变化 / 偏好位置越界时回收到可视区内；旧坐标若落在底栏区域自动迁移回安全区并持久化。
   // 预览态只读，绝不回写全局偏好。
   useEffect(() => {
     if (preview || !prefs.enabled || width <= 0 || height <= 0) return;
     const legacy = isLegacyPosition(prefs.position, minTop);
     const raw = legacy
-      ? defaultPosition(width, height, insets.top, insets.bottom, PET_SIZE)
+      ? defaultOverlayPosition(width, height, spriteW, spriteHeight, insets.top, insets.bottom, TAB_BAR_HEIGHT)
       : prefs.position;
-    const clamped = clampPosition(raw.x, raw.y, PET_SIZE, width, height - insets.bottom, minTop);
+    const clamped = clampPetPosition({
+      x: raw.x,
+      y: raw.y,
+      width,
+      height,
+      petW: spriteW,
+      petH: spriteHeight,
+      insetsTop: insets.top,
+      insetsBottom: insets.bottom,
+      bottomBar: TAB_BAR_HEIGHT,
+    });
     setLocalPosition(clamped);
     if (clamped.x !== prefs.position.x || clamped.y !== prefs.position.y) {
       setPosition(clamped);
     }
-  }, [preview, prefs.enabled, width, height, minTop, insets.bottom, prefs.position, setPosition]);
+  }, [
+    preview,
+    prefs.enabled,
+    width,
+    height,
+    minTop,
+    insets.top,
+    insets.bottom,
+    prefs.position,
+    setPosition,
+    spriteW,
+    spriteHeight,
+  ]);
 
   // 气泡短句自动隐藏。
   useEffect(() => {
@@ -360,7 +391,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
       d.curX = position.x;
       d.curY = position.y;
       d.grantTs = Date.now();
-      const half = PET_SIZE / 2;
+      const half = spriteW / 2;
       setLook({
         x: Math.max(-1, Math.min(1, g.dx / half)),
         y: Math.max(-1, Math.min(1, g.dy / half)),
@@ -381,7 +412,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
       }, LONG_PRESS_MS);
       void g;
     },
-    [position.x, position.y, press, reduceMotion],
+    [position.x, position.y, press, reduceMotion, spriteW],
   );
 
   const onMove = useCallback(
@@ -393,17 +424,27 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
         if (longTimer.current) clearTimeout(longTimer.current);
       }
       if (!d.moved) return;
-      const bounded = clampPosition(d.baseX + g.dx, d.baseY + g.dy, PET_SIZE, width, height - insets.bottom, minTop);
+      const bounded = clampPetPosition({
+        x: d.baseX + g.dx,
+        y: d.baseY + g.dy,
+        width,
+        height,
+        petW: spriteW,
+        petH: spriteHeight,
+        insetsTop: insets.top,
+        insetsBottom: insets.bottom,
+        bottomBar: TAB_BAR_HEIGHT,
+      });
       d.curX = bounded.x;
       d.curY = bounded.y;
-      const half = PET_SIZE / 2;
+      const half = spriteW / 2;
       setLook({
         x: Math.max(-1, Math.min(1, g.dx / half)),
         y: Math.max(-1, Math.min(1, g.dy / half)),
       });
       setLocalPosition(bounded);
     },
-    [width, height, insets.bottom, minTop],
+    [width, height, insets.top, insets.bottom, spriteW, spriteHeight],
   );
 
   const onRelease = useCallback(
@@ -423,8 +464,18 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
         // 松手吸附最近左右边缘；y 保持在安全区内（用拖动中的实时坐标，不用旧 state）。
         const curX = d.curX || position.x;
         const curY = d.curY || position.y;
-        const targetX = curX < width / 2 ? 8 : Math.max(8, width - PET_SIZE - 12);
-        const snapped = clampPosition(targetX, curY, PET_SIZE, width, height - insets.bottom, minTop);
+        const targetX = curX < width / 2 ? 8 : Math.max(8, width - spriteW - 8);
+        const snapped = clampPetPosition({
+          x: targetX,
+          y: curY,
+          width,
+          height,
+          petW: spriteW,
+          petH: spriteHeight,
+          insetsTop: insets.top,
+          insetsBottom: insets.bottom,
+          bottomBar: TAB_BAR_HEIGHT,
+        });
         setLocalPosition(snapped);
         if (!preview) setPosition(snapped);
         return;
@@ -459,7 +510,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
       if (petTimer.current) clearTimeout(petTimer.current);
       petTimer.current = setTimeout(() => setPetting(false), PETTING_MS);
     },
-    [position.x, position.y, width, height, insets.bottom, minTop, preview, setPosition, onOpenChat, currentId, go, say, press],
+    [position.x, position.y, width, height, insets.top, insets.bottom, spriteW, spriteHeight, preview, setPosition, onOpenChat, currentId, go, say, press],
   );
 
   const responder = PanResponder.create({
@@ -472,6 +523,8 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
   });
 
   if (!prefs.enabled) return null;
+  // 面板打开期间全局实例避让，只保留面板内预览，避免同屏双实例。
+  if (!preview && panelOpen) return null;
 
   // 收起态：小立绘，轻点展开（无方形 tile）。
   if (prefs.minimized) {
@@ -504,7 +557,6 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
     );
   }
 
-  const spriteHeight = PET_SIZE * PET_SPRITE_RATIO;
   const appearY = appear.interpolate({ inputRange: [0, 1], outputRange: [motion.enterOffsetY, 0] });
   const bubbleY = bubbleAnim.interpolate({ inputRange: [0, 1], outputRange: [6, 0] });
   // 气泡偏向屏幕中心一侧，避免贴边被裁切。
@@ -516,7 +568,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
         style={[
           styles.petBox,
           preview ? styles.previewPetBox : { left: position.x, top: position.y },
-          { height: spriteHeight, opacity: appear, transform: [{ scale: press }, { translateY: appearY }] },
+          { width: spriteW, height: spriteHeight, opacity: appear, transform: [{ scale: press }, { translateY: appearY }] },
         ]}
         {...(preview ? {} : responder.panHandlers)}
         accessibilityRole="button"
@@ -530,7 +582,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
               preview
                 ? {
                     width: PET_BUBBLE_MAX_WIDTH,
-                    left: -(PET_BUBBLE_MAX_WIDTH - PET_SIZE) / 2,
+                    left: -(PET_BUBBLE_MAX_WIDTH - spriteW) / 2,
                     alignItems: 'center',
                   }
                 : bubbleAlignRight
@@ -573,7 +625,7 @@ export function PetOverlay({ characterId, name, onOpenChat, preview = false }: P
           lookY={look.y}
           reduceMotion={reduceMotion}
           preview={preview}
-          width={PET_SIZE}
+          width={spriteW}
         />
       </Animated.View>
 
@@ -671,7 +723,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingTop: 40,
   },
-  petBox: { position: 'absolute', width: PET_SIZE, alignItems: 'flex-end' },
+  petBox: { position: 'absolute', alignItems: 'flex-end' },
   previewPetBox: { position: 'relative' },
   halo: {
     position: 'absolute',

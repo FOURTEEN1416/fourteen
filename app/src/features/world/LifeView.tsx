@@ -11,6 +11,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 
 import { getLife } from '../../api/appApi';
 import type { CharacterPhotoKey, WorldLife } from '../../shared/contracts';
@@ -229,7 +230,14 @@ export default function LifeView({ cid, inline = false, refreshKey = 0 }: Props)
                       <Ionicons name={DAYPART_META[dp].icon as never} size={80} color={theme.brand} style={styles.artWatermark} />
                     </View>
                   )}
-                  <View style={styles.cardScrim} />
+                  <LinearGradient
+                    pointerEvents="none"
+                    colors={['transparent', theme.overlay]}
+                    locations={[0, 1]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 0, y: 1 }}
+                    style={styles.cardScrim}
+                  />
                   <View style={styles.cardTop}>
                     <View style={[styles.iconChip, { backgroundColor: theme.surface }]}>
                       <Ionicons name={DAYPART_META[dp].icon as never} size={14} color={theme.accent} />
@@ -273,7 +281,14 @@ export default function LifeView({ cid, inline = false, refreshKey = 0 }: Props)
                   />
                 </View>
               )}
-              <View style={styles.cardScrim} />
+              <LinearGradient
+                pointerEvents="none"
+                colors={['transparent', theme.overlay]}
+                locations={[0, 1]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0, y: 1 }}
+                style={styles.cardScrim}
+              />
               <View style={styles.cardTop}>
                 <View style={[styles.iconChip, { backgroundColor: theme.surface }]}>
                   <Ionicons name={iconFor(item.text) as never} size={14} color={theme.accent} />
@@ -290,14 +305,14 @@ export default function LifeView({ cid, inline = false, refreshKey = 0 }: Props)
         })}
       </ScrollView>
 
-      {/* 明天：灰化预告 */}
+      {/* 明天：紧凑事件胶囊流 */}
       {tomorrow.length > 0 ? (
         <View style={styles.tomorrow}>
           <SectionLabel text="明天" />
-          <View style={styles.tomorrowList}>
+          <View style={styles.tomorrowChips}>
             {tomorrow.map((item, i) => (
-              <View key={`tmr-${i}`} style={styles.tomorrowRow}>
-                <Text style={[type.meta, { color: theme.text3, width: 44 }]}>{clock(item.at)}</Text>
+              <View key={`tmr-${i}`} style={[styles.tomorrowChip, { borderColor: theme.line, backgroundColor: theme.surface2 }]}>
+                <Text style={[type.meta, { color: theme.text3 }]}>{clock(item.at)}</Text>
                 <Text style={[type.chat, { color: theme.text2, flex: 1 }]} numberOfLines={2}>
                   {item.text}
                 </Text>
@@ -353,7 +368,7 @@ const styles = StyleSheet.create({
   },
   cardBg: StyleSheet.absoluteFill,
   cardImg: { position: 'absolute', left: 0, top: 0, width: 210, height: 160 },
-  cardScrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 58, backgroundColor: 'rgba(42,38,32,0.52)' },
+  cardScrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 58 },
   upcomingCard: { opacity: 0.78 },
   artOrb: { position: 'absolute', width: 160, height: 160, borderRadius: 80, right: -36, top: -40, opacity: 0.55 },
   artWatermark: { position: 'absolute', right: 14, top: 32, opacity: 0.28 },
@@ -369,6 +384,14 @@ const styles = StyleSheet.create({
   cardTime: { fontSize: 11, lineHeight: 15, opacity: 0.85 },
   cardTitle: { fontSize: 14, lineHeight: 19, fontWeight: '600' },
   tomorrow: { marginTop: space.xs },
-  tomorrowList: { gap: space.sm },
-  tomorrowRow: { flexDirection: 'row', gap: space.md, paddingVertical: space.xs, alignItems: 'center' },
+  tomorrowChips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  tomorrowChip: {
+    flexBasis: '47%',
+    flexDirection: 'row',
+    gap: space.sm,
+    padding: space.sm,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'flex-start',
+  },
 });

@@ -1,10 +1,12 @@
 /**
  * 立绘环绕数据仪表盘（精密 HUD 风格 · 浅色纸感）。
  *
- * 布局：中央大舞台立绘（左 28% / 宽 44%），左右各 3 张参数卡沿上/中/下环绕分布
- * （左栏 left:0 宽 28%，右栏 right:0 宽 28%），卡片绝不压住立绘主体；
- * 卡边引导节点 + 细线指向立绘。趋势用 12 段细环 / 迷你柱表达，不堆成一列普通卡片。
- * 数据来自现有 loaders / contracts，不改契约；空值画成精致 0 刻度仪表，不写丧气文案。
+ * 三栏并排：左列 3 张仪表卡（宽约 22%）、中央伪 3D 舞台（宽约 56%）、右列 3 张仪表卡，
+ * 卡片经细线 + 端点圆点连向中央刻度环，不压住立绘主体。
+ *
+ * 数据只读真实接口字段：状态中心（情绪 / 亲密 / 记忆 / 主动）、世界此刻（地点 / 精力 / 章节）、
+ * 情绪趋势与心理快照。真实为 0 的新账号显示「初次相识 / 暂无记录」等诚实状态，不伪造数值；
+ * 不拿一堆 0 糊弄。当前活动横幅整屏只出现一次，进单聊走独立紧凑 CTA。
  */
 
 import React from 'react';
@@ -12,7 +14,7 @@ import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native'
 
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
-import type { StatusCenter } from '../../shared/contracts';
+import type { StatusCenter, WorldNow } from '../../shared/contracts';
 import type { PsychSnapshot } from '../../api/insightApi';
 import type { EmotionTrendPoint } from '../me/insightModel';
 
@@ -25,6 +27,8 @@ interface Props {
   status: StatusCenter | null;
   miniTrend: EmotionTrendPoint[];
   snapshot: PsychSnapshot | null;
+  /** 世界此刻原始返回（地点 / 精力 / 章节 / 下一步）；缺失为 null */
+  now: WorldNow | null;
   sentence: string;
   place: string;
   moodWord: string;
@@ -32,12 +36,15 @@ interface Props {
   onOpenChat: () => void;
 }
 
+type Theme = ReturnType<typeof useTheme>['theme'];
+
 export function WorldDashboard({
   cid,
   name,
   status,
   miniTrend,
   snapshot,
+  now,
   sentence,
   place,
   moodWord,
@@ -55,116 +62,130 @@ export function WorldDashboard({
 
   const latestValue = trend.length ? trend[trend.length - 1].value : 0;
   const latestRatio = moodRatio(latestValue);
-  const moodText = emotion?.label || moodWord || '--';
-  const energyText = emotion?.energy || energyWord || '--';
+  const moodText = emotion?.label || moodWord || '平静';
+  const energyRatio = Number.isFinite(now?.energy) ? clamp01((now?.energy ?? 0) / 100) : latestRatio;
+  const energyText =
+    energyWord || (energyRatio >= 0.66 ? '精力充沛' : energyRatio >= 0.33 ? '平稳' : '有些疲惫');
+  const traitCount = snapshot?.traits?.length ?? 0;
+  const stageText = intimacy?.stage?.trim() || '';
+  const nextText = now?.next?.text?.trim() || '';
+  const placeText = place || now?.place?.name || '';
+  const chapterText = now?.chapter?.title?.trim() || '';
 
   return (
     <View style={styles.root}>
-      <View style={styles.stageWrap}>
-      {/* 中央立绘舞台：左 29% 起，宽 42%，立绘按 640:512 原比例放大 */}
-      <View style={styles.centerStage}>
-        <Pseudo3DCharacterCard
-          cid={cid}
-          name={name}
-          moodRatio={latestRatio}
-          onOpen={onOpenChat}
-        />
+      <View style={styles.stageRow}>
+        {/* 左栏：心情效价 / 精力状态 / 亲密相伴 */}
+        <View style={styles.column}>
+          <DashCard side="l" tag="MOOD · 01" label="心情效价" theme={theme}>
+            <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
+              {moodText}
+            </Text>
+            <View style={styles.gaugeRow}>
+              <RingGauge ratio={latestRatio} size={32} />
+              <Text style={[type.meta, styles.mini, { color: theme.text2 }]} numberOfLines={1}>
+                {`${Math.round(latestRatio * 100)}%`}
+              </Text>
+            </View>
+            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={1}>
+              {trend.length > 0 ? `${trend.length} 日记录` : '初识阶段，暂无情绪记录'}
+            </Text>
+          </DashCard>
+
+          <DashCard side="l" tag="ENERGY · 02" label="精力状态" theme={theme}>
+            <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
+              {energyText}
+            </Text>
+            <PhaseBar ratio={energyRatio} />
+            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={1}>
+              {placeText || '今日状态'}
+            </Text>
+          </DashCard>
+
+          <DashCard side="l" tag="RELATION · 03" label="亲密相伴" theme={theme}>
+            <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
+              {intimacy && intimacy.days_together > 0 ? `${intimacy.days_together} 天` : '初次相识'}
+            </Text>
+            <View style={[styles.track, { backgroundColor: theme.surfaceAlt }]}>
+              <View
+                style={[
+                  styles.trackFill,
+                  { width: `${clamp01((intimacy?.days_together ?? 0) / 30) * 100}%`, backgroundColor: theme.her },
+                ]}
+              />
+            </View>
+            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={1}>
+              {`${intimacy?.message_count ?? 0} 条消息${stageText ? ` · ${stageText}` : ''}`}
+            </Text>
+          </DashCard>
+        </View>
+
+        {/* 中央舞台 */}
+        <View style={styles.centerStage}>
+          <Pseudo3DCharacterCard
+            cid={cid}
+            name={name}
+            statusWord={moodWord || emotion?.label || undefined}
+            moodRatio={latestRatio}
+          />
+        </View>
+
+        {/* 右栏：记忆画像 / 此刻世界 / 主动连接 */}
+        <View style={styles.column}>
+          <DashCard side="r" tag="MEMORY · 04" label="记忆画像" theme={theme}>
+            <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
+              {`${memoryTotal} 条`}
+            </Text>
+            <View style={[styles.chip, { backgroundColor: profileFilled ? theme.accentSoft : theme.surfaceAlt }]}>
+              <Text style={[type.meta, styles.chipText, { color: profileFilled ? theme.accent : theme.text2 }]} numberOfLines={1}>
+                {profileFilled ? '画像已就绪' : '画像养成中'}
+              </Text>
+            </View>
+            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={1}>
+              {traitCount > 0 ? `${traitCount} 个画像维度` : '画像维度待积累'}
+            </Text>
+          </DashCard>
+
+          <DashCard side="r" tag="WORLD · 05" label="此刻世界" theme={theme}>
+            <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
+              {placeText || '未知地点'}
+            </Text>
+            <Text style={[type.meta, styles.note, { color: theme.text2 }]} numberOfLines={2}>
+              {now?.action?.text || '她在忙自己的事'}
+            </Text>
+            {chapterText ? (
+              <View style={[styles.chip, { backgroundColor: theme.surfaceAlt }]}>
+                <Text style={[type.meta, styles.chipText, { color: theme.text2 }]} numberOfLines={1}>
+                  {chapterText}
+                </Text>
+              </View>
+            ) : null}
+          </DashCard>
+
+          <DashCard side="r" tag="PROACTIVE · 06" label="主动连接" theme={theme}>
+            <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
+              {proactiveAvailable ? '可搭话' : '待机中'}
+            </Text>
+            <View style={[styles.dotRow, { backgroundColor: proactiveAvailable ? theme.her : theme.surfaceAlt }]}>
+              <Text style={[type.meta, styles.chipText, { color: proactiveAvailable ? theme.onHer : theme.text2 }]} numberOfLines={1}>
+                {proactiveAvailable ? '在线' : '离线'}
+              </Text>
+            </View>
+            <Text style={[type.meta, styles.note, { color: theme.text3 }]} numberOfLines={1}>
+              {nextText || (proactiveItems > 0 ? `${proactiveItems} 条话题储备` : '话题储备待积累')}
+            </Text>
+          </DashCard>
+        </View>
       </View>
 
-      {/* 左栏：情绪指数 / 亲密相伴 / 今日精力 */}
-      <DashCard side="l" label="情绪指数" theme={theme}>
-        <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
-          {moodText}
-        </Text>
-        <View style={styles.gaugeRow}>
-          <RingGauge ratio={latestRatio} size={34} />
-          <Text style={[type.meta, styles.mini, { color: theme.text2 }]} numberOfLines={1}>
-            {`${Math.round(latestRatio * 100)}%`}
-          </Text>
-        </View>
-      </DashCard>
-
-      <DashCard side="l" label="亲密相伴" theme={theme} top="34%">
-        <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
-          {`${intimacy?.days_together ?? 0} 天`}
-        </Text>
-        <Text style={[type.meta, styles.mini, { color: theme.text2 }]} numberOfLines={1}>
-          {`聊天 ${intimacy?.message_count ?? 0} 条`}
-        </Text>
-        <View style={[styles.track, { backgroundColor: theme.surfaceAlt }]}>
-          <View
-            style={[
-              styles.trackFill,
-              { width: `${clamp01((intimacy?.days_together ?? 0) / 30) * 100}%`, backgroundColor: theme.her },
-            ]}
-          />
-        </View>
-      </DashCard>
-
-      <DashCard side="l" label="今日精力" theme={theme} top="64%">
-        <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
-          {energyText}
-        </Text>
-        <View style={[styles.track, { backgroundColor: theme.surfaceAlt }]}>
-          <View
-            style={[styles.trackFill, { width: `${clamp01(latestRatio) * 100}%`, backgroundColor: theme.accent }]}
-          />
-        </View>
-        <Text style={[type.meta, styles.mini, { color: theme.text2 }]} numberOfLines={1}>
-          {place || '今日状态'}
-        </Text>
-      </DashCard>
-
-      {/* 右栏：记忆沉淀 / 主动关怀 / 近 7 日活跃 */}
-      <DashCard side="r" label="记忆沉淀" theme={theme}>
-        <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
-          {`${memoryTotal} 条`}
-        </Text>
-        <View style={[styles.track, { backgroundColor: theme.surfaceAlt }]}>
-          <View
-            style={[styles.trackFill, { width: `${clamp01(memoryTotal / 50) * 100}%`, backgroundColor: theme.her }]}
-          />
-        </View>
-        <View style={[styles.chip, { backgroundColor: profileFilled ? theme.accentSoft : theme.surfaceAlt }]}>
-          <Text style={[styles.chipText, { color: profileFilled ? theme.accent : theme.text2 }]} numberOfLines={1}>
-            {profileFilled ? '画像已就绪' : '画像养成中'}
-          </Text>
-        </View>
-      </DashCard>
-
-      <DashCard side="r" label="主动关怀" theme={theme} top="34%">
-        <Text style={[type.body, styles.bigWord, { color: theme.text }]} numberOfLines={1}>
-          {`${proactiveItems} 条`}
-        </Text>
-        <View style={[styles.chip, { backgroundColor: proactiveAvailable ? theme.her : theme.surfaceAlt }]}>
-          <Text style={[styles.chipText, { color: proactiveAvailable ? theme.onHer : theme.text2 }]} numberOfLines={1}>
-            {proactiveAvailable ? '可搭话' : '待机中'}
-          </Text>
-        </View>
-      </DashCard>
-
-      <DashCard side="r" label="近 7 日活跃" theme={theme} top="64%">
-        <MiniBars trend={trend} barColor={(v) => (v >= 0 ? theme.accent : theme.danger)} />
-        <Text style={[type.meta, styles.mini, { color: theme.text2 }]} numberOfLines={1}>
-          {`${trend.length} 日记录`}
-        </Text>
-      </DashCard>
-
-      </View>
-
-      {/* 底部半透磨砂胶囊：当前活动一句话，一行不挡脚 */}
+      {/* 当前状态横幅：整屏只出现这一次 */}
       <View style={[styles.capsule, { backgroundColor: theme.surfaceGlass, borderColor: theme.line }]}>
-        <Text style={[type.meta, styles.capsuleText, { color: theme.text2 }]} numberOfLines={1}>
-          {sentence || place || '--'}
+        <Text style={[type.meta, styles.capsuleText, { color: theme.text2 }]} numberOfLines={2}>
+          {sentence || placeText || '她在忙自己的事'}
         </Text>
-        {moodWord ? (
-          <View style={[styles.capsuleChip, { backgroundColor: theme.accentSoft }]}>
-            <Text style={[type.meta, styles.chipText, { color: theme.accent }]}>{moodWord}</Text>
-          </View>
-        ) : null}
       </View>
 
-      {/* 紧凑 CTA：小胶囊，不大蓝 */}
+      {/* 紧凑 CTA：独立进单聊，不挂在立绘点按上 */}
       <Pressable
         onPress={onOpenChat}
         accessibilityRole="button"
@@ -177,52 +198,47 @@ export function WorldDashboard({
   );
 }
 
-/** 环绕参数卡：label + 内容区 + 朝向立绘的引导节点。 */
+/** 环绕参数卡：微标 + 主数值 + 可视化微组件 + 朝向立绘的引导节点。 */
 function DashCard({
   side,
+  tag,
   label,
   theme,
-  top = '4%',
   children,
 }: {
   side: 'l' | 'r';
+  tag: string;
   label: string;
-  theme: ReturnType<typeof useTheme>['theme'];
-  top?: string;
+  theme: Theme;
   children: React.ReactNode;
 }) {
   const { type } = useTheme();
-  const haloStyle: ViewStyle =
-    side === 'l'
-      ? { right: -27, top: '50%' }
-      : { left: -27, top: '50%' };
-  const dotStyle: ViewStyle =
-    side === 'l'
-      ? { right: -24, top: '50%' }
-      : { left: -24, top: '50%' };
-  const lineStyle: ViewStyle =
-    side === 'l'
-      ? { right: -20, top: '50%', width: 20 }
-      : { left: -20, top: '50%', width: 20 };
+  const haloStyle: ViewStyle = side === 'l' ? { right: -13, top: '50%' } : { left: -13, top: '50%' };
+  const dotStyle: ViewStyle = side === 'l' ? { right: -10, top: '50%' } : { left: -10, top: '50%' };
+  const lineStyle: ViewStyle = side === 'l' ? { right: -8, top: '50%', width: 8 } : { left: -8, top: '50%', width: 8 };
   return (
     <View
       style={[
         styles.card,
-        side === 'l' ? styles.cardL : styles.cardR,
-        { top, backgroundColor: theme.surface, borderColor: theme.line },
+        { borderColor: theme.line, backgroundColor: theme.surface },
       ]}
     >
       <View style={[styles.connectorLine, lineStyle, { backgroundColor: theme.line }]} />
       <View style={[styles.connectorHalo, haloStyle, { backgroundColor: theme.accentSoft }]} />
       <View style={[styles.connectorDot, dotStyle, { borderColor: theme.accent, backgroundColor: theme.accent }]} />
-      <Text style={[type.meta, styles.label, { color: theme.text3 }]}>{label}</Text>
+      <Text style={[type.meta, styles.tag, { color: theme.text3 }]} numberOfLines={1}>
+        {tag}
+      </Text>
+      <Text style={[type.badge, styles.cardLabel, { color: theme.text3 }]} numberOfLines={1}>
+        {label}
+      </Text>
       {children}
     </View>
   );
 }
 
 /** 12 段细环 gauge：按比例点亮。 */
-function RingGauge({ ratio, size = 40 }: { ratio: number; size?: number }) {
+function RingGauge({ ratio, size = 32 }: { ratio: number; size?: number }) {
   const { theme } = useTheme();
   const ticks = donutSegments(12, Math.round(clamp01(ratio) * 12));
   return (
@@ -238,7 +254,7 @@ function RingGauge({ ratio, size = 40 }: { ratio: number; size?: number }) {
               top: 0,
               left: size / 2 - 1.5,
               width: 3,
-              height: 8,
+              height: 7,
               borderRadius: radius.pill,
               backgroundColor: t.filled ? theme.accent : theme.surfaceAlt,
             }}
@@ -249,89 +265,95 @@ function RingGauge({ ratio, size = 40 }: { ratio: number; size?: number }) {
   );
 }
 
-/** 近七日迷你柱：高度由心情比例决定。 */
-function MiniBars({ trend, barColor }: { trend: EmotionTrendPoint[]; barColor: (v: number) => string }) {
+/** 5 段相位条：按比例点亮段规。 */
+function PhaseBar({ ratio }: { ratio: number }) {
   const { theme } = useTheme();
-  const items = Array.from({ length: 7 }, (_, i) => trend[trend.length - 7 + i] ?? null);
+  const segments = donutSegments(5, Math.round(clamp01(ratio) * 5));
   return (
-    <View style={styles.bars}>
-      {items.map((t, i) =>
-        t ? (
-          <View key={t.day ?? i} style={styles.barCol}>
-            <View
-              style={[styles.bar, { height: 4 + moodRatio(t.value) * 26, backgroundColor: barColor(t.value) }]}
-            />
-          </View>
-        ) : (
-          <View key={`empty-${i}`} style={styles.barCol}>
-            <View style={[styles.bar, { height: 4, backgroundColor: theme.surfaceAlt }]} />
-          </View>
-        ),
-      )}
+    <View style={styles.phaseRow}>
+      {segments.map((s) => (
+        <View
+          key={s.key}
+          style={[
+            styles.phaseSeg,
+            { backgroundColor: s.filled ? theme.accent : theme.surfaceAlt },
+          ]}
+        />
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { gap: space.sm, marginHorizontal: space.lg },
-  stageWrap: { position: 'relative', height: 450 },
-  centerStage: { position: 'absolute', left: '28%', width: '44%', top: 0, bottom: 0, overflow: 'visible' },
-  card: { position: 'absolute', width: '28%', padding: space.sm, gap: 4, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, zIndex: 5 },
-  cardL: { left: 0 },
-  cardR: { right: 0 },
-  label: { fontSize: 10, letterSpacing: 0.5 },
-  bigWord: { fontSize: 18, lineHeight: 24, fontWeight: '700' },
+  stageRow: { flexDirection: 'row', alignItems: 'stretch', height: 330, gap: space.sm },
+  column: { flex: 1, gap: space.sm, justifyContent: 'space-between' },
+  centerStage: { flex: 3, overflow: 'visible' },
+  card: {
+    flex: 1,
+    padding: space.sm,
+    gap: 4,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    zIndex: 5,
+    justifyContent: 'center',
+  },
+  tag: { fontSize: 9, letterSpacing: 0.6 },
+  cardLabel: { fontSize: 10, letterSpacing: 0.3, marginBottom: 2 },
+  bigWord: { fontSize: 17, lineHeight: 22, fontWeight: '700' },
   mini: { fontSize: 11, lineHeight: 15 },
-  gaugeRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  track: { height: 4, borderRadius: radius.pill, overflow: 'hidden', marginTop: 2 },
+  note: { fontSize: 10, lineHeight: 13 },
+  gaugeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  track: { height: 4, borderRadius: radius.pill, overflow: 'hidden', marginTop: 4 },
   trackFill: { height: '100%', borderRadius: radius.pill },
   chip: {
     alignSelf: 'flex-start',
     maxWidth: '100%',
-    height: 22,
+    height: 20,
+    marginTop: 4,
+    paddingHorizontal: 6,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dotRow: {
+    alignSelf: 'flex-start',
+    height: 20,
+    marginTop: 4,
     paddingHorizontal: 6,
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   chipText: { fontSize: 11, lineHeight: 14, fontWeight: '500' },
-  bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 3, height: 30 },
-  barCol: { flex: 1, alignItems: 'center' },
-  bar: { width: '70%', borderRadius: radius.sm },
+  phaseRow: { flexDirection: 'row', gap: 3, marginTop: 6 },
+  phaseSeg: { flex: 1, height: 5, borderRadius: radius.pill },
   connectorLine: { position: 'absolute', height: StyleSheet.hairlineWidth },
   connectorHalo: {
     position: 'absolute',
-    width: 14,
-    height: 14,
+    width: 12,
+    height: 12,
     borderRadius: radius.pill,
     opacity: 0.5,
-    transform: [{ translateY: -7 }],
+    transform: [{ translateY: -6 }],
   },
   connectorDot: {
     position: 'absolute',
-    width: 8,
-    height: 8,
+    width: 7,
+    height: 7,
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
-    transform: [{ translateY: -4 }],
+    transform: [{ translateY: -3.5 }],
   },
   capsule: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
   },
   capsuleText: { flex: 1, fontSize: 13, lineHeight: 18 },
-  capsuleChip: {
-    height: 22,
-    paddingHorizontal: space.sm,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   cta: {
     alignSelf: 'center',
     height: 38,

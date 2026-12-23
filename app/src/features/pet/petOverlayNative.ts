@@ -8,6 +8,7 @@
  *  - update(options): Promise<boolean>
  *  - stop(): Promise<boolean>
  *  - isRunning(): Promise<boolean>
+ *  - consumeClosed(): Promise<boolean>（读取并清除「悬浮窗被关闭」标志位）
  *
  * 模块不存在 / 非 Android 平台时不抛未捕获异常：所有 Promise 回落 false，
  * 权限跳转静默 no-op。App 内桌宠与系统悬浮窗共用同一份角色 / 状态 / 台词。
