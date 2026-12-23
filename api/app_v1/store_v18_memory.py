@@ -24,8 +24,10 @@ from api.app_v1 import _db, store
 _DB_LOCK = threading.Lock()
 _DB_INIT: set[str] = set()
 
-# 记忆↔角色关联投影：按 user 只读缓存，bind/unbind/purge 时失效。
-_SCOPE_CACHE: dict[int, dict[str, list[str]]] = {}
+# 记忆↔角色关联投影：按 user 短 TTL 只读缓存；bind/unbind/purge 本进程即时失效，
+# 其他 worker 在 TTL（3s）内收敛到新值。
+_SCOPE_TTL_SEC = 3.0
+_SCOPE_CACHE: dict[int, tuple[float, dict[str, list[str]]]] = {}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS app_v18_memory_favorite (
@@ -147,8 +149,8 @@ def scope_memory_ids(user_id: int, character_id: str) -> set[str]:
 def scope_map(user_id: int) -> dict[str, list[str]]:
     """当前用户「记忆 id → 已关联角色 id 列表」（按 user_id 隔离；未关联不出现在 map）。"""
     cached = _SCOPE_CACHE.get(user_id)
-    if cached is not None:
-        return {k: list(v) for k, v in cached.items()}
+    if cached is not None and time.monotonic() - cached[0] < _SCOPE_TTL_SEC:
+        return {k: list(v) for k, v in cached[1].items()}
     with _connect() as conn:
         rows = conn.execute(
             "SELECT memory_id, character_id FROM app_v18_memory_scope "
@@ -158,7 +160,7 @@ def scope_map(user_id: int) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for r in rows:
         out.setdefault(str(r["memory_id"]), []).append(str(r["character_id"]))
-    _SCOPE_CACHE[user_id] = out
+    _SCOPE_CACHE[user_id] = (time.monotonic(), out)
     return {k: list(v) for k, v in out.items()}
 
 

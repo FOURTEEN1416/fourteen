@@ -206,6 +206,56 @@ def _last_messages_sync(
     return out
 
 
+def _bind_threads_sync(
+    user_id: int,
+    cards: dict[str, dict[str, Any]],
+    group_rows: list[dict[str, Any]],
+) -> tuple[set[str], list[dict[str, Any]]]:
+    """同步辅助：一次性在后台线程完成单聊 / 群聊会话幂等绑定，减少 N 次线程切换。
+
+    只做幂等绑定与回读，返回成功绑定的角色集合与会话列表；单条失败不拖垮冷启动。
+    """
+    from api.app_v1 import threads as _threads
+
+    ready: set[str] = set()
+    thread_sessions: list[dict[str, Any]] = []
+    for cid in list(cards):
+        try:
+            session_id = _threads.get_or_create(user_id, "direct", cid)
+            ready.add(cid)
+            thread_sessions.append(
+                {
+                    "thread_id": f"chat:{cid}",
+                    "kind": "direct",
+                    "target": cid,
+                    "character_id": cid,
+                    "room_id": None,
+                    "session_id": session_id,
+                }
+            )
+        except Exception:  # noqa: BLE001 —— 单个会话建失败不影响角色列表
+            logger.warning("角色会话预绑定失败 cid=%s", cid, exc_info=True)
+    for g in group_rows:
+        room_id = str(g.get("room_id") or "")
+        if not room_id:
+            continue
+        try:
+            session_id = _threads.get_or_create(user_id, "group", room_id)
+            thread_sessions.append(
+                {
+                    "thread_id": f"group:{room_id}",
+                    "kind": "group",
+                    "target": room_id,
+                    "character_id": None,
+                    "room_id": room_id,
+                    "session_id": session_id,
+                }
+            )
+        except Exception:  # noqa: BLE001
+            continue
+    return ready, thread_sessions
+
+
 def _world_entry(state: Any) -> dict[str, Any]:
     """把 CharacterState 投影成 bootstrap 里的一行世界快照。"""
     if hasattr(state, "as_dict"):
@@ -345,7 +395,7 @@ async def bootstrap(
         await seeds.ensure_seed_groups(user_id)
     except Exception as exc:  # noqa: BLE001 —— 种子补齐失败不拖垮冷启动
         logger.warning("种子群 ensure 失败 (bootstrap): %s", exc)
-    unread = store.unread_map(user_id)
+    unread = await asyncio.to_thread(store.unread_map, user_id)
 
     cards: dict[str, dict[str, Any]] = {}
     for cid in character_ids:
@@ -358,17 +408,15 @@ async def bootstrap(
         _last_messages_sync, user_id, list(cards), cards
     )
 
-    from api.app_v1 import threads as _threads
+    group_rows = await asyncio.to_thread(store.list_groups, user_id)
+    groups = [_group_summary(g, unread) for g in group_rows]
+    world = await _world_snapshot(user_id, character_ids)
 
     # 与 /characters 同口径：本用户能为这些角色建立可聊会话，activated/chat_ready 即 True。
-    # 记住成功绑定的集合；下面 threads 列表复用同一批 get_or_create（幂等）。
-    ready_cids: set[str] = set()
-    for cid in list(cards):
-        try:
-            _threads.get_or_create(user_id, "direct", cid)
-            ready_cids.add(cid)
-        except Exception:  # noqa: BLE001 —— 单个会话建失败不影响角色列表
-            logger.warning("角色会话预绑定失败 cid=%s", cid, exc_info=True)
+    # 单聊 / 群聊的幂等绑定合并到一个同步辅助函数，一次 to_thread 完成，避免 N 次线程切换。
+    ready_cids, thread_sessions = await asyncio.to_thread(
+        _bind_threads_sync, user_id, cards, group_rows
+    )
 
     characters: list[dict[str, Any]] = []
     conversations: list[dict[str, Any]] = []
@@ -381,46 +429,9 @@ async def bootstrap(
         )
         conversations.append(_conversation_summary(card, cid, unread, last))
 
-    group_rows = store.list_groups(user_id)
-    groups = [_group_summary(g, unread) for g in group_rows]
-    world = await _world_snapshot(user_id, character_ids)
-
     # 会话连续性（P0-1/B02）：把每个单聊线程的 session 一起发下去，App 落本地，
     # 发消息时带上，服务端就不再每轮新建会话。
     from api.app_v1 import profile as _profile
-
-    thread_sessions: list[dict[str, Any]] = []
-    for cid in list(cards):
-        try:
-            thread_sessions.append(
-                {
-                    "thread_id": f"chat:{cid}",
-                    "kind": "direct",
-                    "target": cid,
-                    "character_id": cid,
-                    "room_id": None,
-                    "session_id": _threads.get_or_create(user_id, "direct", cid),
-                }
-            )
-        except Exception:  # noqa: BLE001 —— 单个会话建失败不影响冷启动
-            logger.warning("线程 session 建立失败 cid=%s", cid, exc_info=True)
-    for g in group_rows:
-        room_id = str(g.get("room_id") or "")
-        if not room_id:
-            continue
-        try:
-            thread_sessions.append(
-                {
-                    "thread_id": f"group:{room_id}",
-                    "kind": "group",
-                    "target": room_id,
-                    "character_id": None,
-                    "room_id": room_id,
-                    "session_id": _threads.get_or_create(user_id, "group", room_id),
-                }
-            )
-        except Exception:  # noqa: BLE001
-            continue
 
     try:
         user_profile = _profile.get(user_id)

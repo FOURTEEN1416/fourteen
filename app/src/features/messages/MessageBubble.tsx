@@ -34,6 +34,7 @@ import { playUrl, stopPlayback } from '../../api/audio';
 import type { SourceRef, VoiceSegment } from '../../shared/contracts';
 import type { ChatMessage } from './model';
 import { bodyText, isRecalled, isTextFile, stickerSource } from './model';
+import { copyText } from './MessageActions';
 import { queueStatusLabel } from './offlineSendState';
 import { AppLinkCard, AppLinkTransition, parseAppLinkCard } from '../chat/AppLinkCard';
 import { executeClientTool } from '../chat/agentClientTools';
@@ -58,8 +59,8 @@ interface MessageBubbleProps {
   tail: boolean;
   /** 多选态：该消息是否被选中。 */
   selected?: boolean;
-  /** 多选态点按切换选中（非多选态不调用）。 */
-  onToggleSelect?: () => void;
+  /** 多选态点按切换选中（非多选态不调用）；入参为消息行 id。 */
+  onToggleSelect?: (id: string) => void;
   onLongPress: (msg: ChatMessage) => void;
   onRetry: (msg: ChatMessage) => void;
 }
@@ -95,6 +96,22 @@ function MessageBubbleImpl({
   const { theme, type } = useTheme();
   const mine = msg.sender === 'user';
   const selectable = Boolean(onToggleSelect);
+  const rowId = msg.messageId ?? msg.key;
+
+  // 读屏可达入口：复制正文 / 打开长按菜单（引用、撤回、删除等仍在既有菜单内）。
+  const body = bodyText(msg);
+  const bubbleActions = [
+    ...(body ? [{ name: 'copy', label: '复制' }] : []),
+    { name: 'more', label: '更多操作' },
+  ];
+  const onBubbleAction = (event: { nativeEvent: { actionName: string } }) => {
+    const name = event.nativeEvent.actionName;
+    if (name === 'copy') {
+      void copyText(body);
+    } else if (name === 'more') {
+      onLongPress(msg);
+    }
+  };
 
   /** 多选态勾选圈：叠在气泡角上，不挪动头像与气泡位置。 */
   const renderSelectBadge = () =>
@@ -304,12 +321,14 @@ function MessageBubbleImpl({
           {renderQuote()}
           <Pressable
             onLongPress={() => onLongPress(msg)}
-            onPress={onToggleSelect}
+            onPress={() => onToggleSelect?.(rowId)}
             delayLongPress={280}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="表情包"
             accessibilityState={{ selected }}
+            accessibilityActions={bubbleActions}
+            onAccessibilityAction={onBubbleAction}
           >
             {stickerImg ? (
               <Image source={stickerImg} style={styles.sticker} resizeMode="contain" />
@@ -350,7 +369,7 @@ function MessageBubbleImpl({
           <Pressable
             onLongPress={() => onLongPress(msg)}
             onPress={() => {
-              if (selectable) onToggleSelect?.();
+              if (selectable) onToggleSelect?.(rowId);
               else if (source) setImagePreview(source);
             }}
             delayLongPress={280}
@@ -358,6 +377,8 @@ function MessageBubbleImpl({
             accessibilityRole="button"
             accessibilityLabel="图片"
             accessibilityState={{ selected }}
+            accessibilityActions={bubbleActions}
+            onAccessibilityAction={onBubbleAction}
           >
             {source ? (
               <Image source={source} style={styles.image} resizeMode="cover" />
@@ -407,7 +428,7 @@ function MessageBubbleImpl({
           <Pressable
             onLongPress={() => onLongPress(msg)}
             onPress={() => {
-              if (selectable) onToggleSelect?.();
+              if (selectable) onToggleSelect?.(rowId);
               else toggleVoice();
             }}
             delayLongPress={280}
@@ -415,6 +436,8 @@ function MessageBubbleImpl({
             accessibilityRole="button"
             accessibilityLabel="语音"
             accessibilityState={{ selected }}
+            accessibilityActions={bubbleActions}
+            onAccessibilityAction={onBubbleAction}
             style={[
               styles.voiceBubble,
               mine
@@ -485,7 +508,7 @@ function MessageBubbleImpl({
           <Pressable
             onLongPress={() => onLongPress(msg)}
             onPress={() => {
-              if (selectable) onToggleSelect?.();
+              if (selectable) onToggleSelect?.(rowId);
               else if (msg.mediaId) setVideoMediaId(msg.mediaId);
             }}
             delayLongPress={280}
@@ -493,6 +516,8 @@ function MessageBubbleImpl({
             accessibilityRole="button"
             accessibilityLabel="视频"
             accessibilityState={{ selected }}
+            accessibilityActions={bubbleActions}
+            onAccessibilityAction={onBubbleAction}
           >
             <View style={[styles.videoThumb, { backgroundColor: theme.surface2, borderColor: theme.line }, selected ? { backgroundColor: theme.accentSoft, borderColor: theme.accent } : null]}>
               <Ionicons name="play-circle" size={40} color={theme.her} />
@@ -544,7 +569,7 @@ function MessageBubbleImpl({
           <Pressable
             onLongPress={() => onLongPress(msg)}
             onPress={() => {
-              if (selectable) onToggleSelect?.();
+              if (selectable) onToggleSelect?.(rowId);
               else void openFilePreview(msg);
             }}
             delayLongPress={280}
@@ -552,6 +577,8 @@ function MessageBubbleImpl({
             accessibilityRole="button"
             accessibilityLabel="文件"
             accessibilityState={{ selected }}
+            accessibilityActions={bubbleActions}
+            onAccessibilityAction={onBubbleAction}
             style={[
               styles.fileCard,
               { backgroundColor: theme.surface2, borderColor: theme.line },
@@ -625,6 +652,7 @@ function MessageBubbleImpl({
                     void executeClientTool('open_app_link', {
                       scheme: parsed.scheme,
                       payload: parsed.payload,
+                      problem_id: parsed.payload,
                       label: parsed.label,
                     }).then((res) => {
                       if (!res.ok && res.error === 'TARGET_APP_MISSING') {
@@ -645,13 +673,15 @@ function MessageBubbleImpl({
               <Pressable
                 onLongPress={() => onLongPress(msg)}
                 onPress={() => {
-                  if (selectable) onToggleSelect?.();
+                  if (selectable) onToggleSelect?.(rowId);
                 }}
                 delayLongPress={280}
                 hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel={part || '消息'}
                 accessibilityState={{ selected }}
+                accessibilityActions={bubbleActions}
+                onAccessibilityAction={onBubbleAction}
                 style={styles.bubblePress}
               >
                 <View

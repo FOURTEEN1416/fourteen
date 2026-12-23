@@ -35,11 +35,15 @@ from api.app_v1 import _db, store
 _LOCK = threading.Lock()
 _INIT: set[str] = set()
 
-# 会话绑定在 reset/purge 之前对 (user, kind, target) 稳定不变：进程内只读缓存，
-# 避免线程加载 / 发消息重复 SELECT app_thread；失效点仅 reset / purge。
-_SESSION_CACHE: dict[tuple[int, str, str], str] = {}
-# 角色风格配置：外观页改动后才变；读路径 write-through 缓存，put_style 同步刷新。
-_STYLE_CACHE: dict[tuple[int, str], dict[str, Any] | None] = {}
+# 会话绑定在 reset/purge 之前对 (user, kind, target) 稳定不变：进程内短 TTL 只读缓存，
+# 避免线程加载 / 发消息重复 SELECT app_thread；本进程 reset/purge 即时失效，
+# 其他 worker 在 TTL（20s）内收敛到新值。
+_SESSION_TTL_SEC = 20.0
+_SESSION_CACHE: dict[tuple[int, str, str], tuple[float, str]] = {}
+# 角色风格配置：外观页改动后才变；读路径 write-through 缓存，put_style 本进程即时刷新，
+# 其他 worker 在 TTL（20s）内收敛。
+_STYLE_TTL_SEC = 20.0
+_STYLE_CACHE: dict[tuple[int, str], tuple[float, dict[str, Any] | None]] = {}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS app_thread(
@@ -162,15 +166,18 @@ def thread_id(kind: str, target: str) -> str:
 
 def get_session(user_id: int, kind: str, target: str) -> str:
     """只读：已绑定的 session（没有则空串）。"""
-    cached = _SESSION_CACHE.get((user_id, kind, target))
-    if cached:
-        return cached
+    key = (user_id, kind, target)
+    cached = _SESSION_CACHE.get(key)
+    if cached and time.monotonic() - cached[0] < _SESSION_TTL_SEC:
+        return cached[1]
     with _connect() as conn:
         row = conn.execute(
             "SELECT session_id FROM app_thread WHERE user_id=? AND kind=? AND target=?",
             (user_id, kind, target),
         ).fetchone()
-    return str(row["session_id"]) if row else ""
+    value = str(row["session_id"]) if row else ""
+    _SESSION_CACHE[key] = (time.monotonic(), value)
+    return value
 
 
 def thread_id_for_session(user_id: int, session_id: str) -> str:
@@ -196,7 +203,7 @@ def get_or_create(user_id: int, kind: str, target: str) -> str:
     """
     existing = get_session(user_id, kind, target)
     if existing:
-        _SESSION_CACHE[(user_id, kind, target)] = existing
+        _SESSION_CACHE[(user_id, kind, target)] = (time.monotonic(), existing)
         return existing
 
     from api.app_v1 import deps
@@ -211,7 +218,7 @@ def get_or_create(user_id: int, kind: str, target: str) -> str:
         )
     # 并发下可能被别人先插入，回读一次以库为准（保证所有请求见到同一个值）
     resolved = get_session(user_id, kind, target) or session_id
-    _SESSION_CACHE[(user_id, kind, target)] = resolved
+    _SESSION_CACHE[(user_id, kind, target)] = (time.monotonic(), resolved)
     return resolved
 
 
@@ -474,22 +481,22 @@ def get_style(user_id: int, character_id: str) -> dict[str, Any] | None:
     import json
 
     key = (user_id, character_id)
-    if key in _STYLE_CACHE:
-        cached = _STYLE_CACHE[key]
-        return dict(cached) if cached is not None else None
+    cached = _STYLE_CACHE.get(key)
+    if cached and time.monotonic() - cached[0] < _STYLE_TTL_SEC:
+        return dict(cached[1]) if cached[1] is not None else None
     with _connect() as conn:
         row = conn.execute(
             "SELECT payload FROM app_style_profile WHERE user_id=? AND character_id=?",
             (user_id, character_id),
         ).fetchone()
     if not row:
-        _STYLE_CACHE[key] = None
+        _STYLE_CACHE[key] = (time.monotonic(), None)
         return None
     try:
         parsed: dict[str, Any] | None = json.loads(row["payload"])
     except (TypeError, ValueError):
         parsed = None
-    _STYLE_CACHE[key] = parsed
+    _STYLE_CACHE[key] = (time.monotonic(), parsed)
     return dict(parsed) if parsed is not None else None
 
 
@@ -502,5 +509,5 @@ def put_style(user_id: int, character_id: str, payload: dict[str, Any]) -> dict[
             " VALUES(?,?,?,?)",
             (user_id, character_id, json.dumps(payload, ensure_ascii=False), int(time.time())),
         )
-    _STYLE_CACHE[(user_id, character_id)] = dict(payload)
+    _STYLE_CACHE[(user_id, character_id)] = (time.monotonic(), dict(payload))
     return payload

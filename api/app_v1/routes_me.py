@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Any
@@ -112,7 +113,7 @@ async def status_center(
     try:
         from api.app_v1 import routes_memories
 
-        memories_totals = routes_memories.memory_totals(user_id, cid)
+        memories_totals = await asyncio.to_thread(routes_memories.memory_totals, user_id, cid)
     except Exception:  # noqa: BLE001
         memories_totals = {"facts": 0, "episodes": 0}
     memories_total = memories_totals["facts"] + memories_totals["episodes"]
@@ -134,7 +135,7 @@ async def status_center(
         "profile_filled": not profile.is_empty(avatar),
         "profile_updated_at": avatar.get("updated_at", 0),
         "proactive": {"available": proactive_enabled, "items": []},
-        "style": threads.get_style(user_id, cid) or {},
+        "style": (await asyncio.to_thread(threads.get_style, user_id, cid)) or {},
         "server_time": int(time.time()),
     }
 
@@ -149,5 +150,5 @@ async def reset_thread(
 ) -> dict[str, Any]:
     """给这段单聊换一个新 session（记忆从零开始，历史记录仍可回看）。"""
     deps.character_card(cid)
-    session_id = threads.reset(int(user.id), "direct", cid)
+    session_id = await asyncio.to_thread(threads.reset, int(user.id), "direct", cid)
     return {"thread_id": f"chat:{cid}", "session_id": session_id, "reset": True}

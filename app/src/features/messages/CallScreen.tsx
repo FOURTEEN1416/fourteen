@@ -17,7 +17,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PaperBackdrop } from '../../components/PaperBackdrop';
@@ -198,7 +198,7 @@ export default function CallScreen({ cid, title, onBack }: CallScreenProps) {
               accessibilityLabel="挂断"
               style={[styles.hangup, { backgroundColor: theme.danger }]}
             >
-              <Ionicons name="call" size={28} color={theme.onDanger} />
+              <MaterialCommunityIcons name="phone-hangup" size={28} color={theme.onDanger} />
             </Pressable>
 
             <Pressable
@@ -237,6 +237,7 @@ export default function CallScreen({ cid, title, onBack }: CallScreenProps) {
                 onPress={submitText}
                 hitSlop={8}
                 accessibilityRole="button"
+                accessibilityLabel="发送文字"
                 style={[styles.sendBtn, { backgroundColor: theme.accentSoft }]}
               >
                 <Ionicons name="send" size={18} color={theme.accent} />

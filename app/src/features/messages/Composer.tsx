@@ -450,7 +450,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   at: {
-    width: 30,
+    width: touch.min,
     height: touch.min,
     alignItems: 'center',
     justifyContent: 'center',

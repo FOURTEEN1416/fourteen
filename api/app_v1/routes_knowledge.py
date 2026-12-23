@@ -43,7 +43,7 @@ _UA = (
 )
 
 # 来源快照短 TTL 缓存：列表页每次读 SourceStore 都是一次文件打开 + JSON 解析；
-# 写路径（入库 / 编辑 / 删除）即时失效，TTL 仅兜底进程外写入造成的滞后。
+# 写路径（入库 / 编辑 / 删除）仅失效本进程缓存，其他 worker 最长在 5s TTL 后收敛。
 _SOURCE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _SOURCE_TTL_SEC = 5.0
 
