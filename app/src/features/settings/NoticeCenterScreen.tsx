@@ -329,7 +329,7 @@ export default function NoticeCenterScreen({ onBack }: { onBack: () => void }) {
             <View style={styles.switchRow}>
               <View style={{ flex: 1 }}>
                 <Text style={[type.body, { color: theme.text }]}>免打扰</Text>
-                <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
+                <Text style={[type.meta, { color: theme.text2, marginTop: 2 }]}>
                   时间段内不推送提醒
                 </Text>
               </View>
@@ -351,6 +351,7 @@ export default function NoticeCenterScreen({ onBack }: { onBack: () => void }) {
                   placeholder="22:00"
                   placeholderTextColor={theme.text3}
                   autoCapitalize="none"
+                  autoCorrect={false}
                   style={[styles.timeInput, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
                   accessibilityLabel="免打扰开始时间"
                 />
@@ -365,6 +366,7 @@ export default function NoticeCenterScreen({ onBack }: { onBack: () => void }) {
                   placeholder="08:00"
                   placeholderTextColor={theme.text3}
                   autoCapitalize="none"
+                  autoCorrect={false}
                   style={[styles.timeInput, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
                   accessibilityLabel="免打扰结束时间"
                 />
@@ -374,7 +376,7 @@ export default function NoticeCenterScreen({ onBack }: { onBack: () => void }) {
             <View style={styles.switchRow}>
               <View style={{ flex: 1 }}>
                 <Text style={[type.body, { color: theme.text }]}>角标提醒</Text>
-                <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]}>
+                <Text style={[type.meta, { color: theme.text2, marginTop: 2 }]}>
                   未读数量在入口处显示
                 </Text>
               </View>

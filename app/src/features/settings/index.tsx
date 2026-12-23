@@ -1,31 +1,34 @@
 /**
  * 设置页（真实生效，不做假开关）。
  *
- * 分区：
- * - 显示：主题（日间 / 纸感，仅浅色）、字号（跟随 ThemeProvider 的 fontScale）。
- * - 动效与提醒：减少动效、新消息提醒（后端推送未开通时禁用并说明）。
- * - 设备感知：手机状态、端侧引擎。
- * - 能力与记忆：插件与能力、记忆库、知识库。
- * - 收藏：收藏的消息。
- * - 守护模式：未成年人守护模式（默认关闭，开启才切守护对话分支）。
- * - 账号与安全：账号总览、改密、应用锁、协议、导出、设备、退出登录。
- * - 通知：通知中心。
- * - 模型与语音：模型设置、语音供应商。
- * - 支持与关于：运行状态、意见反馈、关于、服务器地址。
+ * 信息架构见 `settingsSections.ts`（纯结构，可单测）：
+ * - 账号与安全：账号总览 / 改密 / 应用锁 / 协议 / 导出 / 设备 / 无障碍手机操控；
+ * - 模型与语音：模型设置、语音供应商；
+ * - 设备与端侧：手机状态、端侧引擎；
+ * - 陪伴与安全：未成年人守护模式（默认关）、新消息提醒、通知中心、减少动效；
+ * - 内容与收藏：插件与能力、记忆库、知识库、收藏的消息；
+ * - 运行与关于：运行状态、意见反馈、关于、服务器地址。
+ * 主题 / 字号为本地显示偏好，在「显示」分组内就地展开选择。
  */
 
 import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Constants from 'expo-constants';
 
 import { getBaseUrl } from '../../api/client';
 import { getUnreadSummary, unreadTotal } from '../../api/noticeApi';
-import { AppBar, Badge, Screen } from '../../components/ui';
+import { AppBar, Badge, Screen, Toggle } from '../../components/ui';
 import { useApp } from '../../store/appStore';
 import { useAppNavigate } from '../../navigation/appNavigate';
 import { useTheme } from '../../theme/ThemeProvider';
-import { radius, rowH, space } from '../../theme/tokens';
+import { radius, rowH, space, touch } from '../../theme/tokens';
+import {
+  deviceBridgeAvailable,
+  deviceIsEnabled,
+  deviceOpenSettings,
+} from '../../lib/deviceBridgeNative';
+import { bridgeStatusModel, bridgeStatusCopy, type BridgeStatus } from './deviceBridgeStatus';
+import { buildSettingsSections, type SettingEntry } from './settingsSections';
 
 const THEMES: Array<{ key: 'daylight' | 'paper'; label: string }> = [
   { key: 'daylight', label: '日间' },
@@ -48,6 +51,7 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
   const go = useAppNavigate();
   const [openPick, setOpenPick] = useState<'theme' | 'font' | null>(null);
   const [unread, setUnread] = useState(0);
+  const [bridgeStatus, setBridgeStatus] = useState<BridgeStatus>('unsupported');
 
   useEffect(() => {
     let alive = true;
@@ -56,17 +60,33 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
         if (alive) setUnread(unreadTotal(res));
       })
       .catch(() => undefined);
+
+    const refreshBridge = async () => {
+      const available = deviceBridgeAvailable();
+      const enabled = await deviceIsEnabled();
+      if (alive) setBridgeStatus(bridgeStatusModel(available, enabled));
+    };
+    void refreshBridge();
+
+    // 回到前台时回读无障碍服务状态（系统设置里可能刚开过）。
+    const onAppState = (state: string) => {
+      if (state === 'active') void refreshBridge();
+    };
+    const sub = AppState.addEventListener('change', onAppState);
+
     return () => {
       alive = false;
+      sub?.remove?.();
     };
   }, []);
 
   const meName = boot?.user?.display_name || boot?.user?.username || '你';
-  const version = Constants.expoConfig?.version ?? '—';
   const serverUrl = getBaseUrl().replace(/^https?:\/\//, '');
   // 字段沿用旧 `roleplay_mode`：guard / 旧 off = 守护开启；unguarded / 旧 on = 完整模式（默认）。
-  // 设置页仅暴露单一「未成年人守护模式」保护开关。
+  // 设置页仅暴露单一「未成年人守护模式」保护开关，默认关闭。
   const guardian = settings.roleplay_mode === 'guard' || settings.roleplay_mode === 'off';
+
+  const sections = buildSettingsSections();
 
   const confirmLogout = () => {
     Alert.alert('退出登录', '退出后要重新登录才能找到她们。', [
@@ -81,10 +101,125 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
     ]);
   };
 
+  const renderEntry = (entry: SettingEntry) => {
+    if (entry.toggle === 'roleplay_mode') {
+      return (
+        <ToggleRow
+          title={entry.title}
+          subtitle={entry.subtitle}
+          value={guardian}
+          onChange={(v) => updateSettings({ roleplay_mode: v ? 'guard' : 'unguarded' })}
+        />
+      );
+    }
+    if (entry.toggle === 'notifications_enabled') {
+      return (
+        <ToggleRow
+          title={entry.title}
+          subtitle={features.push ? entry.subtitle : '当前设备暂不支持推送'}
+          value={settings.notifications_enabled && features.push}
+          disabled={!features.push}
+          onChange={(v) => updateSettings({ notifications_enabled: v })}
+        />
+      );
+    }
+    if (entry.toggle === 'reduce_motion') {
+      return (
+        <ToggleRow
+          title={entry.title}
+          subtitle={entry.subtitle}
+          value={settings.reduce_motion}
+          onChange={(v) => updateSettings({ reduce_motion: v })}
+        />
+      );
+    }
+
+    const badge = entry.key === 'notify-center' ? unread : undefined;
+    return (
+      <EntryRow
+        icon={entry.icon}
+        title={entry.title}
+        subtitle={entry.subtitle}
+        badge={badge}
+        onPress={() => go(entry.route ?? '', () => undefined)}
+      />
+    );
+  };
+
   return (
     <Screen padded={false}>
       <AppBar title="设置" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+        {sections.map((section, sectionIdx) => (
+          <View key={section.id}>
+            <Section title={section.title} />
+            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+              {section.id === 'account' ? (
+                <>
+                  <View style={styles.row}>
+                    <View style={[styles.entryIcon, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
+                      <Ionicons name="person-outline" size={20} color={theme.accent} />
+                    </View>
+                    <View style={styles.entryText}>
+                      <Text style={[type.body, { color: theme.text, fontSize: 16 }]} numberOfLines={1}>
+                        当前账号
+                      </Text>
+                      <Text style={[type.meta, { color: theme.text2, marginTop: 2 }]} numberOfLines={1}>
+                        {meName}
+                      </Text>
+                    </View>
+                  </View>
+                  <Divider />
+                </>
+              ) : null}
+
+              {section.entries.map((entry, entryIdx) => (
+                <View key={entry.key}>
+                  {entryIdx > 0 || section.id === 'account' ? <Divider /> : null}
+                  {renderEntry(entry)}
+                </View>
+              ))}
+
+              {section.id === 'account' ? (
+                <>
+                  <Divider />
+                  <BridgeRow status={bridgeStatus} onOpenSettings={() => deviceOpenSettings()} />
+                  <Divider />
+                  <Pressable
+                    onPress={confirmLogout}
+                    style={styles.row}
+                    accessibilityRole="button"
+                    accessibilityLabel="退出登录"
+                    hitSlop={{ top: space.sm, bottom: space.sm }}
+                  >
+                    <Text style={[type.body, { color: theme.danger, fontSize: 16, flexShrink: 1 }]}>
+                      退出登录
+                    </Text>
+                    <Ionicons name="chevron-forward" size={15} color={theme.text3} />
+                  </Pressable>
+                </>
+              ) : null}
+
+              {section.id === 'runtime-about' ? (
+                <>
+                  <Divider />
+                  <View style={styles.row}>
+                    <Text style={[type.body, { color: theme.text, fontSize: 16, flexShrink: 1 }]}>服务器</Text>
+                    <Text style={[type.meta, { color: theme.text2, flexShrink: 1, minWidth: 0 }]} numberOfLines={1}>
+                      {serverUrl}
+                    </Text>
+                  </View>
+                </>
+              ) : null}
+            </View>
+            {sectionIdx === sections.length - 1 ? (
+              <Text style={[type.meta, { color: theme.text3, textAlign: 'center', marginTop: space.lg }]}>
+                唯一的你 · 把这里当成只属于你的地方
+              </Text>
+            ) : null}
+          </View>
+        ))}
+
         <Section title="显示" />
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <PickGroup
@@ -113,208 +248,6 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
             }}
           />
         </View>
-
-        <Section title="动效与提醒" />
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <ToggleRow
-            title="减少动效"
-            subtitle="关闭动画与转圈，保留静态界面"
-            value={settings.reduce_motion}
-            onChange={(v) => updateSettings({ reduce_motion: v })}
-          />
-          <Divider />
-          <ToggleRow
-            title="新消息提醒"
-            subtitle={features.push ? '她在想你的时候会提醒你' : '当前设备暂不支持推送'}
-            value={settings.notifications_enabled && features.push}
-            disabled={!features.push}
-            onChange={(v) => updateSettings({ notifications_enabled: v })}
-          />
-        </View>
-
-        <Section title="设备感知" />
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <EntryRow
-            icon="phone-portrait-outline"
-            title="手机状态"
-            subtitle="电量、位置城市与应用使用摘要"
-            onPress={() => go('/settings/device-sense', () => undefined)}
-          />
-          <Divider />
-          <EntryRow
-            icon="hardware-chip-outline"
-            title="端侧引擎"
-            subtitle="本地执行重任务，可审批或取消"
-            onPress={() => go('/settings/dsh-engine', () => undefined)}
-          />
-        </View>
-
-        <Section title="能力与记忆" />
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <EntryRow
-            icon="apps-outline"
-            title="插件与能力"
-            subtitle="天气、搜索、提醒等能力"
-            onPress={() => go('/settings/plugins', () => undefined)}
-          />
-          <Divider />
-          <EntryRow
-            icon="bookmark-outline"
-            title="记忆库"
-            subtitle="她记得的事实与经历"
-            onPress={() => go('/settings/memories', () => undefined)}
-          />
-          <Divider />
-          <EntryRow
-            icon="book-outline"
-            title="知识库"
-            subtitle="入库资料，回答时会引用"
-            onPress={() => go('/settings/knowledge', () => undefined)}
-          />
-        </View>
-
-        <Section title="收藏" />
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <EntryRow
-            icon="star-outline"
-            title="收藏的消息"
-            subtitle="你收藏过的消息"
-            onPress={() => go('/favorites', () => undefined)}
-          />
-        </View>
-
-        <Section title="守护模式" />
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <ToggleRow
-            title="未成年人守护模式"
-            subtitle="默认关闭；开启后切换为未成年人守护对话"
-            value={guardian}
-            onChange={(v) => updateSettings({ roleplay_mode: v ? 'guard' : 'unguarded' })}
-          />
-        </View>
-
-        <Section title="账号与安全" />
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <View style={styles.row}>
-            <View style={[styles.entryIcon, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
-              <Ionicons name="person-outline" size={18} color={theme.accent} />
-            </View>
-            <Text style={[type.body, { color: theme.text, fontSize: 16, flex: 1 }]}>当前账号</Text>
-            <Text style={[type.meta, { color: theme.text2 }]} numberOfLines={1}>
-              {meName}
-            </Text>
-          </View>
-          <Divider />
-          <EntryRow
-            icon="person-circle-outline"
-            title="账号总览"
-            subtitle="账号资料、协议、导出与设备"
-            onPress={() => go('/settings/account', () => undefined)}
-          />
-          <Divider />
-          <EntryRow
-            icon="key-outline"
-            title="修改密码"
-            subtitle="定期更换，保障账号安全"
-            onPress={() => go('/settings/account/password', () => undefined)}
-          />
-          <Divider />
-          <EntryRow
-            icon="lock-closed-outline"
-            title="应用锁"
-            subtitle="指纹、人脸或 6 位 PIN 解锁"
-            onPress={() => go('/settings/app-lock', () => undefined)}
-          />
-          <Divider />
-          <EntryRow
-            icon="document-text-outline"
-            title="协议与同意"
-            subtitle="同意状态、版本与撤回操作"
-            onPress={() => go('/settings/account/consent', () => undefined)}
-          />
-          <Divider />
-          <EntryRow
-            icon="download-outline"
-            title="数据导出"
-            subtitle="导出清单与聊天记录"
-            onPress={() => go('/settings/account/export', () => undefined)}
-          />
-          <Divider />
-          <EntryRow
-            icon="hardware-chip-outline"
-            title="已登录设备"
-            subtitle="查看并远程退出其他设备"
-            onPress={() => go('/settings/account/devices', () => undefined)}
-          />
-          <Divider />
-          <Pressable onPress={confirmLogout} style={styles.row} accessibilityRole="button" accessibilityLabel="退出登录">
-            <Text style={[type.body, { color: theme.danger, fontSize: 16 }]}>退出登录</Text>
-            <Ionicons name="chevron-forward" size={15} color={theme.text3} />
-          </Pressable>
-        </View>
-
-        <Section title="通知" />
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <EntryRow
-            icon="notifications-outline"
-            title="通知中心"
-            subtitle="公告、通知与主动搭话"
-            badge={unread}
-            onPress={() => go('/notices', () => undefined)}
-          />
-        </View>
-
-        <Section title="模型与语音" />
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <EntryRow
-            icon="sparkles-outline"
-            title="模型设置"
-            subtitle="供应商、模型与自定义密钥"
-            onPress={() => go('/settings/ai', () => undefined)}
-          />
-          <Divider />
-          <EntryRow
-            icon="mic-outline"
-            title="语音供应商"
-            subtitle="引擎、地址与音色"
-            onPress={() => go('/settings/voice-ai', () => undefined)}
-          />
-        </View>
-
-        <Section title="支持与关于" />
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <EntryRow
-            icon="stats-chart-outline"
-            title="运行状态"
-            subtitle="服务状态与异常提醒"
-            onPress={() => go('/settings/diagnostics', () => undefined)}
-          />
-          <Divider />
-          <EntryRow
-            icon="chatbox-ellipses-outline"
-            title="意见反馈"
-            subtitle="问题报错与建议想法"
-            onPress={() => go('/settings/feedback', () => undefined)}
-          />
-          <Divider />
-          <EntryRow
-            icon="information-circle-outline"
-            title="关于"
-            subtitle={`版本 ${version}`}
-            onPress={() => go('/settings/about', () => undefined)}
-          />
-          <Divider />
-          <View style={styles.row}>
-            <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>服务器</Text>
-            <Text style={[type.meta, { color: theme.text2 }]} numberOfLines={1}>
-              {serverUrl}
-            </Text>
-          </View>
-        </View>
-
-        <Text style={[type.meta, { color: theme.text3, textAlign: 'center', marginTop: space.lg }]}>
-          唯一的你 · 把这里当成只属于你的地方
-        </Text>
       </ScrollView>
     </Screen>
   );
@@ -323,7 +256,9 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
 function Section({ title }: { title: string }) {
   const { theme, type } = useTheme();
   return (
-    <Text style={[styles.section, type.eyebrow, { color: theme.text2 }]}>{title}</Text>
+    <Text style={[styles.section, type.eyebrow, { color: theme.text2 }]} accessibilityRole="header">
+      {title}
+    </Text>
   );
 }
 
@@ -355,11 +290,14 @@ function PickGroup({
         onPress={onToggle}
         style={styles.row}
         accessibilityRole="button"
+        accessibilityLabel={label}
         accessibilityState={{ expanded: open }}
       >
-        <Text style={[type.body, { color: theme.text, fontSize: 16 }]}>{label}</Text>
+        <Text style={[type.body, { color: theme.text, fontSize: 16, flexShrink: 1 }]}>{label}</Text>
         <View style={styles.valueWrap}>
-          <Text style={[type.meta, { color: theme.text2 }]}>{value}</Text>
+          <Text style={[type.meta, { color: theme.text2 }]} numberOfLines={1}>
+            {value}
+          </Text>
           <Ionicons name={open ? 'chevron-up' : 'chevron-forward'} size={15} color={theme.text3} />
         </View>
       </Pressable>
@@ -377,7 +315,7 @@ function PickGroup({
                 <Text
                   style={[
                     type.body,
-                    { color: selected ? theme.text : theme.text2, fontSize: 15, flex: 1 },
+                    { color: selected ? theme.text : theme.text2, fontSize: 15, flex: 1, minWidth: 0 },
                   ]}
                 >
                   {o.label}
@@ -398,7 +336,7 @@ function EntryRow({
   badge,
   onPress,
 }: {
-  icon: keyof typeof Ionicons.glyphMap;
+  icon: string;
   title: string;
   subtitle: string;
   badge?: number;
@@ -406,15 +344,20 @@ function EntryRow({
 }) {
   const { theme, type } = useTheme();
   return (
-    <Pressable onPress={onPress} style={styles.row} accessibilityRole="button" accessibilityLabel={title}>
+    <Pressable
+      onPress={onPress}
+      style={styles.row}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+    >
       <View style={[styles.entryIcon, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
-        <Ionicons name={icon} size={18} color={theme.accent} />
+        <Ionicons name={icon as keyof typeof Ionicons.glyphMap} size={20} color={theme.accent} />
       </View>
-      <View style={{ flex: 1 }}>
+      <View style={styles.entryText}>
         <Text style={[type.body, { color: theme.text, fontSize: 16 }]} numberOfLines={1}>
           {title}
         </Text>
-        <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]} numberOfLines={1}>
+        <Text style={[type.meta, { color: theme.text2, marginTop: 2 }]} numberOfLines={2}>
           {subtitle}
         </Text>
       </View>
@@ -440,22 +383,59 @@ function ToggleRow({
   const { theme, type } = useTheme();
   return (
     <View style={styles.row}>
-      <View style={{ flex: 1 }}>
+      <View style={styles.entryText}>
         <Text style={[type.body, { color: theme.text, fontSize: 16 }]} numberOfLines={1}>
           {title}
         </Text>
-        <Text style={[type.meta, { color: theme.text3, marginTop: 2 }]} numberOfLines={1}>
+        <Text style={[type.meta, { color: theme.text2, marginTop: 2 }]} numberOfLines={2}>
           {subtitle}
         </Text>
       </View>
-      <Switch
+      <Toggle
         value={value}
-        onValueChange={onChange}
+        onChange={onChange}
         disabled={disabled}
-        trackColor={{ true: theme.accent, false: theme.line }}
-        thumbColor={theme.switchThumb}
+        accessibilityLabel={title}
       />
     </View>
+  );
+}
+
+/** 无障碍手机操控：桥不可用 / 已开启时不可点，未开启时跳系统设置。 */
+function BridgeRow({ status, onOpenSettings }: { status: BridgeStatus; onOpenSettings: () => void }) {
+  const { theme, type } = useTheme();
+  const copy = bridgeStatusCopy(status);
+  const tappable = status === 'disabled';
+  return (
+    <Pressable
+      onPress={() => {
+        if (tappable) onOpenSettings();
+      }}
+      disabled={!tappable}
+      style={styles.row}
+      accessibilityRole="button"
+      accessibilityLabel={copy.title}
+      accessibilityState={{ disabled: !tappable, checked: copy.enabled }}
+    >
+      <View style={[styles.entryIcon, { backgroundColor: theme.surface2, borderColor: theme.line }]}>
+        <Ionicons name="accessibility-outline" size={20} color={theme.accent} />
+      </View>
+      <View style={styles.entryText}>
+        <Text style={[type.body, { color: theme.text, fontSize: 16 }]} numberOfLines={1}>
+          {copy.title}
+        </Text>
+        <Text style={[type.meta, { color: theme.text2, marginTop: 2 }]} numberOfLines={2}>
+          {copy.hint}
+        </Text>
+      </View>
+      {copy.action ? (
+        <Text style={[type.meta, { color: tappable ? theme.accent : theme.text3, flexShrink: 0 }]}>
+          {copy.action}
+        </Text>
+      ) : (
+        <Ionicons name="chevron-forward" size={15} color={theme.text3} />
+      )}
+    </Pressable>
   );
 }
 
@@ -486,6 +466,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingVertical: 10,
   },
+  entryText: { flex: 1, minWidth: 0, gap: 2 },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
   entryIcon: {
     width: 36,
@@ -495,11 +476,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  valueWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  valueWrap: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 48,
+    minHeight: touch.min,
     paddingHorizontal: space.lg,
     paddingLeft: space.lg + 8,
     backgroundColor: 'transparent',

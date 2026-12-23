@@ -75,6 +75,7 @@ function IssueActions({ issue, onRetry, onCopy, retrying }: ActionButtonsProps) 
           disabled={retrying}
           accessibilityRole="button"
           accessibilityLabel="重试"
+          accessibilityState={{ disabled: retrying, busy: retrying }}
           style={({ pressed }) => [
             styles.actionBtn,
             {

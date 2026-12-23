@@ -59,8 +59,15 @@ export function Avatar({
     borderColor: ring ? theme.her : theme.line,
   };
 
+  const a11yLabel = (name ?? id ?? '').trim();
+
   return (
-    <View style={{ width: size, height: size }}>
+    <View
+      style={{ width: size, height: size }}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={a11yLabel}
+    >
       <View style={tileStyle}>
         {source ? (
           <Image source={source} style={{ width: size, height: size }} resizeMode="cover" />

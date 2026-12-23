@@ -104,7 +104,7 @@ export default function ChangePasswordScreen({ onBack }: { onBack: () => void })
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel="保存新密码"
-                accessibilityState={{ disabled: submitting }}
+                accessibilityState={{ disabled: submitting, busy: submitting }}
               >
                 <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
                   {submitting ? '保存中…' : '保存'}
@@ -150,6 +150,7 @@ function Field({
           placeholderTextColor={theme.text3}
           secureTextEntry={hidden}
           autoCapitalize="none"
+          autoCorrect={false}
           style={[styles.input, { color: theme.text }]}
           accessibilityLabel={labelText}
         />

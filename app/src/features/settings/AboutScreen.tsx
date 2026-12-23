@@ -141,7 +141,7 @@ export default function AboutScreen({ onBack }: { onBack: () => void }) {
             style={[styles.checkBtn, { borderColor: theme.line, backgroundColor: theme.surface2 }]}
             accessibilityRole="button"
             accessibilityLabel="检查更新"
-            accessibilityState={{ disabled: checking }}
+            accessibilityState={{ disabled: checking, busy: checking }}
           >
             <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
               {checking ? '检查中…' : '检查更新'}

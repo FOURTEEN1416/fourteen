@@ -125,6 +125,7 @@ export default function VoiceProviderScreen({ onBack }: { onBack: () => void }) 
                   placeholder="留空使用默认音色"
                   placeholderTextColor={theme.text3}
                   autoCapitalize="none"
+                  autoCorrect={false}
                   style={[styles.input, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
                   accessibilityLabel="音色或模型输入框"
                 />
@@ -159,7 +160,7 @@ export default function VoiceProviderScreen({ onBack }: { onBack: () => void }) 
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel="保存语音配置"
-                accessibilityState={{ disabled: saving }}
+                accessibilityState={{ disabled: saving, busy: saving }}
               >
                 <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
                   {saving ? '保存中…' : '保存配置'}

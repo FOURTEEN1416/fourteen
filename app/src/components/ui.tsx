@@ -2,7 +2,7 @@
  * 共享 UI 原语（唯一来源）：所有 feature 必须用这里的组件保证视觉一致。
  *
  * 视觉口径（docs/app/2026-12-14-并行契约冻结.md §1）：
- *  - 纸白背景 + 白色整行 + 微信绿主色；列表直角（radius 0），卡片圆角 10；
+ *  - 纸白背景 + 白色整行 + 主题主色；列表直角（radius 0），卡片圆角 10；
  *  - 颜色 / 间距 / 字号一律来自 useTheme() 与 tokens，组件内不散落 hex；
  *  - 动效受 settings.reduce_motion 约束，降级为静态；
  *  - Avatar 仅做转发与字母兜底，真人图实现由并行的 Avatar.tsx 接管。
@@ -31,7 +31,13 @@ import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
 import { avatarColor, FONT_SCALE_CAP, radius, rowH, serifFamily, space, touch } from '../theme/tokens';
 import { useApp } from '../store/appStore';
-import { useSystemReduceMotion } from '../lib/a11y';
+import {
+  extractA11yLabel,
+  FONT_SCALE_BODY,
+  FONT_SCALE_TITLE,
+  mergeA11yState,
+  useSystemReduceMotion,
+} from '../lib/a11y';
 import { light as hapticLight } from '../lib/haptics';
 import { Avatar as PhotoAvatar } from './Avatar';
 import { PaperBackdrop } from './PaperBackdrop';
@@ -168,7 +174,7 @@ export function AppBar({ title, subtitle, right, actions, onBack, style }: AppBa
         <Text
           style={[type.nav, { color: theme.text, fontFamily: serifFamily, fontSize: 18, letterSpacing: 1.2 }]}
           numberOfLines={1}
-          maxFontSizeMultiplier={FONT_SCALE_CAP}
+          maxFontSizeMultiplier={FONT_SCALE_TITLE}
         >
           {title}
         </Text>
@@ -253,20 +259,35 @@ export interface CardProps {
   children: React.ReactNode;
   style?: ViewStyle;
   glow?: boolean;
+  /** 传入后整张卡片可点击，自动带按钮角色与可读标签。 */
+  onPress?: () => void;
+  disabled?: boolean;
+  busy?: boolean;
 }
 
-export function Card({ children, style }: CardProps) {
+export function Card({ children, style, onPress, disabled, busy }: CardProps) {
   const { theme } = useTheme();
+  const cardStyle = [
+    styles.card,
+    { backgroundColor: theme.surface, borderColor: theme.line },
+    style,
+  ];
+
+  if (!onPress) {
+    return <View style={cardStyle}>{children}</View>;
+  }
+
   return (
-    <View
-      style={[
-        styles.card,
-        { backgroundColor: theme.surface, borderColor: theme.line },
-        style,
-      ]}
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={extractA11yLabel(children)}
+      accessibilityState={mergeA11yState({ disabled: Boolean(disabled), busy: Boolean(busy) })}
+      style={cardStyle}
     >
       {children}
-    </View>
+    </Pressable>
   );
 }
 
@@ -283,7 +304,12 @@ export function SectionLabel({ text, action }: SectionLabelProps) {
   const { theme, type } = useTheme();
   return (
     <View style={styles.sectionLabel}>
-      <Text style={[type.eyebrow, { color: theme.text2, flex: 1 }]}>{text}</Text>
+      <Text
+        style={[type.eyebrow, { color: theme.text2, flex: 1 }]}
+        accessibilityRole="header"
+      >
+        {text}
+      </Text>
       {action}
     </View>
   );
@@ -305,6 +331,8 @@ export function Chip({ text, active = false, onPress }: ChipProps) {
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityLabel={text}
+      accessibilityState={mergeA11yState({ selected: active })}
       style={[
         styles.chip,
         {
@@ -348,6 +376,14 @@ export interface ListRowProps {
   inset?: boolean;
   /** 右侧是否追加 chevron 箭头，默认 false。 */
   chevron?: boolean;
+  /** 禁用态（读屏置灰，不响应点击）。 */
+  disabled?: boolean;
+  /** 忙碌态（防连点，读屏标记 busy）。 */
+  busy?: boolean;
+  /** 选中态（读屏标记 selected）。 */
+  selected?: boolean;
+  /** 自定义读屏标签，不传时取 title。 */
+  accessibilityLabel?: string;
   style?: ViewStyle;
 }
 
@@ -361,6 +397,10 @@ export function ListRow({
   height = rowH.conversation,
   inset = true,
   chevron = false,
+  disabled = false,
+  busy = false,
+  selected = false,
+  accessibilityLabel,
   style,
 }: ListRowProps) {
   const { theme, type } = useTheme();
@@ -370,7 +410,14 @@ export function ListRow({
   return (
     <Pressable
       onPress={onPress}
+      disabled={disabled}
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityState={mergeA11yState({
+        disabled: disabled,
+        busy: busy,
+        selected: selected,
+      })}
       style={({ pressed }) => [
         styles.row,
         {
@@ -670,13 +717,15 @@ export interface PrimaryButtonProps {
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  /** 忙碌态：读屏标记 busy，防连点。 */
+  busy?: boolean;
   style?: ViewStyle;
 }
 
-export function PrimaryButton({ label, onPress, disabled, style }: PrimaryButtonProps) {
+export function PrimaryButton({ label, onPress, disabled, busy, style }: PrimaryButtonProps) {
   const { theme, type } = useTheme();
   const reduceMotion = useReduceMotion();
-  const off = Boolean(disabled);
+  const off = Boolean(disabled) || Boolean(busy);
   const scale = useRef(new Animated.Value(1)).current;
 
   const pressIn = () => {
@@ -696,7 +745,8 @@ export function PrimaryButton({ label, onPress, disabled, style }: PrimaryButton
         onPressIn={pressIn}
         onPressOut={pressOut}
         accessibilityRole="button"
-        accessibilityState={{ disabled: off }}
+        accessibilityLabel={label}
+        accessibilityState={mergeA11yState({ disabled: off, busy: Boolean(busy) })}
         style={{ width: '100%', opacity: off ? 0.4 : 1 }}
       >
         <View
@@ -759,12 +809,14 @@ export interface ToggleProps {
   value: boolean;
   onChange: (value: boolean) => void;
   disabled?: boolean;
+  /** 忙碌态：读屏标记 busy，防连点。 */
+  busy?: boolean;
   /** 读屏标签（不传时用 label）。 */
   accessibilityLabel?: string;
   label?: string;
 }
 
-export function Toggle({ value, onChange, disabled, accessibilityLabel, label }: ToggleProps) {
+export function Toggle({ value, onChange, disabled, busy, accessibilityLabel, label }: ToggleProps) {
   const { theme } = useTheme();
   return (
     <Switch
@@ -775,7 +827,11 @@ export function Toggle({ value, onChange, disabled, accessibilityLabel, label }:
       }}
       disabled={disabled}
       accessibilityRole="switch"
-      accessibilityState={{ checked: value, disabled: Boolean(disabled) }}
+      accessibilityState={mergeA11yState({
+        checked: value,
+        disabled: Boolean(disabled),
+        busy: Boolean(busy),
+      })}
       accessibilityLabel={accessibilityLabel ?? label}
       trackColor={{ false: theme.line, true: theme.accent }}
       thumbColor={theme.switchThumb}
@@ -801,8 +857,13 @@ export interface TextFieldProps {
   maxLength?: number;
   onSubmitEditing?: () => void;
   returnKeyType?: TextInputProps['returnKeyType'];
+  keyboardType?: TextInputProps['keyboardType'];
   style?: ViewStyle;
   hint?: string;
+  /** 读屏标签（用字段中文名，不只靠 placeholder）。 */
+  accessibilityLabel?: string;
+  /** 校验错误提示：出现时以 alert 角色 + 礼貌播报。 */
+  error?: string;
 }
 
 export function TextField({
@@ -817,30 +878,47 @@ export function TextField({
   maxLength,
   onSubmitEditing,
   returnKeyType,
+  keyboardType,
   style,
   hint,
+  accessibilityLabel,
+  error,
 }: TextFieldProps) {
-  const { theme } = useTheme();
+  const { theme, type } = useTheme();
   return (
-    <TextInput
-      value={value}
-      onChangeText={onChangeText}
-      placeholder={placeholder}
-      placeholderTextColor={placeholderTextColor ?? theme.text3}
-      multiline={multiline}
-      editable={editable}
-      secureTextEntry={secureTextEntry}
-      autoCorrect={autoCorrect}
-      maxLength={maxLength}
-      onSubmitEditing={onSubmitEditing}
-      returnKeyType={returnKeyType}
-      maxFontSizeMultiplier={FONT_SCALE_CAP}
-      style={[
-        styles.textField,
-        { backgroundColor: theme.surface2, borderColor: theme.line, color: theme.text },
-        style,
-      ]}
-    />
+    <>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={placeholderTextColor ?? theme.text3}
+        multiline={multiline}
+        editable={editable}
+        secureTextEntry={secureTextEntry}
+        autoCorrect={autoCorrect}
+        maxLength={maxLength}
+        onSubmitEditing={onSubmitEditing}
+        returnKeyType={returnKeyType}
+        keyboardType={keyboardType}
+        accessibilityLabel={accessibilityLabel ?? placeholder}
+        accessibilityHint={hint}
+        maxFontSizeMultiplier={FONT_SCALE_BODY}
+        style={[
+          styles.textField,
+          { backgroundColor: theme.surface2, borderColor: theme.line, color: theme.text },
+          style,
+        ]}
+      />
+      {error ? (
+        <Text
+          style={[type.meta, { color: theme.danger, marginTop: space.xs }]}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+        >
+          {error}
+        </Text>
+      ) : null}
+    </>
   );
 }
 
