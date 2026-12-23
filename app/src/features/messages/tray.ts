@@ -54,6 +54,21 @@ export function resolvePullRelease(
   return 'close';
 }
 
+/** RN PanResponder 的 `vy` 单位为逻辑像素/毫秒（dp/ms），乘 1000 转为 dp/s 供松手判定使用。 */
+export function panVelocityDpPerSec(vy: number): number {
+  return Number.isFinite(vy) ? vy * 1000 : 0;
+}
+
+/**
+ * 是否由外层容器接管下拉手势（Android ScrollView 原生 offset 最低钳到 0，不能靠负偏移）。
+ * 仅在列表已到顶部（offsetY ≤ 1）、向下位移 ≥10dp 且纵向位移明显大于横向时接管，
+ * 从而不抢横向滑动、不抢向上翻历史消息。
+ */
+export function shouldCaptureTopPull(dy: number, dx: number, offsetY: number): boolean {
+  if (!Number.isFinite(dy) || !Number.isFinite(dx) || !Number.isFinite(offsetY)) return false;
+  return offsetY <= 1 && dy >= 10 && dy > Math.abs(dx) * 1.2;
+}
+
 /**
  * 托盘网格可见条目：截断到上限，保持入参顺序。
  * 上限由调用方传入；非数组 / 非法上限安全回落。

@@ -36,9 +36,10 @@ import { useSystemReduceMotion } from '../../lib/a11y';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hairline, radius, shadow, space } from '../../theme/tokens';
 import {
+  PULL_CLOSE_THRESHOLD,
   appVisualFor,
+  panVelocityDpPerSec,
   pickRecommendations,
-  resolvePullRelease,
   visibleRecent,
 } from './tray';
 
@@ -53,7 +54,8 @@ interface MessagesTrayProps {
 
 const GRID_COLUMNS = 4;
 const PANEL_HEIGHT_RATIO = 0.78;
-const ENTER_OFFSET = 24;
+/** 顶部抽屉入场初始位移（负值从屏幕上方滑入到 0，符合向下垂帘方向）。 */
+const ENTER_OFFSET = -36;
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -134,21 +136,22 @@ export default function MessagesTray({
     [items, trayQuery],
   );
 
-  // 把手 / 顶部条拖拽：下拉跟手，松手按阈值与速度判定收起或回弹。
+  // 把手：点按收起；上推跟手（橡皮筋阻尼），松手位移或上甩速度达标收起，下拉松手回弹。
   const pan = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 6,
       onPanResponderMove: (_, g) => {
-        if (g.dy > 0) drag.setValue(g.dy);
+        drag.setValue(Math.max(-90, Math.min(110, g.dy)) * 0.55);
       },
       onPanResponderRelease: (_, g) => {
-        const verdict = resolvePullRelease(g.dy, g.vy);
-        if (verdict === 'close') {
+        const swipeUpDismiss =
+          g.dy <= -PULL_CLOSE_THRESHOLD || panVelocityDpPerSec(g.vy) <= -420;
+        if (swipeUpDismiss) {
           onClose();
-        } else {
-          Animated.spring(drag, { toValue: 0, friction: 11, tension: 110, useNativeDriver: true }).start();
+          return;
         }
+        Animated.spring(drag, { toValue: 0, friction: 11, tension: 110, useNativeDriver: true }).start();
       },
       onPanResponderTerminate: () => {
         Animated.spring(drag, { toValue: 0, friction: 11, tension: 110, useNativeDriver: true }).start();
@@ -212,7 +215,7 @@ export default function MessagesTray({
           },
         ]}
       >
-        {/* 拖拽把手：点按收起，下拉跟手 */}
+        {/* 拖拽把手：点按或上推收起，下拉橡皮筋回弹 */}
         <Pressable
           {...pan.panHandlers}
           onPress={onClose}
@@ -338,8 +341,8 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     borderWidth: hairline.width,
-    borderTopLeftRadius: radius.card,
-    borderTopRightRadius: radius.card,
+    borderBottomLeftRadius: radius.card,
+    borderBottomRightRadius: radius.card,
     overflow: 'hidden',
   },
   body: { flex: 1, paddingHorizontal: space.md, paddingBottom: space.md },

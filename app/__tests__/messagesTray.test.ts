@@ -5,9 +5,11 @@
 
 import {
   appVisualFor,
+  panVelocityDpPerSec,
   pickRecommendations,
   recommendBucket,
   resolvePullRelease,
+  shouldCaptureTopPull,
   revealTrayForOffset,
   TRAY_THRESHOLD_DP,
   visibleRecent,
@@ -56,6 +58,28 @@ describe('resolvePullRelease（松手判定）', () => {
   it('非有限输入安全回落为收起', () => {
     expect(resolvePullRelease(Number.NaN, 0)).toBe('close');
     expect(resolvePullRelease(20, Number.NaN)).toBe('close');
+  });
+});
+
+describe('shouldCaptureTopPull / panVelocityDpPerSec（Android 下拉捕获）', () => {
+  it('仅在列表顶部向下纵向拖动时接管，避免负偏移钳制失效', () => {
+    expect(shouldCaptureTopPull(16, 3, 0)).toBe(true);
+    expect(shouldCaptureTopPull(16, 3, 0.5)).toBe(true);
+    expect(shouldCaptureTopPull(16, 3, 40)).toBe(false);
+    expect(shouldCaptureTopPull(-12, 2, 0)).toBe(false);
+    expect(shouldCaptureTopPull(6, 1, 0)).toBe(false);
+    expect(shouldCaptureTopPull(20, 25, 0)).toBe(false);
+  });
+
+  it('非有限手势输入不接管', () => {
+    expect(shouldCaptureTopPull(Number.NaN, 0, 0)).toBe(false);
+  });
+
+  it('PanResponder vy（dp/ms）换算为 dp/s 后直接参与速度展开判定', () => {
+    const vyDpPerSec = panVelocityDpPerSec(0.6);
+    expect(vyDpPerSec).toBeCloseTo(600);
+    expect(resolvePullRelease(12, vyDpPerSec)).toBe('open');
+    expect(panVelocityDpPerSec(Number.NaN)).toBe(0);
   });
 });
 
