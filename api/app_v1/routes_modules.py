@@ -154,7 +154,7 @@ async def list_modules(user: User = Depends(deps.current_user)) -> dict[str, Any
     """
     registry = module_registry.get_registry()
     return {
-        "items": registry.public_items(),
+        "items": registry.public_items(user_id=int(user.id)),
         "capabilities": registry.capabilities(),
     }
 
@@ -203,7 +203,7 @@ async def run_module_action(
         return _run_payload(action_id, cached)
 
     registry = module_registry.get_registry()
-    module = registry.by_id(body.module_id)
+    module = registry.by_id(body.module_id, user_id=uid)
     if module is None:
         record_action(
             action_id=action_id,

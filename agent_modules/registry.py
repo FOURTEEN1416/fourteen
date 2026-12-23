@@ -5,11 +5,16 @@
 - ``config/modules/*.json``：v1 旧模块（零改动可用）；
 - ``config/plugins/*.json``：v2 清单（``aiy.plugin/2``）。
 
-条目运行态（``enabled`` / ``source`` / ``install_type`` / ``installed_at`` / ``policy``）
-持久化在 ``config/plugins/.state.json``；清单文件本身不含运行态。按 id 去重（先到先得，
-后到重复项记入 ``errors``，不覆盖已注册条目）。
+运行态分两层持久化：
 
-预留能力（如 ``phone_control``）不在 ``items`` 里，只通过 ``capabilities`` 对外声明。
+- 全局内置条目运行态（``enabled`` / ``source`` / ``install_type`` / ``installed_at`` /
+  ``policy``）在 ``config/plugins/.state.json``；
+- 每用户覆盖层（启停 / 隐藏 / 自装清单 / 私有 config）在
+  ``.state.user-<id>.json`` 与 ``.installed.user-<id>.json``，只影响该用户。
+
+清单文件本身不含运行态。按 id 去重（先到先得，后到重复项记入 ``errors``，
+不覆盖已注册条目）。预留能力（如 ``phone_control``）不在 ``items`` 里，
+只通过 ``capabilities`` 对外声明。
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ import logging
 import os
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -59,23 +65,32 @@ class Registry:
     states: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def by_id(self, module_id: str, user_id: int | None = None) -> ModuleManifest | None:
-        for module in self.modules:
-            if module.id == module_id:
-                return module
+        # 用户自装清单（含自定义 config/version/install 字段）优先于同名全局条目；
+        # 全局清单再作为回落。
         if user_id is not None:
             for module in self._user_modules(int(user_id)):
                 if module.id == module_id:
                     return module
+        for module in self.modules:
+            if module.id == module_id:
+                return module
         return None
 
     def state(self, module_id: str) -> dict[str, Any]:
         return dict(self.states.get(module_id, {}))
 
+    def is_user_installed(self, module_id: str, user_id: int) -> bool:
+        return module_id in _read_user_installs(int(user_id))
+
     def is_enabled(self, module_id: str, user_id: int | None = None) -> bool:
         if user_id is not None:
-            override = _read_user_state(int(user_id)).get(module_id)
+            uid = int(user_id)
+            override = _read_user_state(uid).get(module_id)
             if isinstance(override, dict) and "enabled" in override:
                 return bool(override.get("enabled", True))
+            # 用户自己安装的条目默认开启，不受同名全局 .state.json 的 disabled 污染。
+            if self.is_user_installed(module_id, uid):
+                return True
         state = self.states.get(module_id)
         return True if state is None else bool(state.get("enabled", True))
 
@@ -119,16 +134,38 @@ class Registry:
         """预留能力声明（planned），不与 items 重复。"""
         return [dict(item) for item in PLANNED_CAPABILITIES]
 
+    def _user_install_record(self, module_id: str, user_id: int) -> dict[str, Any] | None:
+        raw = _read_user_installs(int(user_id)).get(module_id)
+        return raw if isinstance(raw, dict) else None
+
     def _entry(self, manifest: ModuleManifest, user_id: int | None = None) -> dict[str, Any]:
         entry = manifest.public_dict()
         state = self.state(manifest.id)
+        # 用户自装条目：source/install_type/installed_at 取其用户安装记录，
+        # 不取全局 state（全局可能缺记录或与同名条目串用）。
+        user_record: dict[str, Any] | None = None
+        if user_id is not None:
+            user_record = self._user_install_record(manifest.id, int(user_id))
+        if user_record is not None:
+            source = str(user_record.get("source") or manifest.source or "")
+            install_type = str(
+                user_record.get("install_type") or manifest.install_type or ""
+            )
+            installed_at = user_record.get("installed_at", manifest.installed_at)
+        else:
+            source = state.get("source", manifest.source or "")
+            install_type = state.get("install_type", manifest.install_type or "")
+            installed_at = state.get("installed_at", manifest.installed_at)
+        installed_flag = True if user_id is None else user_record is not None or manifest.id in self.states
         entry.update(
             {
                 "enabled": self.is_enabled(manifest.id, user_id=user_id),
-                "source": state.get("source", manifest.source or ""),
-                "install_type": state.get("install_type", manifest.install_type or ""),
-                "installed_at": state.get("installed_at", manifest.installed_at),
+                "source": source,
+                "install_type": install_type,
+                "installed_at": installed_at,
                 "policy": state.get("policy", "ask" if manifest.kind == "app_link" else ""),
+                # 当前用户视角：该条目已安装 / 可见可用（自装或内置全局条目）。
+                "installed": installed_flag,
             }
         )
         if user_id is not None:
@@ -172,13 +209,24 @@ def _read_user_state(user_id: int) -> dict[str, dict[str, Any]]:
         return {}
 
 
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    """临时文件 + ``os.replace`` 原子落盘：进程崩溃不会留下半写目标文件。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+    try:
+        tmp.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        os.replace(tmp, path)
+    except OSError:
+        with suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise
+
+
 def _write_user_state(user_id: int, state: dict[str, dict[str, Any]]) -> None:
-    directory = _plugins_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    _user_state_path(user_id).write_text(
-        json.dumps(state, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    _atomic_write_json(_user_state_path(user_id), state)
 
 
 def _user_installs_path(user_id: int) -> Path:
@@ -198,22 +246,11 @@ def _read_user_installs(user_id: int) -> dict[str, dict[str, Any]]:
 
 
 def _write_user_installs(user_id: int, installs: dict[str, dict[str, Any]]) -> None:
-    directory = _plugins_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    _user_installs_path(user_id).write_text(
-        json.dumps(installs, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    _atomic_write_json(_user_installs_path(user_id), installs)
 
 
 def _write_state(state: dict[str, dict[str, Any]]) -> None:
-    directory = _plugins_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / STATE_FILE_NAME
-    path.write_text(
-        json.dumps(state, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    _atomic_write_json(_plugins_dir() / STATE_FILE_NAME, state)
 
 
 def _load_from_dir(
@@ -373,6 +410,12 @@ def install_manifest(
             _write_user_installs(uid, installs)
             user_state = _read_user_state(uid)
             state = user_state.setdefault(manifest.id, {})
+            # 重装：清掉旧的隐藏标记与停用态；旧配置保留未被新清单覆盖的键。
+            old_config = state.get("config") if isinstance(state.get("config"), dict) else {}
+            merged_config = {**old_config, **dict(payload.get("config") or {})}
+            if merged_config:
+                state["config"] = merged_config
+                payload["config"] = merged_config
             state["enabled"] = True
             state.pop("hidden", None)
             _write_user_state(uid, user_state)
@@ -415,7 +458,8 @@ def set_enabled(plugin_id: str, enabled: bool, *, user_id: int | None = None) ->
                     user_state = _read_user_state(user_id)
                     state = user_state.setdefault(plugin_id, {})
                     state["enabled"] = bool(enabled)
-                    state.pop("hidden", None)
+                    if enabled:
+                        state.pop("hidden", None)
                     _write_user_state(user_id, user_state)
                 return True
         return False
@@ -424,7 +468,8 @@ def set_enabled(plugin_id: str, enabled: bool, *, user_id: int | None = None) ->
             user_state = _read_user_state(user_id)
             state = user_state.setdefault(plugin_id, {})
             state["enabled"] = bool(enabled)
-            state.pop("hidden", None)
+            if enabled:
+                state.pop("hidden", None)
             _write_user_state(user_id, user_state)
         return True
     state = registry.state(plugin_id)
@@ -443,11 +488,16 @@ def set_enabled(plugin_id: str, enabled: bool, *, user_id: int | None = None) ->
 
 
 def hide_plugin(plugin_id: str, user_id: int) -> None:
-    """对单个用户隐藏内置/内核插件（卸载不删除共享清单文件）。"""
+    """对单个用户隐藏内置/内核插件（卸载不删除共享清单文件）。
+
+    合并写：保留该用户已有的 ``enabled`` / ``config``，仅置 ``hidden=True``，
+    不把旧覆盖层整体抹掉。
+    """
     with _USER_STATE_LOCK:
         uid = int(user_id)
         user_state = _read_user_state(uid)
-        user_state[plugin_id] = {"hidden": True}
+        state = user_state.setdefault(plugin_id, {})
+        state["hidden"] = True
         _write_user_state(uid, user_state)
 
 
@@ -474,7 +524,9 @@ def uninstall(plugin_id: str, *, user_id: int | None = None) -> bool:
                 _write_user_installs(uid, installs)
             user_state = _read_user_state(uid)
             if global_exists and not user_installed:
-                user_state[plugin_id] = {"hidden": True}
+                # 内置条目按用户隐藏：保留已有 config/enabled，仅置 hidden。
+                state = user_state.setdefault(plugin_id, {})
+                state["hidden"] = True
             else:
                 user_state.pop(plugin_id, None)
             _write_user_state(uid, user_state)
@@ -513,7 +565,6 @@ def update_config(
             current.update(config or {})
             entry = user_state.setdefault(plugin_id, {})
             entry["config"] = current
-            entry.pop("hidden", None)
             _write_user_state(user_id, user_state)
         return {**dict(manifest.config), **current}
 
