@@ -77,9 +77,15 @@ export function InfoCard({
   const isList = size === 'list';
   const isPresence = size === 'presence';
   const initial = displayName.charAt(0).toUpperCase();
+  const a11yLabel = [displayRel, displayName, displayStatus].filter(Boolean).join(' · ');
 
   return (
-    <View style={[{ width: dim.width, height: dim.height }, style]}>
+    <View
+      style={[{ width: dim.width, height: dim.height }, style]}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={a11yLabel}
+    >
       {/* 硫酸纸衬：错位半透明层，毛边不做硬投影 */}
       <View
         style={{

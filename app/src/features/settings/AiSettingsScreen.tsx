@@ -164,6 +164,7 @@ export default function AiSettingsScreen({ onBack }: { onBack: () => void }) {
                 onChangeText={setBaseUrl}
                 placeholder="留空使用默认地址"
                 labelText="接口地址输入框"
+                keyboardType="url"
               />
               <Field
                 label="模型名称"
@@ -182,6 +183,7 @@ export default function AiSettingsScreen({ onBack }: { onBack: () => void }) {
                   placeholderTextColor={theme.text3}
                   secureTextEntry
                   autoCapitalize="none"
+                  autoCorrect={false}
                   style={[styles.input, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
                   accessibilityLabel="API 密钥输入框"
                 />
@@ -200,7 +202,7 @@ export default function AiSettingsScreen({ onBack }: { onBack: () => void }) {
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel="保存模型配置"
-                  accessibilityState={{ disabled: saving }}
+                  accessibilityState={{ disabled: saving, busy: saving }}
                 >
                   <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
                     {saving ? '保存中…' : '保存配置'}
@@ -215,7 +217,7 @@ export default function AiSettingsScreen({ onBack }: { onBack: () => void }) {
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel="测试模型连通性"
-                  accessibilityState={{ disabled: testing }}
+                  accessibilityState={{ disabled: testing, busy: testing }}
                 >
                   <Ionicons name="pulse-outline" size={15} color={theme.accent} style={{ marginRight: space.xs }} />
                   <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
@@ -229,7 +231,7 @@ export default function AiSettingsScreen({ onBack }: { onBack: () => void }) {
                   style={[
                     styles.result,
                     {
-                      backgroundColor: testResult.ok ? theme.success + '14' : theme.danger + '14',
+                      backgroundColor: theme.surface2,
                       borderColor: testResult.ok ? theme.success : theme.danger,
                     },
                   ]}
@@ -268,12 +270,16 @@ function Field({
   onChangeText,
   placeholder,
   labelText,
+  keyboardType,
+  autoCorrect = false,
 }: {
   label: string;
   value: string;
   onChangeText: (v: string) => void;
   placeholder?: string;
   labelText: string;
+  keyboardType?: 'url' | 'default';
+  autoCorrect?: boolean;
 }) {
   const { theme, type } = useTheme();
   return (
@@ -285,6 +291,8 @@ function Field({
         placeholder={placeholder}
         placeholderTextColor={theme.text3}
         autoCapitalize="none"
+        autoCorrect={autoCorrect}
+        keyboardType={keyboardType}
         style={[styles.input, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
         accessibilityLabel={labelText}
       />

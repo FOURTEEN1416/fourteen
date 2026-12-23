@@ -33,8 +33,12 @@ export function PaperBackdrop({ watercolor = false, calm = false }: PaperBackdro
   const wcHeight = (wcWidth * 470) / 540;
 
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.wrap]}>
-      {Array.from({ length: tileRows }).map((_, row) => (
+    <View
+      pointerEvents="none"
+      importantForAccessibility="no-hide-descendants"
+      accessible={false}
+      style={[StyleSheet.absoluteFill, styles.wrap]}
+    >  {Array.from({ length: tileRows }).map((_, row) => (
         <View key={row} style={styles.grainRow}>
           {Array.from({ length: tileCols }).map((__, col) => (
             <Image key={col} source={PAPER_GRAIN} style={styles.grainTile} />

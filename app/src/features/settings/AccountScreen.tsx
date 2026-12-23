@@ -196,7 +196,7 @@ export default function AccountScreen({ onBack }: { onBack: () => void }) {
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel="提交邀请码注册"
-                  accessibilityState={{ disabled: registering }}
+                  accessibilityState={{ disabled: registering, busy: registering }}
                 >
                   <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
                     {registering ? '提交中…' : '注册'}
@@ -245,7 +245,10 @@ export default function AccountScreen({ onBack }: { onBack: () => void }) {
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel="确认注销账号"
-                  accessibilityState={{ disabled: confirmGate.trim() !== CONFIRM_TEXT || deleting }}
+                  accessibilityState={{
+                    disabled: confirmGate.trim() !== CONFIRM_TEXT || deleting,
+                    busy: deleting,
+                  }}
                 >
                   <Text style={[type.body, { color: theme.danger, fontWeight: '600' }]}>
                     {deleting ? '受理中…' : '确认注销'}
@@ -320,6 +323,7 @@ function Field({
         placeholderTextColor={theme.text3}
         secureTextEntry={secure}
         autoCapitalize="none"
+        autoCorrect={false}
         style={[styles.input, { color: theme.text, backgroundColor: theme.surface2, borderColor: theme.line }]}
         accessibilityLabel={labelText}
       />

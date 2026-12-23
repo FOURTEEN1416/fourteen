@@ -230,7 +230,7 @@ export default function AppLockScreen({ onBack }: { onBack: () => void }) {
                     ]}
                     accessibilityRole="button"
                     accessibilityLabel="修改 PIN"
-                    accessibilityState={{ disabled: busy }}
+                    accessibilityState={{ disabled: busy, busy: busy }}
                   >
                     <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>修改 PIN</Text>
                   </Pressable>
@@ -243,7 +243,7 @@ export default function AppLockScreen({ onBack }: { onBack: () => void }) {
                     ]}
                     accessibilityRole="button"
                     accessibilityLabel="关闭应用锁"
-                    accessibilityState={{ disabled: busy }}
+                    accessibilityState={{ disabled: busy, busy: busy }}
                   >
                     <Text style={[type.body, { color: theme.danger, fontWeight: '600' }]}>关闭应用锁</Text>
                   </Pressable>
@@ -258,7 +258,7 @@ export default function AppLockScreen({ onBack }: { onBack: () => void }) {
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel="开启应用锁"
-                  accessibilityState={{ disabled: busy }}
+                  accessibilityState={{ disabled: busy, busy: busy }}
                 >
                   <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
                     {busy ? '处理中…' : '开启应用锁'}
@@ -294,7 +294,7 @@ export default function AppLockScreen({ onBack }: { onBack: () => void }) {
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel="开启应用锁"
-                  accessibilityState={{ disabled: busy }}
+                  accessibilityState={{ disabled: busy, busy: busy }}
                 >
                   <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
                     {busy ? '开启中…' : '开启应用锁'}
@@ -332,7 +332,7 @@ export default function AppLockScreen({ onBack }: { onBack: () => void }) {
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel={purpose === 'disable' ? '验证并关闭' : '验证并修改 PIN'}
-                  accessibilityState={{ disabled: busy }}
+                  accessibilityState={{ disabled: busy, busy: busy }}
                 >
                   <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
                     {busy ? '验证中…' : '继续'}
@@ -345,7 +345,7 @@ export default function AppLockScreen({ onBack }: { onBack: () => void }) {
                     style={[styles.secondaryBtn, { borderColor: theme.line }]}
                     accessibilityRole="button"
                     accessibilityLabel="用生物识别验证"
-                    accessibilityState={{ disabled: busy }}
+                    accessibilityState={{ disabled: busy, busy: busy }}
                   >
                     <Text style={[type.meta, { color: theme.accent, fontWeight: '600' }]}>
                       用指纹 / 人脸验证
@@ -391,7 +391,7 @@ export default function AppLockScreen({ onBack }: { onBack: () => void }) {
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel="保存新 PIN"
-                  accessibilityState={{ disabled: busy }}
+                  accessibilityState={{ disabled: busy, busy: busy }}
                 >
                   <Text style={[type.body, { color: theme.text, fontWeight: '600' }]}>
                     {busy ? '保存中…' : '保存新 PIN'}
