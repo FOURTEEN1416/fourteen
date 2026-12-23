@@ -128,6 +128,8 @@ interface ChatShellProps {
   onBack: () => void;
   /** 右上角「⋯」→ 该会话的聊天信息页（单聊必传；群聊沿用自身覆盖层入口） */
   onOpenInfo?: () => void;
+  /** 群信息入口（群聊顶栏右侧横排） */
+  onGroupInfo?: () => void;
   onOpenCall?: () => void;
   onOpenVideoCall?: () => void;
 }
@@ -158,6 +160,7 @@ export default function ChatShell({
   title,
   onBack,
   onOpenInfo,
+  onGroupInfo,
   onOpenCall,
   onOpenVideoCall,
 }: ChatShellProps) {
@@ -1645,6 +1648,7 @@ export default function ChatShell({
       ? { onInfo: onOpenInfo }
       : {
           onSearch: () => setSearchOpen((v) => !v),
+          ...(onGroupInfo ? { onGroupInfo } : {}),
           onMore: () => setMoreOpen((v) => !v),
         };
 

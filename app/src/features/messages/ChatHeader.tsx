@@ -3,8 +3,7 @@
  *
  * 1.8.0 起单聊按微信的信息架构收口：右侧只有唯一的「⋯」→ 全屏「聊天信息」页
  * （通话、查找聊天记录、免打扰、置顶、提醒、背景、清空、导出、投诉都在那一页）。
- * 群聊自身的管理入口不在本次改动范围，仍沿用原来的搜索 / 更多两个动作，
- * 所以这些动作都保留为可选 prop，谁传谁渲染。
+ * 群聊右侧为横排可选动作（搜索 / 群信息 / 更多），谁传谁渲染。
  */
 
 import React from 'react';
@@ -22,6 +21,8 @@ interface ChatHeaderProps {
   onInfo?: () => void;
   /** 顶部搜索入口（线程内搜索） */
   onSearch?: () => void;
+  /** 群信息入口（群聊顶栏横排按钮） */
+  onGroupInfo?: () => void;
   /** 更多菜单 */
   onMore?: () => void;
   showCall?: boolean;
@@ -34,6 +35,7 @@ export function ChatHeader({
   onBack,
   onInfo,
   onSearch,
+  onGroupInfo,
   onMore,
   showCall,
   onOpenCall,
@@ -102,6 +104,17 @@ export function ChatHeader({
             style={styles.side}
           >
             <Ionicons name="ellipsis-horizontal" size={20} color={theme.text} />
+          </Pressable>
+        ) : null}
+        {onGroupInfo ? (
+          <Pressable
+            onPress={onGroupInfo}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="群信息"
+            style={styles.side}
+          >
+            <Ionicons name="information-circle-outline" size={22} color={theme.text} />
           </Pressable>
         ) : null}
         {onMore ? (
