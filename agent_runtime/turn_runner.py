@@ -229,10 +229,24 @@ async def _execute_server(
     disp = getattr(orch, "components", {}).get("tools")
     if disp is None:
         return {"ok": False, "error": "tool_dispatcher_unavailable", "data": None}
+    exec_args = dict(args)
+    # wants_call_context 的内置工具（提醒 / 资料 / 记忆）从 _meta 取
+    # user_id / session_key / character_id；缺了会落到空身份，破坏多用户隔离。
+    registry_obj = getattr(disp, "registry", None)
+    tool_inst = registry_obj.get(name) if registry_obj is not None else None
+    if tool_inst is not None and getattr(tool_inst, "wants_call_context", False):
+        exec_args["_meta"] = {
+            "session_key": str(ctx.get("session_key") or ctx.get("session_id") or ""),
+            "user_id": int(ctx["user_id"]),
+            "turn_id": str(ctx.get("turn_id") or ""),
+            "message_id": "",
+            "call_id": "",
+            "character_id": str(ctx.get("character_id") or ""),
+        }
     try:
         result = disp.dispatch(
             name,
-            dict(args),
+            exec_args,
             affinity_level=int(ctx.get("affinity_level") or 0),
             caller_id=str(ctx["user_id"]),
         )

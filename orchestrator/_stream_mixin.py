@@ -249,6 +249,13 @@ class _StreamPipelineMixin:
                     )
                     emotion_state = ctx["emotion_state"]
                     system_prompt = ctx["system_prompt"]
+                    # 与非流式同一重任务 hook：DSH 不可达时返回 None，回落云端主链。
+                    heavy_block = await self._maybe_heavy_route_block(session_id, user_msg_clean)
+                    if heavy_block:
+                        system_prompt = (
+                            f"{system_prompt}\n\n# 端侧重任务执行结果（端侧 DSH 引擎真实返回，"
+                            f"请据此回复用户）\n{heavy_block}"
+                        )
                     chat_history = ctx["chat_history"]
                     chat_round = int(ctx.get("chat_round") or 0)
                     from utils.stream_guard import IncrementalReplyGuard, read_stream_mode
@@ -266,9 +273,11 @@ class _StreamPipelineMixin:
                     guard: Any = None
                     truncated = False
                     generation_interrupted = False
+                    pending_confirm: dict[str, Any] | None = None
                     if not full_reply:
                         # 聊天内多步工具循环（与非流式同一条链）：先跑工具、回灌人格，
-                        # 极轻事件经 SSE 透传；未出最终回复时再走上游 token 生成。
+                        # 极轻事件经 SSE 透传；敏感工具挂起（pending_confirm）时跳过上游
+                        # token 生成与空回复兜底，等确认回传后续写；其余未出最终回复再走上游生成。
                         agent_reply = ""
                         try:
                             agent_reply, _agent_ran, agent_events = await self._run_agent_turn(
@@ -293,9 +302,19 @@ class _StreamPipelineMixin:
                             agent_events = []
                         for ev in agent_events:
                             yield {"type": ev.get("type") or "tool_status", **ev}
+                        for ev in agent_events:
+                            if isinstance(ev, dict) and ev.get("type") == "tool_confirm":
+                                pending_confirm = {
+                                    "id": ev.get("id"),
+                                    "label": ev.get("label"),
+                                    "detail": ev.get("detail"),
+                                    "tool": ev.get("tool"),
+                                    "expires_in": ev.get("expires_in"),
+                                }
+                                break
                         if agent_reply:
                             full_reply = agent_reply
-                    if not full_reply:
+                    if not full_reply and pending_confirm is None:
                         generation_args = dict(
                             query=user_msg_clean, system_prompt=system_prompt,
                             history=chat_history, temperature=0.85, max_tokens=2048,
@@ -461,12 +480,16 @@ class _StreamPipelineMixin:
                                     "准备阶段收尾轻写失败 session=%s: %s", session_id, e,
                                 )
                 process_time = round(time.perf_counter() - stream_start, 3)
-                yield {
+                done_event: dict[str, Any] = {
                     "type": "done",
                     "reply": reply[:accepted_end],
                     "emotion": emotion_state.to_dict() if emotion_state else None,
                     "process_time": process_time,
+                    "pending": pending_confirm is not None,
                 }
+                if pending_confirm is not None:
+                    done_event["pending_confirm"] = pending_confirm
+                yield done_event
         except Exception:
             logger.exception("流式处理异常")
             if accepted_end:

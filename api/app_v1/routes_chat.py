@@ -27,10 +27,12 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
-from agent_runtime import file_parser
+from agent_runtime import confirmations, file_parser, turn_runner
 from api.app_v1 import deps, stickers, style, threads
 from api.app_v1.contracts import (
+    ERR_DUPLICATE,
     ERR_INPUT,
     ERR_INTERNAL,
     ERR_TIMEOUT,
@@ -756,11 +758,19 @@ async def get_thread(
         }
 
     rows = await asyncio.to_thread(_query_thread_sync, sm, user_id, cid, before_id, limit)
-    hidden = hidden_message_ids(user_id, session_id)
-    if hidden:
-        rows = [r for r in rows if str(r.get("id") or "") not in hidden]
-    metas = threads.meta_of(user_id, [str(r.get("id") or "") for r in rows])
-    style_cfg = style.style_of(threads.get_style(user_id, cid))
+
+    def _decorate(thread_rows: list[Any]) -> tuple[list[Any], dict[str, Any], Any]:
+        hidden = hidden_message_ids(user_id, session_id)
+        kept = (
+            [r for r in thread_rows if str(r.get("id") or "") not in hidden]
+            if hidden
+            else thread_rows
+        )
+        metas = threads.meta_of(user_id, [str(r.get("id") or "") for r in kept])
+        style_cfg = style.style_of(threads.get_style(user_id, cid))
+        return kept, metas, style_cfg
+
+    rows, metas, style_cfg = await asyncio.to_thread(_decorate, rows)
     messages = [
         _to_app_message(row, user, cid, card, metas.get(str(row.get("id") or "")), style_cfg)
         for row in rows
@@ -826,24 +836,32 @@ async def send_message(
         f for f in (result.get("files") or [])
         if isinstance(f, dict) and f.get("media_id")
     ]
+    # 敏感工具挂起等确认：本轮没有助手回复，不合成语音 / 贴纸、不绑回复 meta，
+    # 确认卡随响应回传，App 允许 / 拒绝后再经 resolve 端点续写。
+    pending_confirm = result.get("pending_confirm") if isinstance(result, dict) else None
+    pending = bool(pending_confirm)
     raw_reply = clean_reasoning(str(result.get("reply") or ""))
     cfg = style.style_of(threads.get_style(user_id, cid))
-    bubbles = style.plan_bubbles(raw_reply, style=cfg)
-    reply_text = "\n".join(bubbles) if bubbles else raw_reply
-    emotion = result.get("emotion")
+    bubbles = [] if pending else style.plan_bubbles(raw_reply, style=cfg)
+    reply_text = "\n".join(bubbles) if bubbles else ("" if pending else raw_reply)
+    emotion = None if pending else result.get("emotion")
     reply_id = _new_id("m")
 
-    sticker_id = _pick_sticker(inbound, emotion, reply_id)
-    need_voice = inbound["message_type"] == "voice" or detect_voice_request(inbound["text"])
+    sticker_id = None if pending else _pick_sticker(inbound, emotion, reply_id)
+    need_voice = (
+        not pending
+        and (inbound["message_type"] == "voice" or detect_voice_request(inbound["text"]))
+    )
     voice_payload = (
         await _synthesize_voice(user_id, reply_text, emotion, cid) if need_voice else None
     )
 
-    # 回复 id 绑到真实历史行：刚发出的回复立刻可被引用，撤回校验也能认出它不是用户消息。
-    _bind_reply_meta(
-        user_id, cid, session_id, reply_id,
-        sticker_id=sticker_id or "", voice=voice_payload,
-    )
+    if not pending:
+        # 回复 id 绑到真实历史行：刚发出的回复立刻可被引用，撤回校验也能认出它不是用户消息。
+        _bind_reply_meta(
+            user_id, cid, session_id, reply_id,
+            sticker_id=sticker_id or "", voice=voice_payload,
+        )
     # 本轮文件产物落独立 file 历史行（幂等，不绑到 assistant 文本行）。
     _persist_file_history(user_id, cid, session_id, files)
     payload: dict[str, Any] = {
@@ -855,8 +873,11 @@ async def send_message(
         "sticker_id": sticker_id or None,
         "voice": voice_payload,
         "files": files,
+        "pending": pending,
     }
-    if client_msg_id:
+    if pending_confirm:
+        payload["pending_confirm"] = pending_confirm
+    if client_msg_id and not pending:
         deps.idem_store(user_id, scope, client_msg_id, payload)
         _bind_client_id(
             user_id, cid, session_id, client_msg_id, body.reply_to, quote, inbound
@@ -870,6 +891,8 @@ async def send_message(
         "sticker_id": sticker_id or None,
         "voice": voice_payload,
         "files": files,
+        "pending": pending,
+        **({"pending_confirm": pending_confirm} if pending_confirm else {}),
     }
 
 
@@ -1104,6 +1127,7 @@ async def stream_message(
         sticker_id: str | None = None
         voice_payload: dict[str, Any] | None = None
         pending: bool = False
+        pending_confirm: dict[str, Any] | None = None
         files: list[dict[str, Any]] = []
         try:
             # 1) ack：携带服务端回传的用户消息 ID + 这段对话的 session_id
@@ -1153,6 +1177,8 @@ async def stream_message(
                         if event.get("reply"):
                             reply_parts = [str(event["reply"])]
                         emotion = event.get("emotion")
+                        if event.get("pending_confirm"):
+                            pending_confirm = event["pending_confirm"]
                         for item in event.get("files") or []:
                             if not isinstance(item, dict) or not item.get("media_id"):
                                 continue
@@ -1174,6 +1200,13 @@ async def stream_message(
                     elif etype == "tool_confirm":
                         # 敏感操作确认信号：App 弹轻量确认；本轮挂起，不回退普通生成。
                         pending = True
+                        pending_confirm = {
+                            "id": event.get("id"),
+                            "label": event.get("label"),
+                            "detail": event.get("detail"),
+                            "tool": event.get("tool"),
+                            "expires_in": event.get("expires_in"),
+                        }
                         yield _sse(event)
                     elif etype == "client_tool_call":
                         # 待 App 执行的客户端工具：本轮挂起，等 client-result 回执续写。
@@ -1308,6 +1341,8 @@ async def stream_message(
                 "pending": pending,
                 "ts": int(time.time()),
             }
+            if pending_confirm:
+                done_payload["pending_confirm"] = pending_confirm
             if files:
                 done_payload["files"] = files
             yield _sse(done_payload)
@@ -1359,6 +1394,78 @@ async def stream_message(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+class _ResolveConfirmBody(BaseModel):
+    approved: bool
+
+
+@router.post("/chat/tool-confirms/{confirm_id}/resolve")
+async def resolve_tool_confirm(
+    confirm_id: str,
+    body: _ResolveConfirmBody,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """确认 / 拒绝一条敏感工具挂起；允许则真实执行原工具并回灌角色续写。
+
+    归属校验在服务端完成：跨用户、不存在、已过期一律按不可见返回 404；
+    重复 resolve 返回 409，不会二次执行副作用。
+    """
+    try:
+        outcome, _claimed = await confirmations.resolve(
+            confirm_id, int(user.id), approved=body.approved
+        )
+    except confirmations.ConfirmationNotFoundError as exc:
+        raise AppError(
+            ERR_INPUT, "确认不存在或已过期", retryable=False, status_code=404
+        ) from exc
+    except confirmations.ConfirmationAlreadyResolvedError as exc:
+        raise AppError(
+            ERR_DUPLICATE, "该操作已处理", retryable=False, status_code=409
+        ) from exc
+    return turn_runner.outcome_response(outcome)
+
+
+@router.post("/chat/tool-confirms/{confirm_id}/cancel")
+async def cancel_tool_confirm(
+    confirm_id: str,
+    user: User = Depends(deps.require_consent),
+) -> dict[str, Any]:
+    """主动取消待确认挂起：不执行任何副作用。"""
+    try:
+        return await confirmations.cancel(confirm_id, int(user.id))
+    except confirmations.ConfirmationNotFoundError as exc:
+        raise AppError(
+            ERR_INPUT, "确认不存在或已过期", retryable=False, status_code=404
+        ) from exc
+    except confirmations.ConfirmationAlreadyResolvedError as exc:
+        raise AppError(
+            ERR_DUPLICATE, "该操作已处理", retryable=False, status_code=409
+        ) from exc
+
+
+@router.get("/chat/tool-confirms")
+async def list_tool_confirms(
+    user: User = Depends(deps.require_consent),
+    session_id: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """刷新 / 换设备后拉取当前账号仍等待确认的挂起列表。"""
+    return confirmations.active_confirms_payload(int(user.id), session_id)
+
+
+@router.get("/chat/runtime-status")
+async def runtime_status(
+    user: User = Depends(deps.current_user),
+) -> dict[str, Any]:
+    """暴露实际生效的运行时：DSH sidecar 不可达时诚实回落原生工具链，不假装 DSH 在跑。"""
+    from orchestrator.runtime_router import engine_reachable
+
+    reachable = engine_reachable(timeout=0.6)
+    return {
+        "active_runtime": "dsh" if reachable else "native",
+        "dsh_reachable": reachable,
+        "reason": "端侧 DSH 引擎健康探针通过" if reachable else "DSH 引擎不可达，回落原生工具链",
+    }
 
 
 def _recent_assistant_texts(

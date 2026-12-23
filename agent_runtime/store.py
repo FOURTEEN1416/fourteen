@@ -83,6 +83,9 @@ CREATE TABLE IF NOT EXISTS agent_pending(
 # 确认 / 客户端回执挂起的有效期（秒）；过期自动 expired，不再执行。
 PENDING_TTL_SECONDS = 120
 
+# 可被续写（认领）的状态：只有处于等待态的记录允许被 resolve / 回执接手。
+CLAIMABLE_STATUSES = ("awaiting_confirm", "awaiting_client")
+
 _LOCK = threading.Lock()
 _INIT: set[str] = set()
 
@@ -505,6 +508,43 @@ def update_pending(
     record = get_pending(pending_id, user_id)
     assert record is not None
     return record
+
+
+def claim_pending(
+    pending_id: str,
+    user_id: int,
+    *,
+    to_status: str = "done",
+) -> dict[str, Any] | None:
+    """原子认领一条等待态挂起：CAS 抢占，竞争失败返回 ``None``。
+
+    并发重复 resolve 时只有一条能把状态从 ``awaiting_confirm`` /
+    ``awaiting_client`` 改掉，后续续写只在认领成功的记录上发生，避免副作用二次执行。
+    """
+    now = int(time.time())
+    with connect() as conn:
+        cur = conn.execute(
+            "UPDATE agent_pending SET status=?, updated_at=? "
+            "WHERE id=? AND user_id=? AND status IN (?,?)",
+            (to_status, now, pending_id, user_id, *CLAIMABLE_STATUSES),
+        )
+        if cur.rowcount == 0:
+            return None
+    record = get_pending(pending_id, user_id)
+    assert record is not None
+    return record
+
+
+def list_active_confirms(
+    user_id: int,
+    session_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """当前仍等待确认 / 客户端回执的挂起（换设备 / 刷新后可拉取恢复）。"""
+    rows = list_pending(user_id)
+    active = [r for r in rows if r["status"] in CLAIMABLE_STATUSES]
+    if session_id:
+        active = [r for r in active if r["session_id"] == session_id]
+    return active
 
 
 def list_pending(user_id: int, status: str | None = None) -> list[dict[str, Any]]:

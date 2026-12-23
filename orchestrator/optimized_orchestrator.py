@@ -2237,8 +2237,24 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                                         )
                                     ):
                                         agent_files.append(f)
+                        # 敏感工具挂起等待确认：本轮不回退普通生成，也不假装已有回复。
+                        pending_confirm: dict[str, Any] | None = None
+                        for ev in _agent_events:
+                            if isinstance(ev, dict) and ev.get("type") == "tool_confirm":
+                                pending_confirm = {
+                                    "id": ev.get("id"),
+                                    "label": ev.get("label"),
+                                    "detail": ev.get("detail"),
+                                    "tool": ev.get("tool"),
+                                    "expires_in": ev.get("expires_in"),
+                                }
+                                break
+                    else:
+                        pending_confirm = None
                     try:
-                        if _agent_ran and _agent_reply:
+                        if pending_confirm is not None:
+                            reply = ""
+                        elif _agent_ran and _agent_reply:
                             reply = _agent_reply
                         else:
                             reply = await asyncio.wait_for(
@@ -2281,6 +2297,17 @@ class OptimizedOrchestrator(_InitPhasesMixin, _StreamPipelineMixin):
                             "error": "timeout",
                         }
                 from my_character.consistency_checker import check_and_correct_reply
+                if pending_confirm is not None:
+                    # 挂起等确认：不落助手回复、不合成语音 / 贴纸，结果信封带确认卡。
+                    history_finished = True
+                    return {
+                        "reply": "",
+                        "pending": True,
+                        "pending_confirm": pending_confirm,
+                        "emotion": None,
+                        "process_time": round(time.perf_counter() - start_time, 3),
+                        "files": agent_files,
+                    }
                 character_card = None
                 persona_service = self.components.get("persona")
                 if is_external_character_id(character_id):
