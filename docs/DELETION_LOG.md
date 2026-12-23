@@ -1,5 +1,27 @@
 # Code Deletion Log
 
+## [2026-12-23] 2.2.0 收尾：物理删除 2.1.0 旧 APK、临时诊断探针与中间态截图
+
+### 依据
+
+按用户物理删除（`Remove-Item -Force`，不入回收站）规则、`release/` 仅保留最新可安装包约定与 AGENTS L8（完成后清理一次性脚本与临时产物）执行。删除项均无代码/测试引用，本地实机截图只留有效证据且不入 git、不上服务器。
+
+### 物理删除清单（共 12 个文件 + 移出打包资产 1 项）
+
+| 路径 | 大小（字节） | 说明 |
+|---|---:|---|
+| `D:\Desktop\ai-girlfriend\release\唯一的你-2.1.0.apk` | 302,055,282 | 旧 2.1.0 安装包；已由 `release/唯一的你-2.2.0.apk`（82,708,949 B，SHA256 `D3C4E4631EB6E58789F443F51F0E9B97F9F300FD8C26DFC87B92CB5581BB7FBA`）取代并在 MuMu `install -r` 验收通过 |
+| `app/src/lib/renderProbe.ts`（含 7 处 `probeRender` 调用） | 临时文件 | 定位「她的生活」OOM 时加的临时 logcat 探针；确认根因后全部移除并物理删除，`npx tsc --noEmit` 0 错后重出干净包 |
+| `docs/app/2026-12-23-2.2.0实机验收截图/35_call_phone_hangup.png` | 303,140 | 带系统麦克风权限弹窗遮挡图，已由干净通话页 `35b_call_screen_clean.png` 取代 |
+| `.../01_tray_open.png`、`01b_tray_slowpull.png`、`01c_tray_refresh_pull.png` | 544,774 / 544,668 / 213,001 | 托盘手势前两版失败/测试过程图，最终有效图为 `42_tray_exact_final.png`（保留 `18_anr_state` 等明确证据图） |
+| `.../07_me_page.png`、`07b_after_back.png`、`07c_after_cancel.png` | 429,634 / 334,373 / 476,201 | 卡在 arXiv 卸载确认弹窗的中间态截图，已由干净 `38_me_clean_v220.png` 取代 |
+| `.../17_chat_room.png`、`17b_messages_list.png` | 764,304 / 763,832 | 导航未切走仍停在生活页的中间截图（仅本地留存过程图，已清理避免混淆） |
+| `.../40_login_restored.png`、`40b_server_addr_typed.png` | 631,188 / 631,104 | 服务器地址误配 `127.0.0.1` 后的登录中间过程图（改回 `http://139.199.199.174` 后已登录恢复） |
+
+### 移出打包而非销毁
+
+- `C:\agfb\app\android\app\src\main\assets\dsh-runtime\rootfs-x86_64.tar.xz`（约 209 MB，未验证 x86_64 DSH rootfs）由 `build_220.ps1` 在构建前移出打包 assets；**原文件保留在 `C:\agfb\dsh-runtime-stash\rootfs-x86_64.tar.xz` 未销毁**，恢复端侧验证时可放回。
+
 ## [2026-12-22] 2.0.0 收尾：旧 APK / 构建临时物 / 生产测试账号 70 数据物理清理
 
 ### 依据

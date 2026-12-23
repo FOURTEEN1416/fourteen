@@ -7,6 +7,37 @@
 
 ---
 
+## 2026-12-23 App 2.2.0：八域并行全面优化 + 小程序托盘原生下拉手感 + 实机 P0（OOM/同步 500）根因闭环与三端交付
+
+### 范围与并行施工
+- 用户要求多智能体并行全面优化诊断（不查合规/上架/签名/隐私政策），小程序托盘对标微信下拉手感为最高优先级；集中提升性能、功能、体验、视觉、智能体能力、无障碍与多端协同一致性，并逐项核查历次反馈。
+- 8 个 worktree 并行分支全部 `merge --no-ff` 收编进 `main` 并卸窗删分支（动目录前先拆 `data/` 与 `node_modules` Junction，主检出共享目录完好）；版本升 `2.2.0` / `versionCode 35`（commit `6c982e7`）。8 域交付：① 伪 3D 世界立绘（perspective/rotateX·Y·Z 限幅 + 视差回正 + 视线跟随）+ 三栏真实仪表卡 + 插画场景 + 关系星图 + 桌宠 `panelOpen` 去双实例与 `clampPetPosition` 避底栏；② 存量事实 `backfill_facts_character_id`（保守幂等）与群世界回写链路/BYOK 双用户并发隔离测试；③ 插件 `_mirror_gate` 同步 registry 用户覆盖层 JSON 与 `store.plugins` 门控；④ 托盘/市场（防抖+seq+安装阶段机+TTL+`safeDecode`）；⑤ 设置 6 分组 + 无障碍 `deviceBridgeStatus` 三态 + role/label/≥44dp 热区 + BYOK 掩码；⑥ 多端单调 `version`/`deleted_at` 墓碑/字段级合并/`stale` 回执 + App `syncEngine.ts` 持久 outbox（5 次退避封顶 30s + generation 守卫）+ 回前台 ≥5s 同步；⑦ 跨 worker SQLite 票据 `app_v18_integration_ticket` 原子兑换 + SSE 1s DB 兜底 + BFF 缓存 TTL + `sse.ts` 45s 看门狗 + 朋友圈重试/草稿；⑧ 敏感工具确认 `agent_runtime/confirmations.py`（持久化、TTL、CAS、user_id 隔离）+ `/chat/tool-confirms/{id}/resolve` + App `ChatShell` 弹层回执，修 `_execute_server` 漏传 `_meta`。
+
+### 小程序托盘（对标微信下拉，MuMu 实机闭环）
+- 前两版失败根因坐实：V1 ScrollView 负 `contentOffset.y` 在 RN 0.88 Fabric 下被钳为 0；V2（`6a87c3e`）外层 JS `PanResponder` 抢不过原生 ScrollView。
+- 最终 `65c2050` 用原生 `RefreshControl`（`refreshing={false}`、`onRefresh={openTray}`、`progressViewOffset={-96}`、配色全用 `theme.surfaceRaised`）作下拉传感器打开自绘 `MessagesTray`（`index.tsx:455-462`），MuMu 实测一次下拉即开；`trayQuery` 独立搜索不污染主列表（`02`/`03` 截图）。
+- 推荐点击 `agf://market?item=<id>` 直达市场详情且一键安装为「已安装·启用中」（`04`/`05`）；`routes.tsx:487` 兼容 `itemId`/`item` 参数。`force-stop` 冷启动深链 `agf://market?item=arxiv_skill` 直达成功，证伪冷启动丢深链疑虑。
+- 图标：闹钟正则提前于 persona_pack（`vm.ts:179`）、8 格去重、`wrench-outline` 字形缺失改 `construct-outline`（`vm.ts:139`）。最终精确交付包 MuMu `42_tray_exact_final.png` 一次下拉展开、8 格零问号、无重复、闹钟正确。
+
+### 实机新抓出并根治的 P0 / P1（只有真机才暴露）
+1. **P0 她的生活页 Native Heap 每秒 +~90 MB 直至 OOM、打挂模拟器**：根因① `LayeredCharacter.tsx` 模板字符串插值把 Animated 值变成字面量 `"[object Object]deg"` 破坏原生 transform，已改 `swayDeg/tiltDeg` `.interpolate`（`:343-348,372`）；根因② `Pseudo3DCharacterCard.tsx` 每次 render 新建 `Animated.add/multiply/interpolate` 派生节点且无相等守卫 `onLayout` setState，引发 Fabric 微任务不停 `UIManager::cloneNode`（native backtrace 实证），已全 `useMemo` + `onLayout` 值相等返回 `prev`；`RelationsView.tsx` 同步加守卫。修复前 Native PSS 15→974 MB/11s 崩溃，最终**无探针包**实测 Native PSS 首屏 88,944 KB，切「沈知遥」chip + 拖动后 t=7s 114,064 KB → t=12s 110,976 KB 平稳不增。临时 `renderProbe.ts` 与 7 处调用物理删除（tsc 0）。
+2. **P0 生产 `/sync/threads`、`/sync/avatars` 500**：老库已有表无 `version` 列，`_ensure` 在补列前执行 `CREATE INDEX ... (user_id, version)` 抛 `sqlite3.OperationalError: no such column: version`（测试新建库掩盖了它）。`store_v18_sync.py:62-91` 拆 `_INDEXES` 至两次补列后执行，`routes_sync_v18.py` 6 处 sqlite 调用包 `to_thread`，新增老表迁移测试。生产 `remote_deploy.sh` 后实库 `.venv-cpu/bin/python` 直调 `list_thread_prefs(72)`/`list_avatars(72)` 正常返回 list 不再 500。
+3. **P1 深链市场详情关不掉 + 冷启动返回死路**：`MarketScreen.tsx` effect 依赖 `detailId` 导致 `onClose` 后立刻重弹；加 `handledInitialRef`（每个 `initialItemId` 只自动展开一次）+ 找不到条目改可见 toast。MuMu 上又抓到冷启动关掉详情落错 `app_link` 分区与栈底无 `Main` 时 `<` 空转、硬件 Back 弹「再按一次退出」：补 `setChip(ownerChip)` 对齐分区，`routes.tsx` 新增 `useSafeBack`（`makeBackRoute`/`MarketRoute` 共用）与根 `BackHandler` 冷启动非主页先 `CommonActions.reset` 回 `Main`。终版实测 `×` 关闭保持关闭、`<` 返回主页（`30b/30c/32b`）。
+4. **P1 群聊顶栏图标竖排/叠压**：① `ChatHeader` 外层用固定 44×44 `styles.side` 包多个按钮导致 column 竖排溢出到状态栏，改 `rightActions` 横排（`ChatHeader.tsx:84,143`）；② 4x 放大图抓出 `GroupChat.tsx` 另有绝对定位 `infoBtn` 压在 `⋯` 上，已把 `onGroupInfo` 正式收进 `ChatHeader` 横排 `rightActions` 并删除绝对叠层。终版 `39_group_header_final_clean.png` 实机横排 `Q / ⓘ / ⋯` 整齐；单聊仍只有返回/标题/`⋯`（`33b`）。
+5. **世界窄列卡片排版**：收紧 padding、tag 8pt 去空格、大字 15pt、短注释（`WorldDashboard.tsx`），终版 `36_world_final_no_probe.png` 六角标与「画像积累中 / 忙自己的事 / 话题积累中」全部单行完整。
+6. **通话与「我」页终版核验**：`ChatInfo` 语音/视频通话按钮保留（§1-k 裁决），无通话记录列表；语音通话 `35b` 实机「十四 正在说… 00:06」且 MCI `phone-hangup` 挂断图标正常无裂图，挂断干净返回聊天信息页（`35c`）；干净「我」页含 `关于唯一的你 v2.2.0` 与 `她的服务器 已连接`（`38_me_clean_v220.png`）。注：MuMu 整机异常重启后自定义服务器地址曾回落 `127.0.0.1` 致登录失败，已在 App「她的服务器」改回 `http://139.199.199.174` 恢复连接（模拟器存储持久化配置回退现象，非后端代码 bug）。
+
+### 门禁、性能与包数字（口径精确）
+- 测试基线声明：**本地 `config/characters/` 在位 5 张角色卡**；最终后端全量跑在 tracked 工作树干净的 commit `4548d94` 上、串行独占（无并发 pytest）：`tests/rules` **42 passed**；`tests/app_v1` 四块串行 `154 + (153 passed, 1 skipped) + 117 + 104` = **528 passed + 1 skipped / 0 failed**（较上一轮 527+1skip 净增 1 例老库迁移测试，0 回归）。Ruff 与提交 pre-commit/CI 门禁全过。
+- App：`npx tsc --noEmit` **0 错误**；Jest 全量 50 suites / 522 tests passed（ChatHeader/GroupChat 最终改动前），最终改动后定向 7 suites / 137 tests + navigation/messagesTray 44 tests 全绿。
+- **性能诚实口径**：头像 20 条批量写 **154.12 ms→5.32 ms（28.97x）为函数级持久层基准、非 HTTP 端点**；GraphMemory 344.77x 为 2.1.0 缓存口径；HTTP 端点最高历史实测约 `thread_load 2.50x` 等，**端点 50x 未达成**，未混报倍数。
+- 最终可安装包：`release/唯一的你-2.2.0.apk`，**82,708,949 B**，SHA256 **`D3C4E4631EB6E58789F443F51F0E9B97F9F300FD8C26DFC87B92CB5581BB7FBA`**（commit `4548d94` 源码构建，`arm64-v8a,x86_64` 双 ABI，跳过 lintVital，209 MB x86_64 rootfs 移出 assets 保留 `C:\agfb\dsh-runtime-stash\`）；MuMu `install -r` 字节数精确一致（`streamed 82708949 bytes`），旧 `release/唯一的你-2.1.0.apk`（302,055,282 B）已物理删除并记入 `docs/DELETION_LOG.md`。`release/` 现仅含 2.2.0。
+
+### 三端一致与文档
+- 代码 commit `35067d4`（后端 sync 修复 + 实机 App 修复）与 `4548d94`（群聊群信息横排收口）已 push `origin/main`；生产服务器已 `git pull --ff-only` 到 **`4548d94`**，后端改动已跑 `deploy/remote_deploy.sh`（exit 0），health `{"ok":true,"version":"2.2.0"}`，`ai-girlfriend`/`agf-scorer` 均 `active`，改动后端文件 md5 与 git blob 一致，B 档 `docs/` 未落服务器。
+- B 档文档（本 LOG、`docs/HANDOFF_REPORT.md`、`docs/DELETION_LOG.md`、`docs/app/2026-12-23-2.2.0-交付与历史反馈销账报告.md` 含 49 条逐项销账矩阵与误报纠正）只 commit+push GitHub，不上服务器；实机截图目录仅留本地磁盘不入 git。
+- 记忆回流：已整理交 MainAgent 更正 `p1_ARqMm_ExTB4`（气泡分块无 8/4 条硬上限，单聊 ≤30/多人 ≤45 字超长继续拆）及托盘手势、世界页 Animated 内存安全、老库迁移先补列再建索引等新事实清单。
+
 ## 2026-12-22 指南 W1–W11：插件与技能市场（消息页下拉小程序位）+ 插件内核 v2 + 学术 sidecar / 默认角色 + DSH/Operit 接入骨架（图程全部暂缓）
 
 - **范围**：按《施工指南：唯一的你（宿主）· 插件与技能市场（小程序位）· 图程 / 学术工作流 / DSH / Operit》推进 W1–W11；用户裁决**图程相关全部暂缓**（不碰 `D:\Desktop\工程制图学习系统`、不建 `dscript_os.json`/图程卡片/制图导师/图程技能）；市场「小程序 App」仅测试条目 `aiy_test_app`；默认角色为学术导师/学习提醒/通用搭子；roleplay 保持 2.0.0 默认 `unguarded`、仅「未成年人守护模式」默认关。
